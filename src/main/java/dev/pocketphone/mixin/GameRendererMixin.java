@@ -1,0 +1,73 @@
+package dev.pocketphone.mixin;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.pocketphone.render.PhoneRenderer;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/** Keeps the phone on screen in the selfie (front) view, where the game draws no first-person hands. */
+@Mixin(GameRenderer.class)
+public abstract class GameRendererMixin {
+   @Shadow
+   @Final
+   private SubmitNodeStorage handAndScreenSubmitNodeStorage;
+
+   @Shadow
+   private void bobHurt(CameraRenderState camera, PoseStack pose) {
+   }
+
+   /** Remembers the hand view before any bobbing or hurt shake: the phone is drawn from there, square on. */
+   @Redirect(
+      method = "renderItemInHand",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;bobHurt(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V")
+   )
+   private void pocketphone$rememberSteadyPose(GameRenderer self, CameraRenderState camera, PoseStack pose) {
+      PhoneRenderer.STEADY.set(pose.last().pose());
+      this.bobHurt(camera, pose);
+   }
+
+   @Redirect(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/CameraType;isFirstPerson()Z"))
+   private boolean pocketphone$phoneInSelfie(CameraType type) {
+      return type.isFirstPerson() || PhoneRenderer.selfieView();
+   }
+
+   /** After the hands (and the phone screen) are drawn, the phone body is drawn from its GPU buffer in the same pass. */
+   @Redirect(
+      method = "renderItemInHand",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;renderAllFeatures(Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;)V"
+      )
+   )
+   private void pocketphone$drawPhoneBody(com.mojang.renderpearl.api.commands.RenderPass pass, net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame frame) {
+      net.minecraft.client.renderer.feature.FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+      PhoneRenderer.drawMesh(pass);
+   }
+
+   @Inject(
+      method = "renderItemInHand",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;prepareFrame(Lnet/minecraft/client/renderer/SubmitNodeStorage;)Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;")
+   )
+   private void pocketphone$submitPhoneAlone(CameraRenderState camera, PlayerRenderState player, GpuTextureView target, CallbackInfo ci) {
+      if (player.firstPersonHandsAndItems == null && PhoneRenderer.selfieView()) {
+         PhoneRenderer.submit(new PoseStack(), this.handAndScreenSubmitNodeStorage, null);
+      }
+   }
+
+   /** After the whole frame: the video call's front camera draws the player into its own small picture. */
+   @Inject(method = "render", at = @At("TAIL"))
+   private void pocketphone$selfieCam(CallbackInfo ci) {
+      dev.pocketphone.render.SelfieCam.renderFrame(net.minecraft.client.Minecraft.getInstance());
+   }
+}

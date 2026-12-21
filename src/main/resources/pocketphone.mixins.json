@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "dev.pocketphone.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CameraMixin",
+    "GameRendererAccessor",
+    "GameRendererMixin",
+    "GuiMixin",
+    "HandsRendererMixin",
+    "MouseHandlerMixin",
+    "PlayerModelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,299 @@
+package dev.pocketphone.os;
+
+import dev.pocketphone.comms.Comms;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.Shape;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.image.BufferedImage;
+import java.util.UUID;
+
+/**
+ * The full-screen incoming / in-call page, drawn over everything (also over the lock screen). Back or the home bar
+ * shrinks it to a green pill at the top; tapping the pill brings it back.
+ *
+ * <p>Video calls: the other player's picture fills the screen and ours sits small in the top right corner. Tapping
+ * the picture hides or shows the buttons.
+ */
+final class CallScreen {
+   private static final float PIP_W = 132.0F;
+   private static final float PIP_H = 234.0F;
+   private final Hits hits = new Hits();
+   private boolean minimized;
+   private boolean controlsHidden;
+   private Comms.CallState last = Comms.CallState.IDLE;
+
+   private static Comms comms() {
+      return Comms.get();
+   }
+
+   /** Watches for a new call (shows the page again) once per frame. */
+   void update() {
+      Comms.CallState now = comms().callState();
+      if (now != this.last) {
+         if (this.last == Comms.CallState.IDLE || now == Comms.CallState.RINGING) {
+            this.minimized = false;
+            this.controlsHidden = false;
+         }
+
+         this.last = now;
+      }
+   }
+
+   boolean inCall() {
+      return comms().callState() != Comms.CallState.IDLE;
+   }
+
+   /** The full page covers the screen. */
+   boolean covering() {
+      return this.inCall() && !this.minimized;
+   }
+
+   /** Only the pill shows. */
+   boolean pill() {
+      return this.inCall() && this.minimized;
+   }
+
+   void minimize() {
+      this.minimized = true;
+      this.hits.bump();
+   }
+
+   /** Pictures are on screen: our camera, or theirs in an answered call. */
+   private static boolean videoLayout(Comms c) {
+      return c.callState() != Comms.CallState.RINGING && (c.cameraOn() || c.remoteCamera() && c.callState() == Comms.CallState.ACTIVE);
+   }
+
+   int stateHash() {
+      Comms c = comms();
+      int h = this.hits.revision() * 31 + c.callState().ordinal() * 7 + (this.minimized ? 3 : 0) + (c.muted() ? 5 : 0)
+         + (c.cameraOn() ? 11 : 0) + (c.remoteCamera() ? 13 : 0) + (c.frontCamera() ? 17 : 0) + (this.controlsHidden ? 19 : 0);
+      if (!this.inCall()) {
+         return h;
+      }
+
+      // Video moves every frame; otherwise the timer only needs half a second.
+      return videoLayout(c) && !this.minimized ? h * 31 + (int)(System.nanoTime() / 33_000_000L) : h * 31 + (int)(System.currentTimeMillis() / 500L);
+   }
+
+   private static String clock(int s) {
+      return String.format("%d:%02d", s / 60, s % 60);
+   }
+
+   private static String status(Comms c) {
+      return switch (c.callState()) {
+         case OUTGOING -> c.cameraOn() ? "video calling…" : "calling…";
+         case RINGING -> c.incomingVideo() ? "Pocket Phone video call" : "Pocket Phone call";
+         case ACTIVE -> clock(c.callSeconds());
+         case IDLE -> "";
+      };
+   }
+
+   void render(Graphics2D g, PhoneOS os) {
+      this.hits.clear();
+      Comms c = comms();
+      UUID peer = c.callPeer();
+      String name = peer == null || c.store() == null ? "" : c.store().name(peer);
+      if (videoLayout(c)) {
+         this.renderVideo(g, os, c, peer, name);
+      } else {
+         this.renderVoice(g, os, c, peer, name);
+      }
+   }
+
+   private void renderVoice(Graphics2D g, PhoneOS os, Comms c, UUID peer, String name) {
+      float w = PhoneOS.W;
+      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(40, 56, 70), 0.0F, PhoneOS.H, new Color(14, 18, 24)));
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      this.avatar(g, os, name, w / 2, 300.0F, 80.0F);
+      Ui.center(g, os.fonts.regular(44.0F), Color.WHITE, Ui.fit(g, os.fonts.regular(44.0F), name, w - 60), w / 2, 470.0F);
+      Ui.center(g, os.fonts.regular(24.0F), new Color(235, 235, 245, 170), status(c), w / 2, 512.0F);
+      this.notice(g, os, c, 556.0F);
+      if (c.callState() == Comms.CallState.ACTIVE) {
+         this.playHint(g, os);
+      }
+      float by = 860.0F;
+      if (c.callState() == Comms.CallState.RINGING) {
+         this.round(g, os, w * 0.27F, by, Ui.RED, Icons.HANDSET_DOWN, "Decline", c::hangUp);
+         this.round(g, os, w * 0.73F, by, Ui.GREEN, c.incomingVideo() ? Icons.VIDEO : Icons.HANDSET, "Accept", c::answer);
+      } else {
+         boolean muted = c.muted();
+         this.toggle(g, os, w * 0.2F, 690.0F, 40.0F, muted, Icons.MIC, muted ? "Unmute" : "Mute", () -> c.setMuted(!c.muted()), false);
+         this.toggle(g, os, w * 0.5F, 690.0F, 40.0F, false, Icons.VIDEO, "Camera", () -> c.setCamera(true), false);
+         float vol = c.volume();
+         this.toggle(g, os, w * 0.8F, 690.0F, 40.0F, vol >= 0.99F, Icons.SPEAKER, "Volume " + Math.round(vol * 100) + "%", () -> nextVolume(c), false);
+         this.round(g, os, w / 2, by, Ui.RED, Icons.HANDSET_DOWN, "End", c::hangUp);
+      }
+   }
+
+   private static void nextVolume(Comms c) {
+      float vol = c.volume();
+      c.setVolume(vol >= 0.99F ? 0.25F : Math.min(1.0F, vol + 0.25F));
+   }
+
+   private void renderVideo(Graphics2D g, PhoneOS os, Comms c, UUID peer, String name) {
+      float w = PhoneOS.W;
+      float h = PhoneOS.H;
+      BufferedImage mine = c.localPreview();
+      BufferedImage theirs = c.callState() == Comms.CallState.ACTIVE ? c.remoteFrame() : null;
+      boolean active = c.callState() == Comms.CallState.ACTIVE;
+      // Full screen: their picture; while calling out, our own.
+      BufferedImage full = active ? theirs : mine;
+      if (full != null) {
+         cover(g, full, 0, 0, w, h);
+      } else {
+         g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(40, 56, 70), 0.0F, h, new Color(14, 18, 24)));
+         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+         if (active) {
+            this.avatar(g, os, name, w / 2, 420.0F, 80.0F);
+            Ui.center(g, os.fonts.regular(19.0F), new Color(235, 235, 245, 170), c.remoteCamera() ? "Connecting video…" : "Camera off", w / 2, 540.0F);
+         }
+      }
+
+      // Our picture, small in the corner.
+      if (active && mine != null) {
+         float px = w - PIP_W - 22.0F;
+         float py = 70.0F;
+         Shape clip = g.getClip();
+         Shape box = Ui.round(px, py, PIP_W, PIP_H, 18.0F);
+         g.clip(box);
+         cover(g, mine, px, py, PIP_W, PIP_H);
+         g.setClip(clip);
+         g.setColor(new Color(255, 255, 255, 90));
+         g.setStroke(new BasicStroke(2.0F));
+         g.draw(box);
+      }
+
+      this.hits.add(0, 0, w, PhoneOS.HOME_BAR_ZONE, () -> this.controlsHidden = !this.controlsHidden);
+      if (this.controlsHidden) {
+         return;
+      }
+
+      // Shade top and bottom so text stays readable on any picture.
+      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(0, 0, 0, 150), 0.0F, 230.0F, new Color(0, 0, 0, 0)));
+      g.fillRect(0, 0, PhoneOS.W, 230);
+      g.setPaint(new GradientPaint(0.0F, h - 330.0F, new Color(0, 0, 0, 0), 0.0F, h, new Color(0, 0, 0, 170)));
+      g.fillRect(0, (int)(h - 330.0F), PhoneOS.W, 330);
+      float textW = active && mine != null ? w - PIP_W - 60.0F : w - 40.0F;
+      float tx = active && mine != null ? 28.0F + textW / 2 : w / 2;
+      Ui.center(g, os.fonts.semibold(34.0F), Color.WHITE, Ui.fit(g, os.fonts.semibold(34.0F), name, textW), tx, 118.0F);
+      Ui.center(g, os.fonts.regular(19.0F), new Color(235, 235, 245, 200), status(c), tx, 148.0F);
+      this.notice(g, os, c, 190.0F);
+      this.playHint(g, os);
+      // Row: Mute, Speaker, Camera, Flip, Message.
+      float rowY = 842.0F;
+      float r = 31.0F;
+      float step = w / 5.0F;
+      boolean muted = c.muted();
+      this.toggle(g, os, step * 0.5F, rowY, r, muted, Icons.MIC, "mute", () -> c.setMuted(!c.muted()), false);
+      this.toggle(g, os, step * 1.5F, rowY, r, c.volume() >= 0.99F, Icons.SPEAKER, "speaker", () -> nextVolume(c), false);
+      this.toggle(g, os, step * 2.5F, rowY, r, false, Icons.VIDEO, "camera", () -> c.setCamera(!c.cameraOn()), !c.cameraOn());
+      this.toggle(g, os, step * 3.5F, rowY, r, !c.frontCamera(), Icons.FLIP, "flip", c::flipCamera, false);
+      this.toggle(g, os, step * 4.5F, rowY, r, false, Icons.BUBBLE, "message", () -> {
+         if (peer != null) {
+            dev.pocketphone.os.apps.MessagesApp.openThread(peer);
+            this.minimize();
+            os.openApp("messages");
+         }
+      }, false);
+      this.round(g, os, w / 2, 962.0F, Ui.RED, Icons.HANDSET_DOWN, null, c::hangUp);
+   }
+
+   /** Draws an image to fill the box, cutting off what sticks out (like object-fit: cover). */
+   private static void cover(Graphics2D g, BufferedImage img, float x, float y, float w, float h) {
+      float iw = img.getWidth();
+      float ih = img.getHeight();
+      float scale = Math.max(w / iw, h / ih);
+      float sw = w / scale;
+      float sh = h / scale;
+      int sx = Math.round((iw - sw) / 2);
+      int sy = Math.round((ih - sh) / 2);
+      g.drawImage(img, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), sx, sy, Math.round(sx + sw), Math.round(sy + sh), null);
+   }
+
+   /** While playing (phone up, screen not taken): which key brings the mouse back to the phone. */
+   private void playHint(Graphics2D g, PhoneOS os) {
+      if (!dev.pocketphone.ui.PhoneUiScreen.isOpen()) {
+         String key = dev.pocketphone.PocketPhone.holdKey.getTranslatedKeyMessage().getString();
+         Ui.center(g, os.fonts.regular(16.0F), new Color(235, 235, 245, 210), "Press " + key + " to use the buttons", PhoneOS.W / 2.0F, 780.0F);
+      }
+   }
+
+   private void avatar(Graphics2D g, PhoneOS os, String name, float cx, float cy, float r) {
+      g.setColor(new Color(255, 255, 255, 40));
+      g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+      String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase();
+      Ui.center(g, os.fonts.semibold(r * 0.9F), Color.WHITE, initial, cx, cy + r * 0.33F);
+   }
+
+   private void notice(Graphics2D g, PhoneOS os, Comms c, float y) {
+      String notice = c.notice();
+      if (notice != null) {
+         Ui.center(g, os.fonts.regular(18.0F), Ui.ORANGE, Ui.fit(g, os.fonts.regular(18.0F), notice, PhoneOS.W - 40), PhoneOS.W / 2.0F, y);
+      }
+   }
+
+   private void round(Graphics2D g, PhoneOS os, float cx, float cy, Color fill, Icons.Glyph glyph, String label, Runnable action) {
+      float r = 46.0F;
+      g.setColor(fill);
+      g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+      glyph.draw(g, cx, cy, 44.0F, Color.WHITE);
+      if (label != null) {
+         Ui.center(g, os.fonts.regular(18.0F), Color.WHITE, label, cx, cy + r + 30.0F);
+      }
+
+      this.hits.add(cx - r - 10, cy - r - 10, r * 2 + 20, r * 2 + 20, action);
+   }
+
+   /** Round button: white when on, glassy when off; {@code slash} draws a line through the symbol. */
+   private void toggle(Graphics2D g, PhoneOS os, float cx, float cy, float r, boolean on, Icons.Glyph glyph, String label, Runnable action, boolean slash) {
+      g.setColor(on ? Color.WHITE : new Color(255, 255, 255, 55));
+      g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+      Color ink = on ? new Color(30, 30, 30) : Color.WHITE;
+      glyph.draw(g, cx, cy, r * 0.85F, ink);
+      if (slash) {
+         g.setColor(ink);
+         g.setStroke(new BasicStroke(r * 0.09F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.draw(new Line2D.Float(cx - r * 0.45F, cy - r * 0.45F, cx + r * 0.45F, cy + r * 0.45F));
+      }
+
+      Ui.center(g, os.fonts.regular(r > 35.0F ? 17.0F : 14.5F), Color.WHITE, label, cx, cy + r + (r > 35.0F ? 28.0F : 22.0F));
+      this.hits.add(cx - r - 8, cy - r - 8, r * 2 + 16, r * 2 + 16, action);
+   }
+
+   /** Green capsule at the top while the call page is minimized. */
+   void renderPill(Graphics2D g, PhoneOS os) {
+      Comms c = comms();
+      String text = c.callState() == Comms.CallState.ACTIVE ? clock(c.callSeconds()) : (c.callState() == Comms.CallState.RINGING ? "Incoming" : "Calling");
+      float pw = 150.0F;
+      float px = 22.0F;
+      g.setColor(Ui.GREEN);
+      g.fill(Ui.round(px, 18.0F, pw, 40.0F, 20.0F));
+      (c.cameraOn() || c.remoteCamera() ? Icons.VIDEO : Icons.HANDSET).draw(g, px + 26.0F, 38.0F, 20.0F, Color.WHITE);
+      Ui.text(g, os.fonts.semibold(19.0F), Color.WHITE, text, px + 46.0F, 45.0F);
+   }
+
+   /** Tap on the pill area (portrait coordinates). */
+   boolean pressPill(float x, float y) {
+      if (this.pill() && y < 70.0F && x < 200.0F) {
+         this.minimized = false;
+         this.hits.bump();
+         return true;
+      }
+
+      return false;
+   }
+
+   void press(float x, float y) {
+      if (y >= PhoneOS.HOME_BAR_ZONE) {
+         // The home bar shrinks the call page (the call keeps going).
+         this.minimize();
+         return;
+      }
+
+      this.hits.press(x, y);
+   }
+}

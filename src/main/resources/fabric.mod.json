@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "pocketphone",
+  "version": "0.3.0+mc26.3",
+  "name": "Pocket Phone",
+  "description": "A smartphone you hold in your hand: rounded 3D model, home screen, apps and a short-video feed.",
+  "authors": ["Pocket Phone contributors"],
+  "license": "MPL-2.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.pocketphone.PocketPhone"]
+  },
+  "mixins": ["pocketphone.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

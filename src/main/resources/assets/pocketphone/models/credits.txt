@@ -1,0 +1,4 @@
+phone.bin is converted from "iphone 14" by Asher Dipprey (https://sketchfab.com/asher333),
+https://sketchfab.com/3d-models/iphone-14-adc4ea80bf314a14b8addcb687e6506a
+licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+Changes: simplified (fewer triangles), logo removed, scaled to 146.7 x 71.5 x 7.8 mm, recoloured, screen replaced.

@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Pocket Phone tester</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 20px; max-width: 760px; }
+  input { font: inherit; padding: 4px 6px; }
+  input.id { width: 330px; }
+  button { font: inherit; padding: 5px 10px; margin: 2px; }
+  #log { white-space: pre-wrap; background: #f4f4f6; padding: 10px; height: 280px; overflow: auto; font: 12px ui-monospace, monospace; }
+  #chat div { margin: 3px 0; }
+  .mine { color: #0a6ad8; }
+  #status { font-weight: 600; }
+</style>
+<script src="peerjs.min.js"></script>
+</head>
+<body>
+<h2>Pocket Phone tester (a second player in desktop Chrome)</h2>
+<p>Debug page: plays the part of another player, with its own identity key, to test calls and chat with the game.</p>
+<div>My UUID <input id="me" class="id"> name <input id="name" value="Tester" size="10">
+  <button id="start">Go online</button> <span id="status">offline</span></div>
+<div>Game player UUID <input id="them" class="id"> <button id="connect">Connect</button></div>
+<div>TURN url <input id="turn" size="30" placeholder="(optional) turn:host:3478"> user <input id="tu" size="8"> pass <input id="tp" size="8"></div>
+<div>PeerJS host <input id="host" value="0.peerjs.com" size="20">
+  <button id="newkey">New identity key</button> <label><input type="checkbox" id="tone"> test tone instead of mic</label></div>
+<hr>
+<div><button id="call">Call</button><button id="vcall">Video Call</button><button id="answer">Answer</button>
+  <label><input type="checkbox" id="cam"> camera (test pattern)</label><button id="hangup">Hang up</button>
+  <label><input type="checkbox" id="mute"> mute</label> <span id="callstate"></span></div>
+<div id="chat"></div>
+<div><input id="msg" size="50" placeholder="message"> <button id="send">Send</button></div>
+<h4>Log</h4>
+<div id="log"></div>
+<h4>Their video</h4>
+<video id="remote" autoplay playsinline width="270" height="480" style="background:#000"></video>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const log = (m) => { $('log').textContent += new Date().toLocaleTimeString() + '  ' + m + '\n'; $('log').scrollTop = 1e9; };
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const peerId = (uuid) => 'pocketphone-' + uuid.replace(/-/g, '').toLowerCase();
+const enc = new TextEncoder();
+
+$('me').value = localStorage.ppMe || crypto.randomUUID();
+$('them').value = localStorage.ppThem || '';
+
+let keys = null;
+async function loadKeys(fresh) {
+  if (!fresh && localStorage.ppKey) {
+    const k = JSON.parse(localStorage.ppKey);
+    keys = {
+      priv: await crypto.subtle.importKey('pkcs8', unb64(k.priv), { name: 'Ed25519' }, false, ['sign']),
+      pub: k.pub,
+    };
+    return;
+  }
+  const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const pub = b64(await crypto.subtle.exportKey('spki', pair.publicKey));
+  const priv = b64(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  localStorage.ppKey = JSON.stringify({ pub, priv });
+  keys = { priv: pair.privateKey, pub };
+  log('new identity key ' + pub.slice(-16));
+}
+async function sign(nonce, signer, verifier) {
+  const sig = await crypto.subtle.sign({ name: 'Ed25519' }, keys.priv, enc.encode('pocketphone-proof|' + nonce + '|' + signer + '|' + verifier));
+  return b64(sig);
+}
+async function verify(pub, sig, nonce, signer, verifier) {
+  try {
+    const k = await crypto.subtle.importKey('spki', unb64(pub), { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'Ed25519' }, k, unb64(sig), enc.encode('pocketphone-proof|' + nonce + '|' + signer + '|' + verifier));
+  } catch (e) { return false; }
+}
+
+// The same page script the game runs, talking to this tester instead of Java.
+const sessions = new Map();
+const outbox = [];
+function newNonce() { return [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
+function addChat(text, mine, extra) {
+  const d = document.createElement('div');
+  d.className = mine ? 'mine' : '';
+  d.textContent = (mine ? 'me: ' : 'them: ') + text + (extra ? '  [' + extra + ']' : '');
+  $('chat').appendChild(d);
+  return d;
+}
+
+window.ppLocal = async (o) => {
+  const me = peerId($('me').value);
+  switch (o.t) {
+    case 'status': $('status').textContent = o.s + ' ' + (o.host || '') + (o.detail ? ' (' + o.detail + ')' : ''); log('status ' + o.s); break;
+    case 'open': {
+      const s = { nonce: newNonce(), theirKey: null, proofOk: false, verified: false };
+      sessions.set(o.peer, s);
+      log('link open ' + o.peer);
+      pp.send(o.peer, { k: 'hello', pub: keys.pub, nonce: s.nonce, name: $('name').value });
+      break;
+    }
+    case 'closed': sessions.delete(o.peer); log('link closed'); break;
+    case 'data': {
+      const s = sessions.get(o.peer); const d = o.d;
+      if (!s) return;
+      if (d.k === 'hello') {
+        s.theirKey = d.pub;
+        log('hello from ' + (d.name || o.peer) + ' key …' + d.pub.slice(-16));
+        pp.send(o.peer, { k: 'proof', sig: await sign(d.nonce, me, o.peer) });
+      } else if (d.k === 'proof') {
+        s.proofOk = await verify(s.theirKey, d.sig, s.nonce, o.peer, me);
+        log('their proof ' + (s.proofOk ? 'OK' : 'BAD'));
+        if (!s.proofOk) { pp.verified(o.peer, false); return; }
+      } else if (d.k === 'msg') {
+        addChat(d.text, false);
+        pp.send(o.peer, { k: 'ack', id: d.id });
+      } else if (d.k === 'ack') {
+        const m = outbox.find((x) => x.id === d.id);
+        if (m) { m.el.textContent = 'me: ' + m.text + '  [delivered]'; m.done = true; }
+      }
+      if (s.theirKey && s.proofOk && !s.verified) {
+        s.verified = true;
+        log('VERIFIED ' + o.peer);
+        pp.verified(o.peer, true);
+        for (const m of outbox) if (!m.done) pp.send(o.peer, { k: 'msg', id: m.id, text: m.text, at: m.at });
+      }
+      break;
+    }
+    case 'incoming': $('callstate').textContent = (o.video ? 'VIDEO ' : '') + 'ringing — press Answer'; log('incoming ' + (o.video ? 'video ' : '') + 'call'); break;
+    case 'remotecam': log('their camera ' + (o.on ? 'on' : 'off')); break;
+    case 'callstate': $('callstate').textContent = o.s + (o.reason ? ' (' + o.reason + ')' : ''); log('call ' + o.s + ' ' + (o.reason || '')); break;
+    case 'unavailable': log('not online: ' + o.peer); break;
+    case 'unsent': log('not connected, kept for later'); break;
+    case 'log': log(o.m); break;
+  }
+};
+
+$('start').onclick = async () => {
+  localStorage.ppMe = $('me').value;
+  await loadKeys(false);
+  const ice = [{ urls: 'stun:stun.l.google.com:19302' }];
+  if ($('turn').value) ice.push({ urls: $('turn').value, username: $('tu').value, credential: $('tp').value });
+  pp.start({ id: peerId($('me').value), hosts: [{ host: $('host').value, port: 443, secure: true, path: '/' }], iceServers: ice, volume: 1, testTone: $('tone').checked, testPattern: true });
+};
+$('newkey').onclick = () => loadKeys(true);
+$('connect').onclick = () => { localStorage.ppThem = $('them').value; pp.open(peerId($('them').value)); };
+$('call').onclick = () => { localStorage.ppThem = $('them').value; pp.call(peerId($('them').value)); };
+$('answer').onclick = () => pp.answer($('cam').checked);
+$('vcall').onclick = () => { localStorage.ppThem = $('them').value; $('cam').checked = true; pp.call(peerId($('them').value), true); };
+$('cam').onchange = () => pp.camera($('cam').checked);
+$('hangup').onclick = () => pp.hangup();
+$('mute').onchange = () => pp.mute($('mute').checked);
+$('send').onclick = () => {
+  const text = $('msg').value; if (!text) return;
+  const m = { id: newNonce().slice(0, 16), text, at: Date.now(), done: false };
+  m.el = addChat(text, true, 'waiting');
+  outbox.push(m);
+  $('msg').value = '';
+  const id = peerId($('them').value);
+  const s = sessions.get(id);
+  if (s && s.verified) pp.send(id, { k: 'msg', id: m.id, text: m.text, at: m.at });
+  else pp.open(id);
+};
+</script>
+<script src="comms.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Build output
+build/
+
+# Local setup: paths on this machine and copied library jars
+classpath.txt
+libs-cp/
+
+# Game logs and local notes
+logs/
+*.log
+*.log.gz
+HANDOFF.md
+
+# Editor / tool settings
+.claude/
+.idea/
+.vscode/
+__pycache__/

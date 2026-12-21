@@ -1,0 +1,1574 @@
+package dev.pocketphone.os;
+
+import dev.pocketphone.PocketConfig;
+import dev.pocketphone.os.apps.AppStoreApp;
+import dev.pocketphone.os.apps.CalculatorApp;
+import dev.pocketphone.os.apps.CalendarApp;
+import dev.pocketphone.os.apps.CameraApp;
+import dev.pocketphone.os.apps.ClockApp;
+import dev.pocketphone.os.apps.MapsApp;
+import dev.pocketphone.os.apps.NotesApp;
+import dev.pocketphone.os.apps.PhotosApp;
+import dev.pocketphone.os.apps.SettingsApp;
+import dev.pocketphone.os.apps.TikTokPhoneApp;
+import dev.pocketphone.os.apps.WeatherApp;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
+import java.awt.RadialGradientPaint;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The phone's software: status bar, Dynamic Island, home screen with a widget, app icons, search pill and
+ * dock, opening and closing apps with a zoom animation, and the home bar (swipe up or click it to go home).
+ * Everything is drawn in 512 x 1092 logical pixels.
+ */
+public final class PhoneOS {
+   public static final int W = 512;
+   public static final int H = 1092;
+   public static final float HOME_BAR_ZONE = 1040.0F;
+   /** The screen turned sideways: apps that support it draw in LW x LH. */
+   public static final float LW = 1092.0F;
+   public static final float LH = 512.0F;
+   private boolean landscapeWanted;
+   private boolean renderingLandscape;
+   private boolean pressLandscape;
+   private final Spring rotSpring = new Spring(0.42F, 0.86F, 0.002F);
+   public static final Fonts FONTS = new Fonts();
+   static final float ICON = 84.0F;
+   private static final float[] COL_X = new float[]{30.0F, 152.7F, 275.3F, 398.0F};
+   private static final float TOP = 92.0F;
+   private static final float ROW_PITCH = 124.0F;
+   private static final float WIDGET = 206.7F;
+   private static final float DOCK_Y = 918.0F;
+   private static final long OPEN_NANOS = 260_000_000L;
+   private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH);
+
+   public final Fonts fonts = FONTS;
+   private final List<AppEntry> all = new ArrayList<>();
+   private final List<AppEntry> grid = new ArrayList<>();
+   private final List<AppEntry> dock = new ArrayList<>();
+   private BufferedImage wallpaper;
+   private BufferedImage wallpaperBlur;
+   private int wallpaperIndex = -1;
+   private long wallpaperKey = Long.MIN_VALUE;
+   private AppEntry open;
+   private AppEntry closing;
+   /** App window: 0 = the icon on the home screen, 1 = full screen. */
+   private final Spring appSpring = new Spring(0.36F, 0.86F, 0.001F);
+   /** While the home bar is dragged the window shrinks (k) and follows the finger (dy); both ease back. */
+   private float dragK = 1.0F;
+   private float dragDy = 0.0F;
+   private long lastFrameNanos;
+   private float dt;
+   // Cached layers: redrawn only when their content changes, then moved and scaled cheaply.
+   private BufferedImage homeLayer;
+   private int homeLayerHash;
+   private BufferedImage appLayer;
+   private AppEntry appLayerEntry;
+   private int appLayerHash;
+   private BufferedImage lockLayer;
+   private int lockLayerHash;
+   private double layerScale;
+   // Home bar gesture: a pause while dragged up asks for the app switcher (like iOS).
+   private float barLastY;
+   private long barStillSince;
+   private float barVelocity;
+   private long barLastNanos;
+   private float originX;
+   private float originY;
+   private float originSize = ICON;
+   // Home bar swipe.
+   private boolean barDrag;
+   private float barStartY;
+   private float barOffset;
+   private boolean appPressed;
+   private boolean widgetPressed;
+   private final CallScreen callScreen = new CallScreen();
+   /** A press that started on the call page (its drag and release go nowhere else). */
+   private boolean callPressed;
+
+   public PhoneOS() {
+      this.lockSpring.snap(-H);
+      this.add("weather", "Weather", new WeatherApp(), Icons::weather, true);
+      this.add("maps", "Maps", new MapsApp(), Icons::maps, true);
+      this.add("clock", "Clock", new ClockApp(), Icons::clock, false);
+      this.add("calendar", "Calendar", new CalendarApp(), Icons::calendar, false);
+      this.add("notes", "Notes", new NotesApp(), Icons::notes, true);
+      this.add("calculator", "Calculator", new CalculatorApp(), Icons::calculator, true);
+      this.add("phone", "Phone", new dev.pocketphone.os.apps.PhoneCallApp(), Icons::phone, false);
+      this.add("contacts", "Contacts", new dev.pocketphone.os.apps.PhoneCallApp(true), Icons::contacts, false);
+      this.add("messages", "Messages", new dev.pocketphone.os.apps.MessagesApp(), Icons::messages, false);
+      this.add("tiktok", "TikTok", new TikTokPhoneApp(), Icons::tiktok, true);
+      this.add("store", "App Store", new AppStoreApp(), Icons::store, false);
+      this.add("camera", "Camera", new CameraApp(), Icons::camera, false);
+      this.add("photos", "Photos", new PhotosApp(), Icons::photos, false);
+      this.add("settings", "Settings", new SettingsApp(), Icons::settings, false);
+      this.refreshApps();
+   }
+
+   private void add(String id, String name, PhoneApp app, Icons.Painter icon, boolean optional) {
+      this.all.add(new AppEntry(id, name, app, icon, optional));
+   }
+
+   /** Rebuilds the home screen after an app was installed or removed. */
+   public synchronized void refreshApps() {
+      this.grid.clear();
+      this.dock.clear();
+
+      for (AppEntry e : this.all) {
+         if (e.id.equals("store") || e.id.equals("camera") || e.id.equals("photos") || e.id.equals("settings")) {
+            this.dock.add(e);
+         } else if (!e.optional || installedSafe(e.id)) {
+            this.grid.add(e);
+         }
+      }
+   }
+
+   private static boolean installedSafe(String id) {
+      try {
+         return PocketConfig.get().installed(id);
+      } catch (RuntimeException | LinkageError var2) {
+         return !id.equals("tiktok");
+      }
+   }
+
+   /** Apps the App Store offers: id, name, icon, installed. */
+   public List<AppEntry> optionalApps() {
+      return this.all.stream().filter(e -> e.optional).toList();
+   }
+
+   public boolean installed(String id) {
+      return installedSafe(id);
+   }
+
+   public synchronized void setInstalled(String id, boolean on) {
+      try {
+         PocketConfig.get().setInstalled(id, on);
+      } catch (RuntimeException | LinkageError var4) {
+      }
+
+      this.refreshApps();
+   }
+
+   /** Opens an app by id (from another app). */
+   public synchronized void openApp(String id) {
+      for (AppEntry e : this.all) {
+         if (e.id.equals(id)) {
+            if (this.open != null) {
+               this.open.app().closed();
+            }
+
+            this.launch(e, W * 0.5F - ICON * 0.5F, H * 0.5F - ICON * 0.5F, ICON);
+            return;
+         }
+      }
+   }
+
+   // ------------------------------------------------------------------ drawing
+
+   public synchronized void render(Graphics2D g, float mx, float my) {
+      this.callScreen.update();
+      if (this.callScreen.covering()) {
+         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+         this.lastFrameNanos = System.nanoTime();
+         this.callScreen.render(g, this);
+         this.drawStatusBar(g, true);
+         this.drawHomeBar(g, false);
+         this.drawBanner(g);
+         return;
+      }
+
+      this.renderBase(g, mx, my);
+      if (this.callScreen.pill()) {
+         AffineTransform at = g.getTransform();
+         this.callScreen.renderPill(g, this);
+         g.setTransform(at);
+      }
+   }
+
+   private void renderBase(Graphics2D g, float mx, float my) {
+      g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      long now = System.nanoTime();
+      this.dt = this.lastFrameNanos == 0L ? 0.0F : Math.min(0.05F, (now - this.lastFrameNanos) / 1.0E9F);
+      this.lastFrameNanos = now;
+      this.stepAnimations(this.dt);
+      double scale = Math.abs(g.getTransform().getScaleX());
+      boolean lockVisible = this.locked || this.lockSpring.x > -H + 1.0F;
+      if (this.locked && !this.lockDragging && this.lockSpring.x == 0.0F) {
+         this.drawLock(g, 0.0F);
+         this.drawStatusBar(g, true);
+         this.drawBanner(g);
+         return;
+      }
+
+      if (this.switcher) {
+         this.drawSwitcher(g, scale);
+         this.drawStatusBar(g, true);
+         this.drawHomeBar(g, false);
+      } else {
+         AppEntry shown = this.open != null ? this.open : this.closing;
+         float t = this.appSpring.x;
+         boolean dragging = this.dragK < 0.999F || Math.abs(this.dragDy) > 0.5F;
+         boolean fullApp = this.open != null && t >= 0.999F && !dragging;
+         if (!fullApp) {
+            if (shown == null && !lockVisible) {
+               this.hiddenIcon = null;
+               this.drawHome(g, mx, my);
+            } else {
+               this.hiddenIcon = shown;
+               // Behind an opening app the home screen dims (a straight pixel copy: cheap every frame).
+               this.drawLayer(g, this.homeLayer(scale), 0.0F, 0.0F, W, H, null);
+               if (shown != null && t > 0.0F) {
+                  g.setColor(new Color(0, 0, 0, (int)(70 * Math.min(1.0F, t))));
+                  g.fillRect(0, 0, W, H);
+               }
+            }
+         }
+
+         if (shown != null) {
+            if (fullApp && this.landscapeActive()) {
+               this.renderLandscape(g, shown, mx, my);
+               return;
+            } else if (fullApp) {
+               shown.app().render(g, mx, my, this);
+            } else {
+               this.drawAppWindow(g, shown, t, scale);
+            }
+         }
+
+         boolean darkApp = shown != null && shown.app().darkStatusBar() && t > 0.5F;
+         if (shown == null || !shown.app().drawsOwnStatusBar() || !fullApp) {
+            this.drawStatusBar(g, shown == null || darkApp || t < 0.5F);
+         }
+
+         this.drawHomeBar(g, shown != null && !shown.app().darkStatusBar() && t > 0.5F);
+      }
+
+      for (AppEntry e : this.all) {
+         e.app().background(this);
+      }
+
+      if (lockVisible) {
+         float y = this.lockDragging ? this.lockDrag : this.lockSpring.x;
+         this.drawLayer(g, this.lockLayer(scale), 0.0F, y, W, H, null);
+         this.drawStatusBar(g, true);
+      }
+
+      this.drawBanner(g);
+   }
+
+   private void renderLandscape(Graphics2D g, AppEntry shown, float mx, float my) {
+      AffineTransform at = g.getTransform();
+      // Turned a quarter to the right: the phone's top is on the right (the hand holds its bottom end), landscape
+      // x runs up the portrait screen (portrait x = v, y = H - u).
+      g.translate(0.0, H);
+      g.rotate(-Math.PI / 2.0);
+      this.renderingLandscape = true;
+
+      try {
+         shown.app().render(g, H - my, mx, this);
+      } finally {
+         this.renderingLandscape = false;
+      }
+
+      // The banner turns with the screen so it reads the right way up.
+      this.drawBanner(g, LW);
+      g.setTransform(at);
+      // The home bar stays on the phone's bottom edge (the left side when sideways) and swipes the same way.
+      this.drawHomeBar(g, false);
+   }
+
+   private void stepAnimations(float dt) {
+      this.rotSpring.target = this.landscapeActive() ? 1.0F : 0.0F;
+      this.rotSpring.step(dt);
+      this.appSpring.step(dt);
+      if (this.closing != null && this.appSpring.x <= 0.0F && this.appSpring.settled()) {
+         this.closing = null;
+      }
+
+      if (!this.barDrag || this.open == null) {
+         float decay = Math.min(1.0F, dt * 12.0F);
+         this.dragK += (1.0F - this.dragK) * decay;
+         this.dragDy += (0.0F - this.dragDy) * decay;
+         if (Math.abs(1.0F - this.dragK) < 0.001F) {
+            this.dragK = 1.0F;
+         }
+
+         if (Math.abs(this.dragDy) < 0.5F) {
+            this.dragDy = 0.0F;
+         }
+      }
+
+      if (!this.lockDragging) {
+         this.lockSpring.step(dt);
+      }
+
+      this.switchSpring.step(dt);
+      if (!this.swPressed) {
+         this.swScroll += (this.swScrollTarget - this.swScroll) * Math.min(1.0F, dt * 14.0F);
+         if (Math.abs(this.swScrollTarget - this.swScroll) < 0.5F) {
+            this.swScroll = this.swScrollTarget;
+         }
+      }
+   }
+
+   private boolean animating() {
+      return !this.rotSpring.settled() || !this.appSpring.settled() || this.dragK != 1.0F || this.dragDy != 0.0F || !this.lockSpring.settled() || this.lockDragging
+         || !this.switchSpring.settled() || this.swScroll != this.swScrollTarget || this.swPressed || this.barDrag;
+   }
+
+   // ------------------------------------------------------------------ layers
+
+   private BufferedImage newLayer(BufferedImage old, double scale) {
+      int w = (int)Math.ceil(W * scale);
+      int h = (int)Math.ceil(H * scale);
+      if (old != null && old.getWidth() == w && old.getHeight() == h) {
+         Graphics2D g = old.createGraphics();
+         g.setComposite(java.awt.AlphaComposite.Clear);
+         g.fillRect(0, 0, w, h);
+         g.dispose();
+         return old;
+      } else {
+         return new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB_PRE);
+      }
+   }
+
+   private static Graphics2D layerGraphics(BufferedImage img, double scale) {
+      Graphics2D g = img.createGraphics();
+      g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+      g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      g.scale(scale, scale);
+      return g;
+   }
+
+   private int homeHash() {
+      Device.World w = Device.get().world();
+      return ((this.grid.size() * 31 + w.biome().hashCode()) * 31 + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0)) * 31
+         + (int)(this.wallpaperKey ^ this.wallpaperKey >>> 32) + System.identityHashCode(this.hiddenIcon);
+   }
+
+   private BufferedImage homeLayer(double scale) {
+      this.ensureWallpaper();
+      int hash = this.homeHash();
+      if (this.homeLayer == null || scale != this.layerScale || hash != this.homeLayerHash) {
+         this.homeLayer = this.newLayer(this.homeLayer, scale);
+         this.homeLayerHash = hash;
+         Graphics2D g = layerGraphics(this.homeLayer, scale);
+         this.drawHome(g, -1000.0F, -1000.0F);
+         g.dispose();
+      }
+
+      this.layerScale = scale;
+      return this.homeLayer;
+   }
+
+   private BufferedImage lockLayer(double scale) {
+      this.ensureWallpaper();
+      int hash = ((int)(System.currentTimeMillis() / 60000L) * 31 + (this.torch ? 1 : 0)) * 31 + (int)this.wallpaperKey;
+      if (this.lockLayer == null || this.lockLayer.getWidth() != (int)Math.ceil(W * scale) || hash != this.lockLayerHash) {
+         this.lockLayer = this.newLayer(this.lockLayer, scale);
+         this.lockLayerHash = hash;
+         Graphics2D g = layerGraphics(this.lockLayer, scale);
+         this.drawLock(g, 0.0F);
+         g.dispose();
+      }
+
+      return this.lockLayer;
+   }
+
+   /** A picture of an app as it is now, at the screen's resolution. */
+   private BufferedImage snapshot(AppEntry e, BufferedImage reuse, double scale) {
+      BufferedImage img = this.newLayer(reuse, scale);
+      Graphics2D g = layerGraphics(img, scale);
+      g.setColor(Color.WHITE);
+      g.fillRect(0, 0, W, H);
+      e.app().render(g, -1000.0F, -1000.0F, this);
+      g.dispose();
+      return img;
+   }
+
+   /** Draws a layer into a rectangle, optionally cut to a shape (rounded window corners). */
+   private void drawLayer(Graphics2D g, BufferedImage img, float x, float y, float w, float h, Shape clip) {
+      Shape old = g.getClip();
+      if (clip != null) {
+         g.clip(clip);
+      }
+
+      AffineTransform t = g.getTransform();
+      if (w == W && h == H && t.getShearX() == 0.0 && t.getShearY() == 0.0) {
+         // Pixel for pixel: draw without resampling.
+         double sx = t.getScaleX();
+         g.setTransform(new AffineTransform(1.0, 0.0, 0.0, 1.0, t.getTranslateX() + x * sx, t.getTranslateY() + y * sx));
+         g.drawImage(img, 0, 0, null);
+         g.setTransform(t);
+      } else {
+         g.drawImage(img, Math.round(x * 4.0F) / 4, Math.round(y * 4.0F) / 4, Math.round(w), Math.round(h), null);
+      }
+
+      g.setClip(old);
+   }
+
+   /** The app window between its icon (t = 0) and full screen (t = 1), shrunk and moved by a home-bar drag. */
+   private void drawAppWindow(Graphics2D g, AppEntry entry, float t, double scale) {
+      int hash = entry.app().stateHash();
+      if (this.appLayer == null || this.appLayerEntry != entry || this.appLayerHash != hash || this.appLayer.getWidth() != (int)Math.ceil(W * scale)) {
+         this.appLayer = this.snapshot(entry, this.appLayer, scale);
+         this.appLayerEntry = entry;
+         this.appLayerHash = hash;
+      }
+
+      float tc = Math.max(0.0F, Math.min(1.0F, t));
+      // The window's rectangle goes from the icon's square to the whole screen.
+      float x = this.originX + (0.0F - this.originX) * tc;
+      float y = this.originY + (0.0F - this.originY) * tc;
+      float w0 = this.originSize + (W - this.originSize) * tc;
+      float w = w0;
+      float h = this.originSize + (H - this.originSize) * tc;
+      // Home-bar drag: shrink about the middle and follow the finger.
+      float k = this.dragK;
+      float cx = W * 0.5F;
+      float cy = H * 0.5F;
+      x = cx + (x - cx) * k;
+      y = cy + (y - cy) * k + this.dragDy;
+      w *= k;
+      h *= k;
+      float r = (this.originSize * 0.225F + (55.0F - this.originSize * 0.225F) * tc) * (w / w0);
+      Shape window = new RoundRectangle2D.Float(x, y, w, h, r * 2.0F, r * 2.0F);
+      if (tc < 0.999F || k < 0.999F) {
+         g.setColor(new Color(0, 0, 0, (int)(45 * tc)));
+         g.fill(new RoundRectangle2D.Float(x, y + 6.0F * k, w, h, r * 2.0F, r * 2.0F));
+      }
+
+      // The app's picture covers the window (cropped, not squashed, while it is still squarish).
+      float cover = Math.max(w / W, h / H);
+      float pw = W * cover;
+      float ph = H * cover;
+      this.drawLayer(g, this.appLayer, x + (w - pw) * 0.5F, y + (h - ph) * 0.5F, pw, ph, window);
+      float iconA = 1.0F - Math.min(1.0F, tc / 0.5F);
+      if (iconA > 0.0F) {
+         // Near the icon the window turns into the icon itself: same place, size and corners.
+         java.awt.Composite oc = g.getComposite();
+         g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, iconA));
+         Shape old = g.getClip();
+         g.clip(window);
+         AffineTransform at = g.getTransform();
+         g.translate(x, y + (h - w) * 0.5F);
+         entry.icon().paint(g, w);
+         g.setTransform(at);
+         g.setClip(old);
+         g.setComposite(oc);
+      }
+   }
+
+   // ------------------------------------------------------------------ notifications
+
+   /** A notification: shown as a banner that drops down from the top of the screen. */
+   public record Note(String app, String title, String body) {
+   }
+
+   private static final long BANNER_IN = 380_000_000L;
+   private static final long BANNER_STAY = 4_200_000_000L;
+   private static final long BANNER_OUT = 300_000_000L;
+   private static final float BANNER_Y = 70.0F;
+   private static final float BANNER_H = 96.0F;
+   private final java.util.ArrayDeque<Note> notes = new java.util.ArrayDeque<>();
+   private Note banner;
+   private long bannerAt;
+   private long bannerOutAt;
+
+   /** Any thread. Queues a banner; {@code app} is the app id opened when it is tapped (or a label like "chat"). */
+   public synchronized void notify(String app, String title, String body) {
+      if (this.notes.size() < 8) {
+         this.notes.add(new Note(app, title, body));
+      }
+   }
+
+   /** 0..1 how far the banner has dropped in; advances the queue. */
+   private float bannerDrop(long now) {
+      if (this.banner == null) {
+         this.banner = this.notes.poll();
+         if (this.banner == null) {
+            return 0.0F;
+         }
+
+         this.bannerAt = now;
+         this.bannerOutAt = 0L;
+      }
+
+      long age = now - this.bannerAt;
+      if (this.bannerOutAt == 0L && age > BANNER_IN + BANNER_STAY) {
+         this.bannerOutAt = now;
+      }
+
+      if (this.bannerOutAt != 0L) {
+         float t = Math.min(1.0F, (float)(now - this.bannerOutAt) / BANNER_OUT);
+         if (t >= 1.0F) {
+            this.banner = null;
+            return 0.0F;
+         }
+
+         return 1.0F - t * t;
+      } else {
+         float t = Math.min(1.0F, (float)age / BANNER_IN);
+         // Ease out with a little overshoot, like iOS springs.
+         float u = t - 1.0F;
+         return 1.0F + 2.2F * u * u * u + 1.2F * u * u;
+      }
+   }
+
+   private void drawBanner(Graphics2D g) {
+      this.drawBanner(g, W);
+   }
+
+   /** Banner width on a screen {@code areaW} wide (portrait W, or LW when sideways). */
+   private static float bannerW(float areaW) {
+      return Math.min(areaW - 24.0F, W - 24.0F);
+   }
+
+   /** Banner top in the current layout: lower in portrait (below the Dynamic Island), near the edge when sideways. */
+   private static float bannerTop(float areaW) {
+      return areaW > W ? 16.0F : BANNER_Y;
+   }
+
+   private void drawBanner(Graphics2D g, float areaW) {
+      float drop = this.bannerDrop(System.nanoTime());
+      Note note = this.banner;
+      if (note != null && drop > 0.0F) {
+         float w = bannerW(areaW);
+         float x = (areaW - w) * 0.5F;
+         float y = bannerTop(areaW) - (1.0F - drop) * (BANNER_H + bannerTop(areaW) + 10.0F);
+         java.awt.geom.AffineTransform old = g.getTransform();
+         g.setColor(new Color(0, 0, 0, 40));
+         g.fill(Ui.round(x, y + 4.0F, w, BANNER_H, 28.0F));
+         g.setColor(new Color(246, 246, 248, 240));
+         g.fill(Ui.round(x, y, w, BANNER_H, 28.0F));
+         AppEntry entry = this.all.stream().filter(e -> e.id.equals(note.app())).findFirst().orElse(null);
+         g.translate(x + 16.0F, y + 22.0F);
+         if (entry != null) {
+            entry.icon().paint(g, 52.0F);
+         } else {
+            // Chat bubble icon (our own design).
+            g.setColor(new Color(52, 199, 89));
+            g.fill(Icons.squircle(0.0F, 0.0F, 52.0F));
+            g.setColor(Color.WHITE);
+            g.fill(new java.awt.geom.Ellipse2D.Float(9.0F, 11.0F, 34.0F, 27.0F));
+            java.awt.geom.Path2D.Float tail = new java.awt.geom.Path2D.Float();
+            tail.moveTo(14.0F, 31.0F);
+            tail.lineTo(10.0F, 42.0F);
+            tail.lineTo(22.0F, 36.0F);
+            tail.closePath();
+            g.fill(tail);
+         }
+
+         g.setTransform(old);
+         float tx = x + 82.0F;
+         float right = x + w - 18.0F;
+         Ui.right(g, this.fonts.regular(15.0F), Ui.SECONDARY, "now", right, y + 36.0F);
+         Ui.text(g, this.fonts.thaiBold(18.0F), Ui.LABEL, Ui.fit(g, this.fonts.thaiBold(18.0F), note.title(), right - tx - 50.0F), tx, y + 38.0F);
+         Ui.text(g, this.fonts.thai(17.0F), Ui.LABEL, Ui.fit(g, this.fonts.thai(17.0F), note.body(), right - tx), tx, y + 66.0F);
+      }
+   }
+
+   /** True (and handled) if the press hit the banner: opens its app. */
+   private boolean pressBanner(float x, float y) {
+      float areaW = W;
+      if (this.landscapeActive()) {
+         float u = H - y;
+         y = x;
+         x = u;
+         areaW = LW;
+      }
+
+      float w = bannerW(areaW);
+      float left = (areaW - w) * 0.5F;
+      float top = bannerTop(areaW);
+      Note note = this.banner;
+      if (note != null && this.bannerOutAt == 0L && y >= top && y <= top + BANNER_H && x >= left && x <= left + w) {
+         this.bannerOutAt = System.nanoTime();
+         if (this.all.stream().anyMatch(e -> e.id.equals(note.app()) && (!e.optional || this.installed(e.id)))) {
+            this.openApp(note.app());
+         }
+
+         return true;
+      } else {
+         return false;
+      }
+   }
+
+   /** Status bar with the time, signal, Wi-Fi and battery, plus the Dynamic Island. */
+   public void drawStatusBar(Graphics2D g, boolean lightText) {
+      Color fg = lightText ? Color.WHITE : Color.BLACK;
+      g.setColor(Color.BLACK);
+      g.fill(new RoundRectangle2D.Float(176.0F, 15.0F, 160.0F, 46.0F, 46.0F, 46.0F));
+      g.setColor(new Color(22, 22, 30));
+      g.fill(new Ellipse2D.Float(304.0F, 29.0F, 18.0F, 18.0F));
+      g.setColor(new Color(40, 44, 70));
+      g.fill(new Ellipse2D.Float(309.0F, 34.0F, 8.0F, 8.0F));
+      String time = LocalDateTime.now().format(CLOCK);
+      Ui.center(g, this.fonts.semibold(22.0F), fg, time, 88.0F, 46.0F);
+      g.setColor(fg);
+
+      // Signal bars.
+      for (int i = 0; i < 4; i++) {
+         float bh = 6.0F + i * 3.6F;
+         g.fill(new RoundRectangle2D.Float(372.0F + i * 6.8F, 45.0F - bh, 4.6F, bh, 2.0F, 2.0F));
+      }
+
+      // Wi-Fi.
+      g.setStroke(new BasicStroke(2.8F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+
+      for (int i = 0; i < 3; i++) {
+         float r = 4.6F + i * 4.8F;
+         g.draw(new java.awt.geom.Arc2D.Float(417.0F - r, 45.0F - r, r * 2.0F, r * 2.0F, 48.0F, 84.0F, java.awt.geom.Arc2D.OPEN));
+      }
+
+      g.fill(new Ellipse2D.Float(415.0F, 41.5F, 4.0F, 4.0F));
+      // Battery.
+      g.setStroke(new BasicStroke(1.6F));
+      g.setColor(new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 100));
+      g.draw(new RoundRectangle2D.Float(437.0F, 31.5F, 31.0F, 15.0F, 7.0F, 7.0F));
+      g.fill(new RoundRectangle2D.Float(469.5F, 36.0F, 2.6F, 6.0F, 2.0F, 2.0F));
+      g.setColor(fg);
+      g.fill(new RoundRectangle2D.Float(439.5F, 34.0F, 26.0F, 10.0F, 4.0F, 4.0F));
+   }
+
+   private void drawHomeBar(Graphics2D g, boolean dark) {
+      float y = 1070.0F + Math.max(-60.0F, this.barOffset * 0.25F);
+      g.setColor(dark ? new Color(0, 0, 0, 220) : new Color(255, 255, 255, 235));
+      g.fill(new RoundRectangle2D.Float(W * 0.5F - 70.0F, y, 140.0F, 7.0F, 7.0F, 7.0F));
+   }
+
+   private void ensureWallpaper() {
+      int index = 0;
+      boolean custom = false;
+      long stamp = 0L;
+
+      try {
+         PocketConfig cfg = PocketConfig.get();
+         index = cfg.wallpaper();
+         custom = cfg.customWallpaper();
+         stamp = cfg.wallpaperStamp();
+      } catch (RuntimeException | LinkageError var3) {
+      }
+
+      long key = custom ? -1L - stamp : index;
+      if (key != this.wallpaperKey) {
+         this.wallpaperKey = key;
+         this.wallpaperIndex = (int)key;
+         BufferedImage picture = null;
+         if (custom) {
+            try {
+               picture = javax.imageio.ImageIO.read(PocketConfig.customWallpaperFile().toFile());
+            } catch (java.io.IOException | RuntimeException | LinkageError var7) {
+            }
+         }
+
+         this.wallpaper = picture != null ? Wallpapers.fit(picture, W * 2, H * 2) : Wallpapers.make(index, W, H);
+         this.wallpaperBlur = Wallpapers.blur(picture != null ? Wallpapers.fit(picture, W, H) : this.wallpaper);
+      }
+   }
+
+   /** White text with a soft dark shadow, readable on any wallpaper. */
+   private static void shadowed(Graphics2D g, Font f, String s, float cx, float y) {
+      Ui.center(g, f, new Color(0, 0, 0, 46), s, cx, y + 2.2F);
+      Ui.center(g, f, new Color(0, 0, 0, 40), s, cx - 1.0F, y + 1.4F);
+      Ui.center(g, f, new Color(0, 0, 0, 40), s, cx + 1.0F, y + 1.4F);
+      Ui.center(g, f, new Color(0, 0, 0, 70), s, cx, y + 1.0F);
+      Ui.center(g, f, Color.WHITE, s, cx, y);
+   }
+
+   private void drawHome(Graphics2D g, float mx, float my) {
+      this.ensureWallpaper();
+      g.drawImage(this.wallpaper, 0, 0, W, H, null);
+      this.drawWidget(g, mx, my);
+
+      for (int i = 0; i < this.grid.size(); i++) {
+         float x;
+         float y;
+         if (i < 4) {
+            x = COL_X[2 + i % 2];
+            y = TOP + i / 2 * ROW_PITCH;
+         } else {
+            int k = i - 4;
+            x = COL_X[k % 4];
+            y = TOP + (2 + k / 4) * ROW_PITCH;
+         }
+
+         this.drawIcon(g, this.grid.get(i), x, y, true, mx, my);
+      }
+
+      // Frosted dock.
+      this.frost(g, new RoundRectangle2D.Float(12.0F, DOCK_Y, W - 24.0F, 116.0F, 88.0F, 88.0F), new Color(255, 255, 255, 60));
+
+      for (int i = 0; i < this.dock.size(); i++) {
+         this.drawIcon(g, this.dock.get(i), COL_X[i], DOCK_Y + 16.0F, false, mx, my);
+      }
+   }
+
+   /** Blurred wallpaper under a shape, tinted: the frosted glass look. */
+   private void frost(Graphics2D g, Shape shape, Color tint) {
+      Shape old = g.getClip();
+      g.clip(shape);
+      g.drawImage(this.wallpaperBlur, 0, 0, W, H, null);
+      g.setColor(tint);
+      g.fill(shape);
+      g.setClip(old);
+   }
+
+   /** The small weather widget (2 x 2 icons) at the top left. */
+   private void drawWidget(Graphics2D g, float mx, float my) {
+      Device.World w = Device.get().world();
+      float x = COL_X[0];
+      float y = TOP;
+      Shape box = Ui.round(x, y, WIDGET, WIDGET, 30.0F);
+      Color top = WeatherLook.top(w);
+      Color bottom = WeatherLook.bottom(w);
+      g.setPaint(new GradientPaint(0.0F, y, top, 0.0F, y + WIDGET, bottom));
+      g.fill(box);
+      if (this.widgetPressed || mx >= x && mx <= x + WIDGET && my >= y && my <= y + WIDGET) {
+         g.setColor(new Color(0, 0, 0, 30));
+         g.fill(box);
+      }
+
+      Ui.text(g, this.fonts.semibold(19.0F), Color.WHITE, Ui.fit(g, this.fonts.semibold(19.0F), w.biome(), 150.0F), x + 18.0F, y + 34.0F);
+      Icons.LOCATION.draw(g, x + 26.0F + Ui.width(g, this.fonts.semibold(19.0F), Ui.fit(g, this.fonts.semibold(19.0F), w.biome(), 150.0F)), y + 28.0F, 11.0F, Color.WHITE);
+      Ui.text(g, this.fonts.light(58.0F), Color.WHITE, w.tempC() + "°", x + 14.0F, y + 94.0F);
+      WeatherLook.glyph(w).draw(g, x + 32.0F, y + 132.0F, 26.0F, WeatherLook.glyphColor(w));
+      Ui.text(g, this.fonts.semibold(17.0F), Color.WHITE, WeatherLook.label(w), x + 18.0F, y + 166.0F);
+      Ui.text(g, this.fonts.semibold(17.0F), Color.WHITE, "H:" + (w.tempC() + 4) + "°  L:" + (w.tempC() - 6) + "°", x + 18.0F, y + 188.0F);
+      shadowed(g, this.fonts.semibold(15.5F), "Weather", x + WIDGET * 0.5F, y + WIDGET + 21.0F);
+   }
+
+   /** The icon an app window is zooming out of or into: not drawn on the home screen meanwhile. */
+   private AppEntry hiddenIcon;
+
+   private void drawIcon(Graphics2D g, AppEntry entry, float x, float y, boolean label, float mx, float my) {
+      if (entry == this.hiddenIcon) {
+         entry.lastX = x;
+         entry.lastY = y;
+         if (label) {
+            shadowed(g, this.fonts.semibold(15.5F), entry.name(), x + ICON * 0.5F, y + ICON + 21.0F);
+         }
+
+         return;
+      }
+
+      boolean hover = mx >= x && mx <= x + ICON && my >= y && my <= y + ICON;
+      Shape old = g.getClip();
+      Shape squircle = Icons.squircle(x, y, ICON);
+      g.clip(squircle);
+      AffineTransform t = g.getTransform();
+      g.translate(x, y);
+      entry.icon().paint(g, ICON);
+      g.setTransform(t);
+      if (hover) {
+         g.setColor(new Color(0, 0, 0, 45));
+         g.fill(squircle);
+      }
+
+      g.setClip(old);
+      if (label) {
+         shadowed(g, this.fonts.semibold(15.5F), entry.name(), x + ICON * 0.5F, y + ICON + 21.0F);
+      }
+
+      entry.lastX = x;
+      entry.lastY = y;
+   }
+
+   // ------------------------------------------------------------------ lock screen
+
+   private static final long UNLOCK_NANOS = 320_000_000L;
+   private static final DateTimeFormatter LOCK_DATE = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH);
+   private boolean locked;
+   private boolean lockDragging;
+   private float lockStartY;
+   private float lockDrag;
+   /** Lock screen position: 0 = covering, -H = slid away. */
+   private final Spring lockSpring = new Spring(0.42F, 0.9F, 0.5F);
+   private float lockVelocity;
+   private long lockLastNanos;
+   private float lockLastY;
+   private boolean torch;
+
+   /** Locks the phone (taken out of the pocket): swipe up to get in. */
+   /** The rotation key: apps that support it turn sideways (and back). */
+   public synchronized void toggleLandscape() {
+      this.landscapeWanted = !this.landscapeWanted;
+      if (this.landscapeWanted && !this.landscapeActive()) {
+         this.notify("settings", "Landscape On", "Camera, Photos and TikTok turn sideways");
+      }
+   }
+
+   /** The screen is sideways right now. */
+   public synchronized boolean landscapeActive() {
+      return this.landscapeWanted && !this.callScreen.covering() && this.open != null && this.closing == null && !this.locked && !this.switcher && this.open.app().landscape()
+         && this.appSpring.x > 0.98F;
+   }
+
+   /** For apps while they draw: lay out sideways (LW x LH). */
+   public boolean landscapeLayout() {
+      return this.renderingLandscape;
+   }
+
+   /** How far the phone is turned, 0 upright .. 1 sideways (springy). */
+   public float rotation() {
+      return this.rotSpring.x;
+   }
+
+   public synchronized void lock() {
+      this.locked = true;
+      this.lockDragging = false;
+      this.lockDrag = 0.0F;
+      this.lockSpring.snap(0.0F);
+      this.switcher = false;
+   }
+
+   public synchronized boolean locked() {
+      return this.locked;
+   }
+
+   private void unlock() {
+      this.locked = false;
+      this.lockSpring.x = this.lockDrag;
+      this.lockSpring.v = Math.min(this.lockVelocity, -1500.0F);
+      this.lockSpring.target = -H;
+      this.lockDrag = 0.0F;
+      this.lockDragging = false;
+   }
+
+   private static final float LOCK_BTN = 66.0F;
+   private static final float LOCK_BTN_Y = 950.0F;
+
+   private void drawLock(Graphics2D g, float offset) {
+      AffineTransform saved = g.getTransform();
+      g.translate(0.0F, offset);
+      this.ensureWallpaper();
+      g.drawImage(this.wallpaper, 0, 0, W, H, null);
+      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(0, 0, 0, 70), 0.0F, 420.0F, new Color(0, 0, 0, 0)));
+      g.fillRect(0, 0, W, 420);
+      g.setPaint(new GradientPaint(0.0F, H - 260.0F, new Color(0, 0, 0, 0), 0.0F, H, new Color(0, 0, 0, 80)));
+      g.fillRect(0, H - 260, W, 260);
+      // Padlock.
+      float lx = W * 0.5F;
+      float ly = 92.0F;
+      g.setColor(Color.WHITE);
+      g.setStroke(new BasicStroke(3.2F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new java.awt.geom.Arc2D.Float(lx - 8.0F, ly - 14.0F, 16.0F, 18.0F, 0.0F, 180.0F, java.awt.geom.Arc2D.OPEN));
+      g.draw(new java.awt.geom.Line2D.Float(lx - 8.0F, ly - 5.0F, lx - 8.0F, ly + 1.0F));
+      g.draw(new java.awt.geom.Line2D.Float(lx + 8.0F, ly - 5.0F, lx + 8.0F, ly + 1.0F));
+      g.fill(new RoundRectangle2D.Float(lx - 12.5F, ly, 25.0F, 19.0F, 6.0F, 6.0F));
+      LocalDateTime now = LocalDateTime.now();
+      shadowed(g, this.fonts.semibold(24.0F), LOCK_DATE.format(now), W * 0.5F, 168.0F);
+      shadowed(g, this.fonts.bold(118.0F), CLOCK.format(now), W * 0.5F, 290.0F);
+      this.lockButton(g, 44.0F, false);
+      this.lockButton(g, W - 44.0F - LOCK_BTN, true);
+      shadowed(g, this.fonts.regular(17.0F), "Swipe up to unlock", W * 0.5F, 1040.0F);
+      g.setColor(Color.WHITE);
+      g.fill(new RoundRectangle2D.Float(W * 0.5F - 70.0F, 1070.0F, 140.0F, 7.0F, 7.0F, 7.0F));
+      g.setTransform(saved);
+   }
+
+   private void lockButton(Graphics2D g, float x, boolean camera) {
+      Shape circle = new Ellipse2D.Float(x, LOCK_BTN_Y, LOCK_BTN, LOCK_BTN);
+      boolean lit = !camera && this.torch;
+      if (lit) {
+         g.setColor(Color.WHITE);
+         g.fill(circle);
+      } else {
+         this.frost(g, circle, new Color(30, 30, 40, 110));
+      }
+
+      float cx = x + LOCK_BTN * 0.5F;
+      float cy = LOCK_BTN_Y + LOCK_BTN * 0.5F;
+      Color c = lit ? new Color(20, 20, 24) : Color.WHITE;
+      g.setColor(c);
+      if (camera) {
+         g.fill(Ui.round(cx - 15.0F, cy - 9.0F, 30.0F, 21.0F, 6.0F));
+         g.fill(Ui.round(cx - 6.0F, cy - 13.0F, 12.0F, 6.0F, 2.0F));
+         g.setColor(lit ? Color.WHITE : new Color(60, 60, 70));
+         g.fill(new Ellipse2D.Float(cx - 6.0F, cy - 4.5F, 12.0F, 12.0F));
+      } else {
+         // Flashlight.
+         Path2D.Float head = new Path2D.Float();
+         head.moveTo(cx - 9.0F, cy - 15.0F);
+         head.lineTo(cx + 9.0F, cy - 15.0F);
+         head.lineTo(cx + 9.0F, cy - 9.0F);
+         head.lineTo(cx + 5.0F, cy - 3.0F);
+         head.lineTo(cx - 5.0F, cy - 3.0F);
+         head.lineTo(cx - 9.0F, cy - 9.0F);
+         head.closePath();
+         g.fill(head);
+         g.fill(Ui.round(cx - 5.0F, cy - 3.0F, 10.0F, 19.0F, 3.0F));
+      }
+   }
+
+   private boolean pressLock(float x, float y) {
+      if (y >= LOCK_BTN_Y && y <= LOCK_BTN_Y + LOCK_BTN) {
+         if (x >= 44.0F && x <= 44.0F + LOCK_BTN) {
+            this.torch = !this.torch;
+            return true;
+         }
+
+         if (x >= W - 44.0F - LOCK_BTN && x <= W - 44.0F) {
+            this.unlock();
+            this.openApp("camera");
+            return true;
+         }
+      }
+
+      this.lockDragging = true;
+      this.lockStartY = y;
+      this.lockDrag = this.lockSpring.x;
+      this.lockStartY = y - this.lockSpring.x;
+      this.lockLastY = y;
+      this.lockLastNanos = System.nanoTime();
+      this.lockVelocity = 0.0F;
+      return true;
+   }
+
+   // ------------------------------------------------------------------ app switcher
+
+   private static final long SWITCH_NANOS = 280_000_000L;
+   private static final float CARD = 0.64F;
+   private static final float CARD_GAP = 26.0F;
+   private static final float CARD_TOP = 200.0F;
+   /** Apps left open, most recent first. */
+   private final List<AppEntry> recents = new ArrayList<>();
+   private boolean switcher;
+   private final Spring switchSpring = new Spring(0.38F, 0.86F, 0.001F);
+   private float swScrollTarget;
+   private float swScroll;
+   private boolean swPressed;
+   private float swPressX;
+   private float swPressY;
+   private float swStartScroll;
+   private int swCard = -1;
+   private float swCardDy;
+   private boolean swMoved;
+
+   private void enterSwitcher() {
+      if (this.open != null) {
+         this.open.app().closed();
+         this.open = null;
+      }
+
+      this.closing = null;
+      if (this.recents.isEmpty()) {
+         return;
+      }
+
+      this.switcher = true;
+      this.switchSpring.x = 0.0F;
+      this.switchSpring.v = 0.0F;
+      this.switchSpring.target = 1.0F;
+      this.swScroll = 0.0F;
+      this.swScrollTarget = 0.0F;
+      this.swCard = -1;
+      this.swCardDy = 0.0F;
+   }
+
+   private float switcherT() {
+      return Math.max(0.0F, this.switchSpring.x);
+   }
+
+   private final java.util.Map<AppEntry, BufferedImage> snaps = new java.util.HashMap<>();
+   private final java.util.Map<AppEntry, Integer> snapHash = new java.util.HashMap<>();
+   private long snapAt;
+
+   private float cardScale(float t) {
+      return 1.0F + (CARD - 1.0F) * t;
+   }
+
+   private float cardX(int i, float t) {
+      float cw = W * this.cardScale(t);
+      return (W - cw) * 0.5F - i * (cw + CARD_GAP * t) + this.swScroll;
+   }
+
+   private float cardY(int i, float t) {
+      return CARD_TOP * t + (i == this.swCard ? Math.min(0.0F, this.swCardDy) : 0.0F);
+   }
+
+   private void drawSwitcher(Graphics2D g, double scale) {
+      this.ensureWallpaper();
+      float t = this.switcherT();
+      boolean refreshed = false;
+      g.drawImage(this.wallpaperBlur, 0, 0, W, H, null);
+      g.setColor(new Color(0, 0, 0, (int)(110 * t)));
+      g.fillRect(0, 0, W, H);
+      float s = this.cardScale(t);
+      float cw = W * s;
+      float ch = H * s;
+
+      // Back to front: older cards to the left, under the newer ones.
+      for (int i = this.recents.size() - 1; i >= 0; i--) {
+         float x = this.cardX(i, t);
+         if (!(x > W + 10.0F) && !(x + cw < -10.0F)) {
+            AppEntry e = this.recents.get(i);
+            float y = this.cardY(i, t);
+            g.setColor(new Color(0, 0, 0, 60));
+            g.fill(Ui.round(x, y + 6.0F, cw, ch, 70.0F * s));
+            BufferedImage snap = this.snaps.get(e);
+            int hash = e.app().stateHash();
+            boolean stale = snap == null || snap.getWidth() != (int)Math.ceil(W * scale)
+               || !Integer.valueOf(hash).equals(this.snapHash.get(e)) && System.nanoTime() - this.snapAt > 300_000_000L;
+            if (stale && (snap == null || !refreshed)) {
+               // One live card is refreshed at a time, a few times a second.
+               snap = this.snapshot(e, snap, scale);
+               this.snaps.put(e, snap);
+               this.snapHash.put(e, hash);
+               this.snapAt = System.nanoTime();
+               refreshed = true;
+            }
+
+            this.drawLayer(g, snap, x, y, cw, ch, Ui.round(x, y, cw, ch, 55.0F * s));
+            if (t > 0.6F) {
+               AffineTransform t2 = g.getTransform();
+               Shape c2 = g.getClip();
+               g.clip(Icons.squircle(x + 4.0F, y - 54.0F, 40.0F));
+               g.translate(x + 4.0F, y - 54.0F);
+               e.icon().paint(g, 40.0F);
+               g.setTransform(t2);
+               g.setClip(c2);
+               Ui.text(g, this.fonts.semibold(19.0F), Color.WHITE, e.name, x + 54.0F, y - 27.0F);
+            }
+         }
+      }
+   }
+
+   private int cardAt(float x, float y) {
+      float t = this.switcherT();
+      float cw = W * this.cardScale(t);
+      float ch = H * this.cardScale(t);
+
+      for (int i = 0; i < this.recents.size(); i++) {
+         float cx = this.cardX(i, t);
+         float cy = this.cardY(i, t);
+         if (x >= cx && x <= cx + cw && y >= cy && y <= cy + ch) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   private void releaseSwitcher(float x, float y) {
+      this.swPressed = false;
+      float spacing = W * CARD + CARD_GAP;
+      if (this.swCard >= 0) {
+         if (this.swCardDy < -170.0F && this.swCard < this.recents.size()) {
+            this.recents.remove(this.swCard);
+            if (this.recents.isEmpty()) {
+               this.switcher = false;
+            }
+         }
+
+         this.swCard = -1;
+         this.swCardDy = 0.0F;
+      } else if (!this.swMoved) {
+         int i = this.cardAt(x, y);
+         this.switcher = false;
+         if (i >= 0) {
+            AppEntry e = this.recents.get(i);
+            float cw = W * CARD;
+            this.launch(e, this.cardX(i, 1.0F), CARD_TOP - (cw - H * CARD) * 0.5F, cw);
+         }
+      }
+
+      float moved = this.swScroll - this.swStartScroll;
+      int target = Math.round(this.swStartScroll / spacing) + (moved > 50.0F ? 1 : (moved < -50.0F ? -1 : 0));
+      this.swScrollTarget = Math.max(0.0F, Math.min((this.recents.size() - 1) * spacing, target * spacing));
+   }
+
+   // ------------------------------------------------------------------ input
+
+   /** Mouse button down at a screen point. */
+   public synchronized void press(float x, float y) {
+      this.callPressed = false;
+      if (this.callScreen.covering()) {
+         this.callPressed = true;
+         this.callScreen.press(x, y);
+         return;
+      }
+
+      if (this.callScreen.pressPill(x, y)) {
+         this.callPressed = true;
+         return;
+      }
+
+      if (this.pressBanner(x, y)) {
+         return;
+      }
+
+      this.pressLandscape = this.landscapeActive();
+      if (this.pressLandscape) {
+         // The home bar is checked in portrait terms: it is on the phone's bottom edge.
+         if (y >= HOME_BAR_ZONE && y <= H) {
+            this.barDrag = true;
+            this.barStartY = y;
+            this.barOffset = 0.0F;
+            this.barLastY = y;
+            this.barStillSince = System.nanoTime();
+            this.barLastNanos = System.nanoTime();
+            this.barVelocity = 0.0F;
+         } else {
+            float u = H - y;
+            y = x;
+            x = u;
+            this.appPressed = this.open.app().press(x, y, this);
+         }
+
+         return;
+      }
+
+      if (this.locked) {
+         this.pressLock(x, y);
+         return;
+      }
+
+      if (this.switcher) {
+         if (y >= HOME_BAR_ZONE) {
+            this.switcher = false;
+         } else {
+            this.swPressed = true;
+            this.swPressX = x;
+            this.swPressY = y;
+            this.swStartScroll = this.swScroll;
+            this.swMoved = false;
+            this.swCard = -1;
+         }
+
+         return;
+      }
+
+      if (y >= HOME_BAR_ZONE && (this.open != null || y <= H)) {
+         this.barDrag = true;
+         this.barStartY = y;
+         this.barOffset = 0.0F;
+         this.barLastY = y;
+         this.barStillSince = System.nanoTime();
+         this.barLastNanos = System.nanoTime();
+         this.barVelocity = 0.0F;
+      } else if (this.open != null) {
+         if (this.appSpring.x > 0.9F) {
+            this.appPressed = this.open.app().press(x, y, this);
+         }
+      } else {
+         if (x >= COL_X[0] && x <= COL_X[0] + WIDGET && y >= TOP && y <= TOP + WIDGET) {
+            for (AppEntry e : this.all) {
+               if (e.id.equals("weather")) {
+                  this.launch(e, COL_X[0], TOP, WIDGET);
+               }
+            }
+
+            return;
+         }
+
+         for (AppEntry e : this.grid) {
+            if (hit(e, x, y)) {
+               this.launch(e, e.lastX, e.lastY, ICON);
+               return;
+            }
+         }
+
+         for (AppEntry e : this.dock) {
+            if (hit(e, x, y)) {
+               this.launch(e, e.lastX, e.lastY, ICON);
+               return;
+            }
+         }
+      }
+   }
+
+   public synchronized void drag(float x, float y) {
+      if (this.callPressed) {
+         return;
+      }
+
+      if (this.pressLandscape && !this.barDrag) {
+         float u = H - y;
+         y = x;
+         x = u;
+      }
+
+      if (this.locked) {
+         if (this.lockDragging) {
+            long now = System.nanoTime();
+            float sec = Math.max(0.001F, (now - this.lockLastNanos) / 1.0E9F);
+            this.lockVelocity = this.lockVelocity * 0.6F + (y - this.lockLastY) / sec * 0.4F;
+            this.lockLastNanos = now;
+            this.lockLastY = y;
+            this.lockDrag = Math.min(0.0F, y - this.lockStartY);
+         }
+      } else if (this.switcher) {
+         if (this.swPressed) {
+            float dx = x - this.swPressX;
+            float dy = y - this.swPressY;
+            if (!this.swMoved && Math.abs(dx) + Math.abs(dy) > 10.0F) {
+               this.swMoved = true;
+               if (dy < 0.0F && Math.abs(dy) > Math.abs(dx)) {
+                  this.swCard = this.cardAt(this.swPressX, this.swPressY);
+               }
+            }
+
+            if (this.swCard >= 0) {
+               this.swCardDy = dy;
+            } else if (this.swMoved) {
+               float max = (this.recents.size() - 1) * (W * CARD + CARD_GAP);
+               this.swScroll = Math.max(-60.0F, Math.min(max + 60.0F, this.swStartScroll + dx));
+            }
+         }
+      } else if (this.barDrag) {
+         long now = System.nanoTime();
+         this.barOffset = Math.min(0.0F, y - this.barStartY);
+         float sec = Math.max(0.001F, (now - this.barLastNanos) / 1.0E9F);
+         this.barVelocity = this.barVelocity * 0.6F + (y - this.barLastY) / sec * 0.4F;
+         if (Math.abs(y - this.barLastY) > 3.0F) {
+            this.barStillSince = now;
+         }
+
+         this.barLastY = y;
+         this.barLastNanos = now;
+         if (this.open != null && !this.pressLandscape) {
+            // The app window follows the finger and shrinks as it goes up.
+            float up = Math.min(1.0F, -this.barOffset / 900.0F);
+            this.dragK = 1.0F - up * 0.62F;
+            this.dragDy = this.barOffset * 0.45F;
+         }
+      } else if (this.open != null && this.appPressed) {
+         this.open.app().drag(x, y, this);
+      }
+   }
+
+   public synchronized void release(float x, float y) {
+      if (this.callPressed) {
+         this.callPressed = false;
+         return;
+      }
+
+      if (this.pressLandscape && !this.barDrag) {
+         float u = H - y;
+         y = x;
+         x = u;
+      }
+
+      if (this.locked) {
+         if (this.lockDragging) {
+            this.lockDragging = false;
+            if (System.nanoTime() - this.lockLastNanos > 120_000_000L) {
+               this.lockVelocity = 0.0F;
+            }
+
+            if (this.lockDrag < -150.0F || this.lockVelocity < -900.0F && this.lockDrag < -30.0F) {
+               this.unlock();
+            } else {
+               this.lockSpring.x = this.lockDrag;
+               this.lockSpring.v = this.lockVelocity;
+               this.lockSpring.target = 0.0F;
+               this.lockDrag = 0.0F;
+            }
+         }
+      } else if (this.switcher) {
+         if (this.swPressed) {
+            this.releaseSwitcher(x, y);
+         }
+      } else if (this.barDrag) {
+         this.barDrag = false;
+         boolean tap = Math.abs(y - this.barStartY) < 8.0F;
+         if (System.nanoTime() - this.barLastNanos > 120_000_000L) {
+            // No movement for a while: the finger was resting, not flicking.
+            this.barVelocity = 0.0F;
+         }
+
+         // Swipe up and pause = the apps left open; a swipe or flick = home (iOS).
+         boolean paused = this.barOffset < -110.0F && System.nanoTime() - this.barStillSince > 220_000_000L && this.barVelocity > -400.0F;
+         // On the home screen any swipe up shows them (there is no app to go home from).
+         if ((paused || this.open == null && this.barOffset < -60.0F) && !this.recents.isEmpty()) {
+            this.enterSwitcher();
+         } else if (this.open != null && (tap || this.barOffset < -70.0F || this.barVelocity < -900.0F)) {
+            this.goHome();
+         }
+
+         this.barOffset = 0.0F;
+      } else if (this.open != null && this.appPressed) {
+         this.appPressed = false;
+         this.open.app().release(x, y, this);
+      }
+   }
+
+   public synchronized void scroll(float x, float y, double amount) {
+      if (this.landscapeActive()) {
+         float u = H - y;
+         y = x;
+         x = u;
+      }
+
+      if (this.switcher) {
+         float max = (this.recents.size() - 1) * (W * CARD + CARD_GAP);
+         this.swScrollTarget = Math.max(0.0F, Math.min(max, this.swScrollTarget + (float)amount * (W * CARD + CARD_GAP)));
+      } else if (!this.locked && this.open != null) {
+         this.open.app().scroll(x, y, amount, this);
+      }
+   }
+
+   /** Escape: back to the home screen. Returns false when already home. */
+   public synchronized boolean back() {
+      if (this.callScreen.covering()) {
+         this.callScreen.minimize();
+         return true;
+      } else if (this.locked) {
+         return false;
+      } else if (this.switcher) {
+         this.switcher = false;
+         return true;
+      } else if (this.open != null) {
+         if (!this.open.app().back(this)) {
+            this.goHome();
+         }
+
+         return true;
+      } else {
+         return false;
+      }
+   }
+
+   public synchronized boolean secondaryClick() {
+      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().secondaryClick(this);
+   }
+
+   public synchronized boolean grabsLook(float x, float y) {
+      if (this.callScreen.covering()) {
+         return false;
+      }
+
+      if (y >= HOME_BAR_ZONE && y <= H) {
+         // The home bar (the phone's bottom edge, also when sideways) is always a swipe, never a look.
+         return false;
+      }
+
+      if (this.landscapeActive()) {
+         float u = H - y;
+         y = x;
+         x = u;
+      }
+
+      return !this.locked && !this.switcher && this.open != null && this.closing == null && this.open.app().grabsLook(x, y);
+   }
+
+   public synchronized boolean wantsText() {
+      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().wantsText();
+   }
+
+   public synchronized boolean typed(String text) {
+      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().typed(text, this);
+   }
+
+   public synchronized boolean key(int key) {
+      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().key(key, this);
+   }
+
+   public synchronized void goHome() {
+      if (this.open != null) {
+         this.open.app().closed();
+         this.closing = this.open;
+         this.open = null;
+         this.appSpring.target = 0.0F;
+         AppEntry e = this.closing;
+         if (e.lastX != 0.0F || e.lastY != 0.0F) {
+            // Close into the icon where it is on the home screen now.
+            this.originX = e.lastX;
+            this.originY = e.lastY;
+            this.originSize = ICON;
+         }
+      }
+   }
+
+   private void launch(AppEntry entry, float x, float y, float size) {
+      this.switcher = false;
+      this.recents.remove(entry);
+      this.recents.add(0, entry);
+      // Reopened while still closing: carry on from where the window is.
+      if (this.closing != entry) {
+         this.appSpring.x = 0.0F;
+         this.appSpring.v = 0.0F;
+      }
+
+      this.open = entry;
+      this.closing = null;
+
+      this.appSpring.target = 1.0F;
+      this.originX = x;
+      this.originY = y;
+      this.originSize = size;
+      entry.app().opened(this);
+   }
+
+   private static boolean hit(AppEntry e, float x, float y) {
+      return x >= e.lastX && x <= e.lastX + ICON && y >= e.lastY && y <= e.lastY + ICON;
+   }
+
+   /** Changes whenever the screen should be drawn again. */
+   public synchronized int stateHash() {
+      long now = System.nanoTime();
+      int h = this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode();
+      h = 31 * h + this.callScreen.stateHash() + dev.pocketphone.comms.Comms.get().revision();
+      h = 31 * h + Math.round(this.barOffset) + (this.landscapeActive() ? 101 : 0);
+      boolean animating = this.animating();
+      h = 31 * h + (this.locked ? 7 : 0) + Math.round(this.lockDrag) * 3 + (this.torch ? 11 : 0);
+      if (animating || this.banner != null || !this.notes.isEmpty()) {
+         h = 31 * h + (int)(now / 8_000_000L);
+      }
+
+      if (this.open == null) {
+         Device.World w = Device.get().world();
+         h = 31 * h + this.grid.size() + w.biome().hashCode() + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0) + this.wallpaperIndex;
+      }
+
+      // The clock in the status bar.
+      return 31 * h + (int)(System.currentTimeMillis() / 1000L);
+   }
+
+   static float ease(float t) {
+      return 1.0F - (1.0F - t) * (1.0F - t) * (1.0F - t);
+   }
+
+   /** One app on the home screen. */
+   public static final class AppEntry {
+      public final String id;
+      private final String name;
+      private final PhoneApp app;
+      private final Icons.Painter icon;
+      final boolean optional;
+      float lastX = -1000.0F;
+      float lastY = -1000.0F;
+
+      AppEntry(String id, String name, PhoneApp app, Icons.Painter icon, boolean optional) {
+         this.id = id;
+         this.name = name;
+         this.app = app;
+         this.icon = icon;
+         this.optional = optional;
+      }
+
+      public String name() {
+         return this.name;
+      }
+
+      PhoneApp app() {
+         return this.app;
+      }
+
+      public Icons.Painter icon() {
+         return this.icon;
+      }
+   }
+
+   /**
+    * UI fonts: Segoe UI (close to phone system fonts) when present, else the default sans. Text that may hold
+    * Thai uses {@link #thai}/{@link #thaiBold}: Java's logical font, which falls back to a Thai font.
+    */
+   public static final class Fonts {
+      private final String family;
+      private final String thaiFamily;
+      private final java.util.Map<String, Font> cache = new java.util.HashMap<>();
+
+      Fonts() {
+         String found = "SansSerif";
+
+         try {
+            for (String name : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ENGLISH)) {
+               if (name.equals("Segoe UI")) {
+                  found = "Segoe UI";
+                  break;
+               }
+            }
+         } catch (RuntimeException | LinkageError var6) {
+         }
+
+         this.family = found;
+         // A font that really has Thai letters (Java's logical fonts may not on every PC).
+         String thai = "SansSerif";
+
+         for (String name : new String[]{"Noto Sans Thai", "Leelawadee UI", "Tahoma"}) {
+            try {
+               if (new Font(name, Font.PLAIN, 12).canDisplayUpTo("\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35") == -1) {
+                  thai = name;
+                  break;
+               }
+            } catch (RuntimeException | LinkageError var8) {
+            }
+         }
+
+         this.thaiFamily = thai;
+      }
+
+      private Font get(String name, int style, float size) {
+         String key = name + style + "/" + size;
+         Font f = this.cache.get(key);
+         if (f == null) {
+            f = new Font(name, style, 12).deriveFont(size);
+            this.cache.put(key, f);
+         }
+
+         return f;
+      }
+
+      private boolean segoe() {
+         return this.family.equals("Segoe UI");
+      }
+
+      public Font regular(float size) {
+         return this.get(this.family, Font.PLAIN, size);
+      }
+
+      public Font light(float size) {
+         return this.segoe() ? this.get("Segoe UI Light", Font.PLAIN, size) : this.regular(size);
+      }
+
+      public Font semibold(float size) {
+         return this.segoe() ? this.get("Segoe UI Semibold", Font.PLAIN, size) : this.bold(size);
+      }
+
+      public Font bold(float size) {
+         return this.get(this.family, Font.BOLD, size);
+      }
+
+      public Font thai(float size) {
+         return this.get(this.thaiFamily, Font.PLAIN, size);
+      }
+
+      public Font thaiBold(float size) {
+         return this.get(this.thaiFamily, Font.BOLD, size);
+      }
+   }
+
+   /** Helper for apps: a path for a chevron "<". */
+   public static Path2D chevron(float x, float y, float size) {
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(x + size * 0.5F, y - size * 0.5F);
+      p.lineTo(x, y);
+      p.lineTo(x + size * 0.5F, y + size * 0.5F);
+      return p;
+   }
+}

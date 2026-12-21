@@ -1,0 +1,10 @@
+Put a single line in classpath.txt (not committed) with every jar javac needs, separated by ";" on Windows
+or ":" elsewhere. From a Prism Launcher (or vanilla) install of Minecraft 26.3 with Fabric loader 0.20.1:
+
+- the Minecraft 26.3 client jar (unobfuscated)
+- every library jar Minecraft 26.3 uses (the launcher's libraries folder)
+- fabric-loader 0.20.1 and sponge-mixin
+- Fabric API modules: fabric-api-base, fabric-key-mapping-api-v1, fabric-lifecycle-events-v1, fabric-message-api-v1
+
+Example (Windows, shortened):
+C:/.../libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar;C:/.../libraries/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar;...
