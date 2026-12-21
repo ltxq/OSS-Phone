@@ -17,3 +17,5 @@ HANDOFF.md
 .idea/
 .vscode/
 __pycache__/
+.gradle/
+platform/*/build/

@@ -18,6 +18,9 @@ public abstract class MouseHandlerMixin {
    private double xpos;
    @Shadow
    private double ypos;
+   /** Set while looking, so the first move afterwards re-bases on the real cursor (it jumps back when shown). */
+   @org.spongepowered.asm.mixin.Unique
+   private boolean ossphone$wasLooking;
 
    @Inject(method = "onMove", at = @At("HEAD"), cancellable = true)
    private void ossphone$lookWithCamera(long window, double x, double y, CallbackInfo ci) {
@@ -25,7 +28,12 @@ public abstract class MouseHandlerMixin {
          dev.ossphone.os.Device.get().look(x - this.xpos, y - this.ypos);
          this.xpos = x;
          this.ypos = y;
+         this.ossphone$wasLooking = true;
          ci.cancel();
+      } else if (this.ossphone$wasLooking) {
+         this.ossphone$wasLooking = false;
+         this.xpos = x;
+         this.ypos = y;
       }
    }
 }

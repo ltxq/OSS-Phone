@@ -1,0 +1,65 @@
+// Minecraft 1.21.11 build. 1.21.11 is obfuscated, so this one uses Loom (Mojang names, remapped on build).
+// Shared code: ../../src/main/java, copied and with package names swapped (../../src/mc1.21.11/remap.txt).
+// Version's own code: ../../src/mc1.21.11/java.  Run: gradlew build  ->  ../../build/ossphone-<v>+mc1.21.11.jar
+plugins {
+    id 'fabric-loom' version '1.19.4'
+}
+
+def root = file('../..')
+def mc = project.minecraft_version
+def baseVersion = (new groovy.json.JsonSlurper().parse(new File(root, 'src/main/resources/fabric.mod.json')).version as String).split('\\+')[0]
+version = "${baseVersion}+mc${mc}"
+base { archivesName = 'ossphone' }
+
+repositories {
+    maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+}
+
+def remapped = layout.buildDirectory.dir('shared-src')
+tasks.register('shareSources', Sync) {
+    def own = new File(root, "src/mc${mc}/java")
+    from(new File(root, 'src/main/java')) {
+        // A file the version has its own copy of replaces the shared one.
+        exclude { e -> !e.directory && new File(own, e.relativePath.pathString).exists() }
+    }
+    into remapped
+    def pairs = new File(root, "src/mc${mc}/remap.txt").readLines()*.trim().findAll { it && !it.startsWith('#') }*.split(/\s+/)
+    filter { String line -> pairs.inject(line) { l, p -> l.replace(p[0], p[1]) } }
+}
+
+sourceSets.main {
+    java.srcDirs = [remapped, new File(root, "src/mc${mc}/java")]
+    resources.srcDirs = [new File(root, 'src/main/resources')]
+}
+compileJava.dependsOn 'shareSources'
+
+processResources {
+    inputs.property 'version', version
+    filesMatching('fabric.mod.json') {
+        filter { String line ->
+            line.replaceAll(/"version": "[^"]*"/, "\"version\": \"${version}\"")
+                .replaceAll(/"minecraft": "[^"]*"/, "\"minecraft\": \"${mc}\"")
+                .replaceAll(/"java": "[^"]*"/, '"java": ">=21"')
+                .replaceAll(/"fabricloader": "[^"]*"/, "\"fabricloader\": \">=${project.loader_version}\"")
+        }
+    }
+    filesMatching('ossphone.mixins.json') {
+        filter { String line -> line.replace('JAVA_25', 'JAVA_21') }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { it.options.release = 21; it.options.encoding = 'UTF-8'; it.options.compilerArgs += ['-Xmaxerrs', '1000', '-nowarn'] }
+java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+
+tasks.register('copyJar', Copy) {
+    from remapJar
+    into new File(root, 'build')
+}
+build.finalizedBy 'copyJar'

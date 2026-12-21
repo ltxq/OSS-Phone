@@ -2,7 +2,8 @@
 # Builds build/ossphone-<version>+mc<mc>.jar with plain javac (no Gradle needed).
 #   sh build.sh          Minecraft 26.3 (classpath.txt)
 #   sh build.sh 26.2     Minecraft 26.2 (classpath-26.2.txt)
-#   sh build.sh all      both
+#   sh build.sh 1.21.11  Minecraft 1.21.11 (Gradle + Loom in platform/mc1.21.11: 1.21.11 is obfuscated)
+#   sh build.sh all      all three
 # Code: src/main/java is shared; src/mc<mc>/java holds the version's own files (Mc.java and the mixins
 # whose targets differ). For 26.2 the shared code is copied and its package names swapped (src/mc26.2/remap.txt).
 set -e
@@ -12,6 +13,12 @@ MC="${1:-26.3}"
 if [ "$MC" = all ]; then
   sh "$0" 26.3
   sh "$0" 26.2
+  sh "$0" 1.21.11
+  exit 0
+fi
+if [ -d "platform/mc$MC" ]; then
+  (cd "platform/mc$MC" && JAVA_HOME="${JAVA_HOME:-$(dirname "$JDK")}" ./gradlew --no-daemon -q build)
+  echo "built build/ossphone-*+mc$MC.jar"
   exit 0
 fi
 [ -d "src/mc$MC/java" ] || { echo "unknown Minecraft version $MC"; exit 1; }

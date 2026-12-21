@@ -2,10 +2,6 @@ package dev.ossphone.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuTexture;
 import dev.ossphone.OssPhone;
 import dev.ossphone.os.PhoneOS;
 import java.awt.Graphics2D;
@@ -15,7 +11,6 @@ import java.awt.image.DataBufferInt;
 import java.nio.IntBuffer;
 import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.system.MemoryUtil;
@@ -33,7 +28,7 @@ public final class ScreenCanvas {
    private static final int MIP_LEVELS = 4;
    private static final long FRAME_NANOS = 16_000_000L;
 
-   private ScreenTexture texture;
+   private dev.ossphone.mc.ScreenTexture texture;
    private boolean registered;
    private final Object lock = new Object();
    private PhoneOS os;
@@ -89,7 +84,7 @@ public final class ScreenCanvas {
       this.startWorker();
       Frame frame = this.ready.getAndSet(null);
       if (frame != null) {
-         this.texture.upload(frame);
+         this.texture.upload(frame.w, frame.h, frame.levels);
          Frame old = this.spare.getAndSet(frame);
          if (old != null && old != frame) {
             old.close();
@@ -249,7 +244,7 @@ public final class ScreenCanvas {
    }
 
    private void register(Minecraft mc) {
-      this.texture = new ScreenTexture();
+      this.texture = new dev.ossphone.mc.ScreenTexture(MIP_LEVELS);
       mc.getTextureManager().register(TEXTURE, this.texture);
       DynamicTexture white = new DynamicTexture(() -> "ossphone white", 4, 4, false);
       NativeImage px = white.getPixels();
@@ -268,33 +263,9 @@ public final class ScreenCanvas {
       int[] black = new int[blank.w * blank.h];
       java.util.Arrays.fill(black, 0xFF000000);
       fill(blank, black);
-      this.texture.upload(blank);
+      this.texture.upload(blank.w, blank.h, blank.levels);
       blank.close();
       this.registered = true;
-   }
-
-   /** GPU side: recreated when the drawing size changes; trilinear filtering. */
-   private static final class ScreenTexture extends AbstractTexture {
-      private int w;
-      private int h;
-
-      void upload(Frame frame) {
-         GpuDevice device = RenderSystem.getDevice();
-         if (this.texture == null || this.w != frame.w || this.h != frame.h) {
-            this.releaseTextures();
-            this.w = frame.w;
-            this.h = frame.h;
-            this.texture = device.createTexture(
-               () -> "ossphone screen", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, frame.w, frame.h, 1, MIP_LEVELS
-            );
-            this.textureView = device.createTextureView(this.texture);
-            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true);
-         }
-
-         for (int i = 0; i < MIP_LEVELS; i++) {
-            device.createCommandEncoder().writeToTexture(this.texture, frame.levels[i], i, 0, 0, 0);
-         }
-      }
    }
 
    /** For tests: not available any more (drawing happens on the worker). */

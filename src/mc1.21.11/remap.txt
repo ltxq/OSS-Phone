@@ -1,0 +1,7 @@
+# Shared code is written against 26.3. 1.21.11 (Mojang names via Loom) has these under other packages.
+# Files in src/mc1.21.11/java with the same path as a shared file replace it.
+com.mojang.renderpearl.api.buffers. com.mojang.blaze3d.buffers.
+com.mojang.renderpearl.api.commands. com.mojang.blaze3d.systems.
+com.mojang.renderpearl.api.device. com.mojang.blaze3d.systems.
+com.mojang.renderpearl.api.textures. com.mojang.blaze3d.textures.
+net.minecraft.client.renderer.state.level.CameraRenderState net.minecraft.client.renderer.state.CameraRenderState

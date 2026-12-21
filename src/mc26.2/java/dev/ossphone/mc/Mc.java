@@ -2,7 +2,6 @@ package dev.ossphone.mc;
 
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
@@ -19,6 +18,17 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import org.joml.Quaternionfc;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import dev.ossphone.OssPhone;
+import dev.ossphone.mixin.GameRendererAccessor;
+import java.nio.file.Path;
+import java.util.function.Consumer;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
 /** Minecraft 26.2 versions of the calls in the 26.3 Mc (see src/mc26.3). */
 public final class Mc {
    public static final String VERSION = "26.2";
@@ -88,5 +98,68 @@ public final class Mc {
       for (PreparedRenderType.Texture t : prepared.textures()) {
          pass.bindTexture(t.name(), t.textureView(), t.sampler());
       }
+   }
+
+   public static Screen screen() {
+      return Minecraft.getInstance().gui.screen();
+   }
+
+   public static void setScreen(Screen screen) {
+      Minecraft.getInstance().gui.setScreen(screen);
+   }
+
+   public static boolean hudHidden() {
+      return Minecraft.getInstance().gui.hud.isHidden();
+   }
+
+   public static void toggleHud() {
+      Minecraft.getInstance().gui.hud.toggle();
+   }
+
+   public static RenderTarget mainTarget() {
+      return Minecraft.getInstance().gameRenderer.mainRenderTarget();
+   }
+
+   public static long dayTime(ClientLevel level) {
+      return level.getOverworldClockTime();
+   }
+
+   private static KeyMapping.Category category;
+
+   public static KeyMapping key(String name, int code) {
+      if (category == null) {
+         category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("ossphone", "main"));
+      }
+
+      return KeyMappingHelper.registerKeyMapping(new KeyMapping(name, keyboard(), code, category));
+   }
+
+   public static Matrix4f modelView() {
+      return new Matrix4f(RenderSystem.getModelViewMatrixCopy());
+   }
+
+   /** The projection the hands are drawn with. */
+   public static Matrix4f handProjection(Minecraft mc) {
+      return ((GameRendererAccessor)mc.gameRenderer).ossphone$hudProjection().getMatrix(new Matrix4f());
+   }
+
+   /** Lets the player pick a picture file (wallpaper): the system's own dialog, off the game thread. */
+   public static void pickImage(Consumer<Path> done) {
+      Thread.ofVirtual().start(() -> {
+         try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            org.lwjgl.PointerBuffer patterns = stack.mallocPointer(5);
+            for (String p : new String[]{"*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"}) {
+               patterns.put(stack.UTF8(p));
+            }
+
+            patterns.flip();
+            String chosen = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Choose a picture", null, patterns, "Images", false);
+            if (chosen != null) {
+               done.accept(Path.of(chosen));
+            }
+         } catch (Throwable t) {
+            OssPhone.LOGGER.warn("OSS Phone: could not open the file picker", t);
+         }
+      });
    }
 }

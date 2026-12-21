@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.ossphone.OssConfig;
-import dev.ossphone.mixin.GameRendererAccessor;
 import dev.ossphone.os.PhoneOS;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -69,7 +68,7 @@ public final class PhoneRenderer {
 
    /** The crosshair is hidden while the phone screen is in use (mouse on the phone), zoomed, or in the selfie view. */
    public static boolean hideCrosshair() {
-      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || selfie || Minecraft.getInstance().gui.screen() instanceof dev.ossphone.ui.PhoneUiScreen);
+      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || selfie || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen);
    }
 
    /** The player model should hold the phone up (third person views). */
@@ -177,7 +176,7 @@ public final class PhoneRenderer {
          boolean frontOnly = !selfieView();
          if (MESH.usable()) {
             // The body lives on the GPU: only its transform is sent, and it is drawn in the hand pass.
-            MESH.request(new Matrix4f(RenderSystem.getModelViewMatrixCopy()).mul(pose.last().pose()), !frontOnly, MODEL, frame, back, light);
+            MESH.request(Mc.modelView().mul(pose.last().pose()), !frontOnly, MODEL, frame, back, light);
          } else queue.submitCustomGeometry(pose, RenderTypes.entityCutout(ScreenCanvas.WHITE), (entry, vc) -> {
             for (PhoneModel.Part part : PhoneModel.Part.values()) {
                float[] m = frontOnly && backSide(part) ? null : MODEL.mesh(part);
@@ -274,8 +273,8 @@ public final class PhoneRenderer {
 
    /** Remembers the projection for mouse picking; returns the screen's height in window pixels. */
    private static float rememberProjection(Minecraft mc, PoseStack pose) {
-      Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrixCopy()).mul(pose.last().pose());
-      Matrix4f mvp = ((GameRendererAccessor)mc.gameRenderer).ossphone$hudProjection().getMatrix(new Matrix4f()).mul(modelView);
+      Matrix4f modelView = Mc.modelView().mul(pose.last().pose());
+      Matrix4f mvp = Mc.handProjection(mc).mul(modelView);
       if (Math.abs(mvp.determinant()) > 1.0E-12F) {
          INVERSE_MVP.set(mvp).invert();
          mvpValid = true;

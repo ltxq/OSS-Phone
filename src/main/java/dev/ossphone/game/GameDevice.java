@@ -1,5 +1,6 @@
 package dev.ossphone.game;
 
+import dev.ossphone.mc.Mc;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.ossphone.OssPhone;
@@ -64,7 +65,7 @@ public final class GameDevice implements Device {
             condition = level.isThundering() ? "Thunder" : (biome.coldEnoughToSnow(pos, level.getSeaLevel()) ? "Snow" : "Rain");
          }
 
-         long time = level.getOverworldClockTime();
+         long time = Mc.dayTime(level);
          long ticks = Math.floorMod(time, 24000L);
          boolean night = ticks >= 12800L && ticks < 23200L;
          int temp = Math.round(Math.max(-20.0F, Math.min(42.0F, -12.0F + biome.getBaseTemperature() * 30.0F)));
@@ -187,7 +188,7 @@ public final class GameDevice implements Device {
          this.viewWanted = false;
          this.viewRequested = now;
          this.viewPending = true;
-         RenderTarget target = mc().gameRenderer.mainRenderTarget();
+         RenderTarget target = Mc.mainTarget();
 
          try {
             Screenshot.takeScreenshot(target, image -> {
@@ -278,9 +279,9 @@ public final class GameDevice implements Device {
       } else {
          this.photoZoom = zoom;
          this.photoDone = done;
-         this.hudWasHidden = mc.gui.hud.isHidden();
+         this.hudWasHidden = Mc.hudHidden();
          if (!this.hudWasHidden) {
-            mc.gui.hud.toggle();
+            Mc.toggleHud();
          }
 
          PhoneRenderer.setPhotoMode(true);
@@ -304,40 +305,7 @@ public final class GameDevice implements Device {
 
    @Override
    public void pickImage(Consumer<Path> done) {
-      Minecraft mc = Minecraft.getInstance();
-      // SDL's own file dialog (the game's window library); asked from the main thread, answered on any thread.
-      mc.execute(() -> {
-         try {
-            java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8("Images");
-            java.nio.ByteBuffer pattern = org.lwjgl.system.MemoryUtil.memUTF8("png;jpg;jpeg;bmp;gif");
-            org.lwjgl.sdl.SDL_DialogFileFilter.Buffer filters = org.lwjgl.sdl.SDL_DialogFileFilter.calloc(1);
-            filters.get(0).name(name).pattern(pattern);
-            org.lwjgl.sdl.SDL_DialogFileCallback[] callback = new org.lwjgl.sdl.SDL_DialogFileCallback[1];
-            callback[0] = org.lwjgl.sdl.SDL_DialogFileCallback.create((userdata, list, filter) -> {
-               Path chosen = null;
-               if (list != 0L) {
-                  long first = org.lwjgl.system.MemoryUtil.memGetAddress(list);
-                  if (first != 0L) {
-                     chosen = Path.of(org.lwjgl.system.MemoryUtil.memUTF8(first));
-                  }
-               }
-
-               mc.execute(() -> {
-                  callback[0].free();
-                  filters.free();
-                  org.lwjgl.system.MemoryUtil.memFree(name);
-                  org.lwjgl.system.MemoryUtil.memFree(pattern);
-               });
-               if (chosen != null) {
-                  Path file = chosen;
-                  Thread.ofVirtual().start(() -> done.accept(file));
-               }
-            });
-            org.lwjgl.sdl.SDLDialog.SDL_ShowOpenFileDialog(callback[0], 0L, mc.getWindow().handle(), filters, (CharSequence)null, false);
-         } catch (Throwable t) {
-            OssPhone.LOGGER.warn("OSS Phone: could not open the file picker", t);
-         }
-      });
+      Mc.pickImage(done);
    }
 
    @Override
@@ -382,7 +350,7 @@ public final class GameDevice implements Device {
          Path dir = this.photoDir();
 
          try {
-            Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
+            Screenshot.takeScreenshot(Mc.mainTarget(), image -> {
                BufferedImage photo = toImage(image, zoom, true);
                Thread saver = new Thread(() -> {
                   Path file = null;
@@ -413,8 +381,8 @@ public final class GameDevice implements Device {
 
          // The copy above is already queued, so the phone and HUD can come back for the next frame.
          PhoneRenderer.setPhotoMode(false);
-         if (!this.hudWasHidden && mc.gui.hud.isHidden()) {
-            mc.gui.hud.toggle();
+         if (!this.hudWasHidden && Mc.hudHidden()) {
+            Mc.toggleHud();
          }
       }
    }

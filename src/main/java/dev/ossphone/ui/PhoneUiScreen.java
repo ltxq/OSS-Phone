@@ -7,7 +7,6 @@ import dev.ossphone.OssPhone;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.render.PhoneRenderer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -19,11 +18,10 @@ import org.joml.Vector2f;
  * Open while the player uses the phone: shows the mouse, sends clicks, drags, the wheel and typing to the
  * phone, and leaves the game visible behind it (no blur, no pause).
  */
-public final class PhoneUiScreen extends Screen {
-   /** SDL scancode of Escape. */
-   /** SDL numbers the left mouse button 1. */
-   private static final int LEFT_BUTTON = 1;
-   private static final int RIGHT_BUTTON = 3;
+public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
+   /** Taken from the game: SDL (26.3) numbers left/right 1 and 3, GLFW (26.2, 1.21.11) 0 and 1. */
+   private static final int LEFT_BUTTON = com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
+   private static final int RIGHT_BUTTON = com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
    private boolean pressed;
    /** Holding the left button on the camera's picture turns the view instead of tapping; the cursor hides. */
    private static boolean looking;
@@ -44,7 +42,7 @@ public final class PhoneUiScreen extends Screen {
    /** True while the camera's picture is held: mouse motion turns the view (see MouseHandlerMixin). */
    /** The phone has the mouse right now (its screen is open). */
    public static boolean isOpen() {
-      return Minecraft.getInstance().gui.screen() instanceof PhoneUiScreen;
+      return Mc.screen() instanceof PhoneUiScreen;
    }
 
    public static boolean looking() {
@@ -82,14 +80,11 @@ public final class PhoneUiScreen extends Screen {
       return PhoneRenderer.toCanvas(x, y, this.width, this.height);
    }
 
+   /** Each frame, from the version's screen base: where the mouse is on the phone. */
    @Override
-   public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+   protected void mouseAt(int mouseX, int mouseY) {
       Vector2f p = this.canvas(mouseX, mouseY);
       PhoneRenderer.setMouse(p.x, p.y);
-   }
-
-   @Override
-   public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
    }
 
    @Override
@@ -164,7 +159,7 @@ public final class PhoneUiScreen extends Screen {
          return true;
       } else if (OssPhone.holdKey.matches(event)) {
          // Keep the phone up and go back to playing; press the key again to use the phone.
-         mc.gui.setScreen(null);
+         Mc.setScreen(null);
          return true;
       } else if (OssPhone.rotateKey.matches(event) && !PhoneRenderer.os().wantsText()) {
          PhoneRenderer.os().toggleLandscape();
@@ -189,6 +184,6 @@ public final class PhoneUiScreen extends Screen {
 
    private void putAway(Minecraft mc) {
       PhoneRenderer.state().putAway();
-      mc.gui.setScreen(null);
+      Mc.setScreen(null);
    }
 }

@@ -37,22 +37,27 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   Minecraft account.
 
 ## Build
-Works with Minecraft 26.3 and 26.2. Needs JDK 25. Create `classpath.txt` (see `classpath.example.txt`):
+Works with Minecraft 26.3, 26.2 and 1.21.11. Needs JDK 25 (the 1.21.11 jar targets Java 21). Create `classpath.txt` (see `classpath.example.txt`):
 Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. For 26.2, make
 `classpath-26.2.txt` the same way with the 26.2 client jar. Then:
 
     sh build.sh          # Minecraft 26.3
     sh build.sh 26.2     # Minecraft 26.2
-    sh build.sh all      # both
+    sh build.sh 1.21.11  # Minecraft 1.21.11 (Gradle + Fabric Loom, downloads what it needs)
+    sh build.sh all      # all three
 
-The jars (`ossphone-<version>+mc26.3.jar`, `+mc26.2.jar`) are written to `build/`. Set `JDK` to your JDK's `bin` folder if it is not at
+The jars (`ossphone-<version>+mc26.3.jar`, `+mc26.2.jar`, `+mc1.21.11.jar`) are written to `build/`.
+1.21.11 is obfuscated, so it is built with Loom in `platform/mc1.21.11` (Mojang names, remapped on build).
+In this first 1.21.11 version the phone body is drawn the slower per-frame way and video calls send the
+game view instead of the front camera. Set `JDK` to your JDK's `bin` folder if it is not at
 `C:/Program Files/Java/jdk-25/bin`.
 
 ## Code
 - One code base for every Minecraft version: `src/main/java` is shared. Each version has its own folder,
   `src/mc<version>/java`, for the few things that differ: `mc/Mc.java` (small game calls) and the mixins whose
   targets changed. Shared code is written against 26.3; the 26.2 build copies it and swaps the renderer's
-  package names (`src/mc26.2/remap.txt`).
+  package names (`src/mc<version>/remap.txt`). A file under `src/mc<version>/java` with the same path as a
+  shared file replaces it for that version.
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
   `render/SelfieCam`: the front camera for video calls

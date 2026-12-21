@@ -1,5 +1,6 @@
 package dev.ossphone.comms;
 
+import dev.ossphone.mc.Mc;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -181,14 +182,15 @@ public final class Comms {
          face = dev.ossphone.render.SelfieCam.latest();
       }
 
-      Object marker = this.frontCam ? face : view;
+      // No selfie picture (1.21.11 has none) sends the game view instead of nothing.
+      boolean front = this.frontCam && face != null;
+      Object marker = front ? face : view;
       if (marker == null || marker == this.lastSent || !this.encoding.compareAndSet(false, true)) {
          return;
       }
 
       this.lastSent = marker;
       java.awt.image.BufferedImage faceNow = face;
-      boolean front = this.frontCam;
       Thread.ofVirtual().start(() -> {
          try {
             java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, view) : portrait(view);
@@ -633,8 +635,8 @@ public final class Comms {
             // Connected: give the mouse and keys back to the game. The phone stays up showing the call.
             Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-               if (mc.gui.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
-                  mc.gui.setScreen(null);
+               if (Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
+                  Mc.setScreen(null);
                }
             });
          }

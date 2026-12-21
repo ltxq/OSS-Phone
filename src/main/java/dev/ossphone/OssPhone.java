@@ -11,7 +11,6 @@ import dev.ossphone.tiktok.TikTokApp;
 import dev.ossphone.ui.PhoneUiScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -21,7 +20,6 @@ import org.slf4j.LoggerFactory;
 public final class OssPhone implements ClientModInitializer {
    public static final String ID = "ossphone";
    public static final Logger LOGGER = LoggerFactory.getLogger("ossphone");
-   private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(ID, "main"));
    public static KeyMapping openKey;
    public static KeyMapping holdKey;
    public static KeyMapping zoomKey;
@@ -36,10 +34,10 @@ public final class OssPhone implements ClientModInitializer {
       Keys.KEYPAD_ENTER = InputConstants.KEY_NUMPADENTER;
       Keys.SPACE = InputConstants.KEY_SPACE;
       Keys.ESCAPE = InputConstants.KEY_ESCAPE;
-      openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.ossphone.open", Mc.keyboard(), InputConstants.KEY_Y, CATEGORY));
-      holdKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.ossphone.hold", Mc.keyboard(), InputConstants.KEY_J, CATEGORY));
-      zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.ossphone.zoom", Mc.keyboard(), InputConstants.KEY_Z, CATEGORY));
-      rotateKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.ossphone.rotate", Mc.keyboard(), InputConstants.KEY_R, CATEGORY));
+      openKey = Mc.key("key.ossphone.open", InputConstants.KEY_Y);
+      holdKey = Mc.key("key.ossphone.hold", InputConstants.KEY_J);
+      zoomKey = Mc.key("key.ossphone.zoom", InputConstants.KEY_Z);
+      rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
       Device.set(DEVICE);
       ClientTickEvents.END_CLIENT_TICK.register(OssPhone::tick);
       // Chat from other players drops down as a notification while the phone is out.
@@ -67,7 +65,7 @@ public final class OssPhone implements ClientModInitializer {
       }
 
       while (openKey.consumeClick()) {
-         if (mc.gui.screen() == null) {
+         if (Mc.screen() == null) {
             if (PhoneRenderer.state().held()) {
                PhoneRenderer.state().putAway();
             } else {
@@ -77,19 +75,19 @@ public final class OssPhone implements ClientModInitializer {
       }
 
       while (holdKey.consumeClick()) {
-         if (mc.gui.screen() == null && PhoneRenderer.state().held()) {
+         if (Mc.screen() == null && PhoneRenderer.state().held()) {
             openPhone(mc);
          }
       }
 
       while (rotateKey.consumeClick()) {
-         if (mc.gui.screen() == null && PhoneRenderer.state().held()) {
+         if (Mc.screen() == null && PhoneRenderer.state().held()) {
             PhoneRenderer.os().toggleLandscape();
          }
       }
 
       while (zoomKey.consumeClick()) {
-         if (mc.gui.screen() == null && PhoneRenderer.state().held()) {
+         if (Mc.screen() == null && PhoneRenderer.state().held()) {
             PhoneRenderer.state().toggleZoom();
          }
       }
@@ -98,7 +96,7 @@ public final class OssPhone implements ClientModInitializer {
    public static void openPhone(Minecraft mc) {
       if (mc.level != null) {
          PhoneRenderer.state().raise();
-         mc.gui.setScreen(new PhoneUiScreen());
+         Mc.setScreen(new PhoneUiScreen());
       }
    }
 }
