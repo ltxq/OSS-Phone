@@ -243,8 +243,13 @@ public final class TikTokRenderer {
       } else if (status == WebEngine.Status.READY) {
          this.drawPill(g, TikTokApp.QUALITY_LABELS[TikTokApp.quality()], QUALITY_X0, TOP_Y0, QUALITY_X1, TOP_Y1, mx, my);
          if (this.showSignIn(app, status)) {
-            this.drawPill(g, "Sign in", SIGNIN_X0, TOP_Y0, SIGNIN_X1, TOP_Y1, mx, my);
+            this.drawPill(g, app.signedIn ? "Verify" : "Sign in", SIGNIN_X0, TOP_Y0, SIGNIN_X1, TOP_Y1, mx, my);
          }
+      }
+
+      String notice = app.takeNotice();
+      if (notice != null) {
+         this.showToast(notice);
       }
 
       if (!this.toast.isEmpty() && System.nanoTime() - this.toastNanos < 2_200_000_000L) {
@@ -382,7 +387,7 @@ public final class TikTokRenderer {
       if (app.gate) {
          g.setColor(new Color(0, 0, 0, 170));
          g.fill(new RoundRectangle2D.Float(24.0F, 186.0F, 464.0F, 64.0F, 22.0F, 22.0F));
-         drawCentered(g, app.signedIn ? "TokTok needs a check. Tap Sign in." : "Sign in to keep watching.", this.fontReg18, 256.0F, 225.0F, Color.WHITE);
+         drawCentered(g, app.signedIn ? "TikTok wants a check. Tap Verify." : "Sign in to keep watching.", this.fontReg18, 256.0F, 225.0F, Color.WHITE);
       }
    }
 
@@ -442,8 +447,8 @@ public final class TikTokRenderer {
             detail = Math.round(app.installProgress() * 100.0F) + "%";
             break;
          case SIGN_IN:
-            headline = "Sign in in the browser window";
-            detail = "Close it or tap Done when finished.";
+            headline = app.verifying ? "Pass TikTok's check in the window" : "Sign in in the browser window";
+            detail = app.verifying ? "Open a video's comments if no check shows. Tap Done after." : "Close it or tap Done when finished.";
             button = "Done";
             break;
          case FAILED:
@@ -530,7 +535,12 @@ public final class TikTokRenderer {
          this.showToast("Quality: " + TikTokApp.QUALITY_LABELS[TikTokApp.quality()]);
          return true;
       } else if (this.showSignIn(app, status) && inRect(mx, my, SIGNIN_X0, TOP_Y0, SIGNIN_X1, TOP_Y1)) {
-         app.startQrLogin();
+         if (app.signedIn) {
+            app.verifyWithWindow();
+         } else {
+            app.startQrLogin();
+         }
+
          return true;
       } else if (inCircle(mx, my, BTN_X, LIKE_Y)) {
          app.toggleLike();

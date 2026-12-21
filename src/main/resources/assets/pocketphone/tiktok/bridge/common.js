@@ -763,7 +763,7 @@
 	// to 4/s. push(true) sends at once and even when nothing changed, because the receiver may have dropped what it had.
 	function createComments() {
 		const state = {
-			id: '', open: false, loading: false, signIn: false, disabled: false, error: '', total: '', sort: '',
+			id: '', open: false, loading: false, signIn: false, verify: false, disabled: false, error: '', total: '', sort: '',
 			sorts: [], hasMore: false, items: []
 		};
 		let timer = null;
@@ -772,7 +772,7 @@
 		const flush = () => {
 			timer = null;
 			const payload = {
-				id: state.id, open: !!state.open, loading: !!state.loading, signIn: !!state.signIn,
+				id: state.id, open: !!state.open, loading: !!state.loading, signIn: !!state.signIn, verify: !!state.verify,
 				disabled: !!state.disabled, error: oneLine(state.error, 200), total: oneLine(state.total, 32),
 				sort: oneLine(state.sort, 40),
 				sorts: (state.sorts || []).slice(0, 8).map((s) => ({id: clip(s.id, 40), label: oneLine(s.label, 40)})),

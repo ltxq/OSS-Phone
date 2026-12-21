@@ -832,7 +832,7 @@ html:not([data-platform="youtube"]) .rx:hover { background: var(--fill); color: 
 		}
 		const prev = S;
 		const next = {
-			id, open: p.open !== false, loading: p.loading === true, signIn: p.signIn === true, disabled: p.disabled === true,
+			id, open: p.open !== false, loading: p.loading === true, signIn: p.signIn === true, verify: p.verify === true, disabled: p.disabled === true,
 			error: p.error === true ? 'Something went wrong.' : oneLine(p.error, 240), total: count(p.total), totalN: num(p.total),
 			sort: str(p.sort, 64), sorts, hasMore: p.hasMore === true, items
 		};
@@ -958,13 +958,14 @@ html:not([data-platform="youtube"]) .rx:hover { background: var(--fill); color: 
 		hide(sk, !skel);
 		if (skel) fillSkeleton();
 
-		const sig = n || skel ? '' : waiting ? 'stuck' : s.disabled ? 'disabled' : s.signIn ? 'signIn' : s.error ? 'error\n' + s.error : s.totalN > 0 ? 'missing' : 'empty';
+		const sig = n || skel ? '' : waiting ? 'stuck' : s.disabled ? 'disabled' : s.signIn ? 'signIn' : s.verify ? 'verify' : s.error ? 'error\n' + s.error : s.totalN > 0 ? 'missing' : 'empty';
 		if (sig !== stateSig) {
 			stateSig = sig;
 			if (!sig) hide(st, true);
 			else if (sig === 'stuck') showState('i-err', 'Still loading', 'This is taking longer than usual.', 'Try again', 'retry');
 			else if (sig === 'disabled') showState('i-off', 'Comments are turned off', 'The creator has turned off comments for this video.');
 			else if (sig === 'signIn') showState('i-user', 'Sign in to see comments', 'This site only shows these comments to people who are signed in.', 'Sign in', 'signIn', true);
+			else if (sig === 'verify') showState('i-user', 'TikTok wants a quick check', s.error, 'Verify', 'verify', true);
 			else if (sig === 'empty') showState('i-chat', 'No comments yet', 'Nobody has commented on this video so far.');
 			else if (sig === 'missing') showState('i-chat', 'Nothing to show', 'The comments for this video did not come through.', 'Try again', 'retry');
 			else showState('i-err', 'Could not load comments', s.error, 'Try again', 'retry');
@@ -1067,6 +1068,7 @@ html:not([data-platform="youtube"]) .rx:hover { background: var(--fill); color: 
 			send('retry');
 			render();
 		} else if (a === 'signIn') send('signIn');
+		else if (a === 'verify') send('verify');
 		else if (a === 'loadMore') {
 			loadTries = 0;
 			askMore();

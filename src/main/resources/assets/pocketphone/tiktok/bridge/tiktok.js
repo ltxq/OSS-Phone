@@ -455,7 +455,7 @@
 			captchaSince = now;
 			if (comments.state.open && now - lastCommentRequest < 5000) {
 				declinedAt = now;
-				commentRefused('TikTok asks for a verification before it shows comments.');
+				commentRefused('TikTok wants to check it is you before it shows comments.', true);
 				const close = $('#captcha_close_button') || $('[class*="verify-bar-close"], .verify-bar-close--icon');
 				if (close) close.click();
 			}
@@ -886,17 +886,17 @@
 	let lastCommentRequest = -1e9;
 	let lastRefusal = '';
 
-	function commentError(text, signIn) {
+	function commentError(text, signIn, verify) {
 		cm.busy = false;
-		comments.set({loading: false, error: text, signIn: !!signIn && !signedIn()});
+		comments.set({loading: false, error: text, signIn: !!signIn && !signedIn(), verify: !!verify});
 	}
 
 	// Asking on for every video would only make it worse, so automatic requests pause. What is still on its way is dropped.
-	function commentRefused(text) {
+	function commentRefused(text, verify) {
 		cm.run++;
 		lastRefusal = text;
 		if (!commentBackoff.waiting()) commentBackoff.fail();
-		commentError(text, true);
+		commentError(text, true, verify);
 	}
 
 	// A list the panel has filled only ends early, that says nothing about the next video.
@@ -1003,7 +1003,7 @@
 		}
 		cm.busy = true;
 		const run = cm.run;
-		comments.set({loading: true, error: ''});
+		comments.set({loading: true, error: '', verify: false});
 		apiGet('/api/comment/list/', {aweme_id: id, cursor: String(cm.cursor), count: '20', enter_from: 'tiktok_web', fromWeb: '1'}).then((json) => {
 			if (run !== cm.run) return;
 			ds.safe(() => finishPage(json, firstPage));
@@ -1414,7 +1414,10 @@
 				return;
 			}
 			const b = likeButton();
-			if (!b) return;
+			if (!b) {
+				ds.event('like_failed');
+				return;
+			}
 			const before = isLiked();
 			const id = curId;
 			b.click();
@@ -1428,6 +1431,7 @@
 					ds.event(now ? 'liked' : 'unliked');
 					pusher.push(true);
 				} else if (++tries < 12) setTimeout(() => ds.safe(check), 100);
+				else ds.event(captchaShown() ? 'like_verify' : 'like_failed');
 			};
 			setTimeout(() => ds.safe(check), 60);
 		},

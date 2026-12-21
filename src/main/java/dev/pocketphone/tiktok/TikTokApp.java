@@ -67,6 +67,8 @@ public final class TikTokApp {
    volatile boolean liked;
    volatile boolean muted;
    volatile boolean gate;
+   /** The browser window is open for TikTok's check (not for signing in). */
+   volatile boolean verifying;
    volatile boolean signedIn;
    volatile boolean stateSeen;
    volatile int photoCount;
@@ -213,6 +215,7 @@ public final class TikTokApp {
       this.revision++;
       if (status == WebEngine.Status.READY && this.signInStarted) {
          this.signInStarted = false;
+         this.verifying = false;
          WebPage p = this.page;
          if (p != null) {
             p.navigate(FEED_URL);
@@ -226,6 +229,19 @@ public final class TikTokApp {
          String kind = str(msg, "k");
          if ("comments".equals(kind)) {
             this.onBridgeComments(msg);
+            return;
+         }
+
+         if ("event".equals(kind)) {
+            String name = str(msg, "name");
+            if ("like_failed".equals(name)) {
+               this.notice("The like didn't go through");
+            } else if ("like_verify".equals(name)) {
+               this.notice("TikTok wants a check: tap Verify");
+            } else if ("signin_required".equals(name)) {
+               this.notice("Sign in to like videos");
+            }
+
             return;
          }
 
@@ -472,9 +488,48 @@ public final class TikTokApp {
       }
    }
 
+   private volatile String notice = "";
+   private volatile long noticeNanos;
+
+   private void notice(String text) {
+      this.notice = text;
+      this.noticeNanos = System.nanoTime();
+      this.revision++;
+   }
+
+   /** A short message for the feed (taken once), or null. */
+   String takeNotice() {
+      String n = this.notice;
+      if (n.isEmpty() || System.nanoTime() - this.noticeNanos > 3_000_000_000L) {
+         return null;
+      }
+
+      this.notice = "";
+      return n;
+   }
+
+   /**
+    * TikTok asks a signed-in player to prove they are a person: opens TikTok in a normal browser window on the same
+    * profile, where the player passes the check themselves, then comes back with Done.
+    */
+   public void verifyWithWindow() {
+      this.closeComments();
+      this.loginMode = false;
+      this.verifying = true;
+      WebEngine e = this.engine;
+      if (e != null && e.openSignInWindow(FEED_URL)) {
+         this.signInStarted = true;
+      } else {
+         this.verifying = false;
+      }
+
+      this.revision++;
+   }
+
    /** Fallback: TikTok's normal login in a separate browser window. */
    public void signInWithWindow() {
       this.loginMode = false;
+      this.verifying = false;
       WebEngine e = this.engine;
       if (e != null && e.openSignInWindow(LOGIN_URL)) {
          this.signInStarted = true;
@@ -634,6 +689,9 @@ public final class TikTokApp {
                   break;
                case "signIn":
                   this.startQrLogin();
+                  break;
+               case "verify":
+                  this.verifyWithWindow();
             }
          }
       } catch (RuntimeException var5) {
