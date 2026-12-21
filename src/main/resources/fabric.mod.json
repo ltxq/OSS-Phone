@@ -1,16 +1,27 @@
 {
   "schemaVersion": 1,
-  "id": "pocketphone",
-  "version": "0.3.0+mc26.3",
-  "name": "Pocket Phone",
-  "description": "A smartphone you hold in your hand: rounded 3D model, home screen, apps and a short-video feed.",
-  "authors": ["Pocket Phone contributors"],
+  "id": "ossphone",
+  "version": "0.4.0+mc26.3",
+  "name": "OSS Phone",
+  "description": "An open-source smartphone you hold in your hand: 3D model, home screen, apps, short videos, and free peer-to-peer calls and chat between players.",
+  "authors": [
+    "OSS Phone contributors"
+  ],
+  "contact": {
+    "sources": "https://github.com/ltxq/OSS-Phone",
+    "issues": "https://github.com/ltxq/OSS-Phone/issues"
+  },
   "license": "MPL-2.0",
+  "icon": "assets/ossphone/icon.png",
   "environment": "client",
   "entrypoints": {
-    "client": ["dev.pocketphone.PocketPhone"]
+    "client": [
+      "dev.ossphone.OssPhone"
+    ]
   },
-  "mixins": ["pocketphone.mixins.json"],
+  "mixins": [
+    "ossphone.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "26.3",

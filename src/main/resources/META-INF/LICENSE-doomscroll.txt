@@ -1,5 +1,5 @@
 The TikTok app in this build uses code from Doomscroll (https://github.com/FlxmeMC/doomscroll):
-the browser engine in dev/pocketphone/tiktok/web and assets/pocketphone/tiktok/bridge.
+the browser engine in dev/ossphone/tiktok/web and assets/ossphone/tiktok/bridge.
 
 MIT License
 

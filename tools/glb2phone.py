@@ -1,4 +1,4 @@
-"""Converts a phone .glb into Pocket Phone's compact model (decimated, logo removed, scaled to real size).
+"""Converts a phone .glb into OSS Phone's compact model (decimated, logo removed, scaled to real size).
 Usage: python -I glb2phone.py in.glb out.bin [cell_mm]
 Output: int32 partCount, then per part: int32 partId, int32 triCount, triCount*3 vertices of 6 float32 (x y z nx ny nz).
 Units are millimetres: x right, y up (length), z out of the screen."""
