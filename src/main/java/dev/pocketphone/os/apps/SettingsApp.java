@@ -77,7 +77,7 @@ public final class SettingsApp implements PhoneApp {
       this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.TEAL, Icons.WALLPAPER, "Wallpaper", wall, "wallpaper", false);
       y += Ui.ROW * 3.0F + 36.0F;
       Ui.card(g, y, Ui.ROW, Color.WHITE);
-      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "TikTok Quality", QUALITY[safe(() -> cfg().tiktokQuality(), 2)], "quality", false);
+      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "TokTok Quality", QUALITY[safe(() -> cfg().tiktokQuality(), 2)], "quality", false);
       y += Ui.ROW + 36.0F;
       Ui.card(g, y, Ui.ROW, Color.WHITE);
       this.navRow(g, os, y, Ui.GRAY, Icons.INFO, "About", null, "about", false);
@@ -267,7 +267,7 @@ public final class SettingsApp implements PhoneApp {
          Ui.row(g, os, y + i * Ui.ROW, null, null, rows[i][0], rows[i][1], false, i < rows.length - 1, false);
       }
 
-      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "TikTok plays in Chrome or Edge on this PC.", Ui.INSET + 18.0F, y + Ui.ROW * rows.length + 32.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "TokTok plays in Chrome or Edge on this PC.", Ui.INSET + 18.0F, y + Ui.ROW * rows.length + 32.0F);
    }
 
    @Override

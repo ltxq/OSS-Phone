@@ -382,7 +382,7 @@ public final class TikTokRenderer {
       if (app.gate) {
          g.setColor(new Color(0, 0, 0, 170));
          g.fill(new RoundRectangle2D.Float(24.0F, 186.0F, 464.0F, 64.0F, 22.0F, 22.0F));
-         drawCentered(g, app.signedIn ? "TikTok wants a check. Tap Sign in." : "Sign in to keep watching.", this.fontReg18, 256.0F, 225.0F, Color.WHITE);
+         drawCentered(g, app.signedIn ? "TokTok needs a check. Tap Sign in." : "Sign in to keep watching.", this.fontReg18, 256.0F, 225.0F, Color.WHITE);
       }
    }
 
@@ -434,7 +434,7 @@ public final class TikTokRenderer {
       switch (status) {
          case NO_BROWSER:
             headline = "No Chrome or Edge found";
-            detail = "TikTok plays in a hidden browser.";
+            detail = "TokTok plays in a hidden browser.";
             button = "Download Chrome";
             break;
          case INSTALLING:
@@ -447,7 +447,7 @@ public final class TikTokRenderer {
             button = "Done";
             break;
          case FAILED:
-            headline = "Couldn't start TikTok";
+            headline = "Couldn't start TokTok";
             detail = app.statusDetail();
             button = "Try again";
             break;

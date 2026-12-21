@@ -16,8 +16,8 @@ between players.
 - **Contacts**: add players by their Minecraft name, or with one tap from the players on your server
 - **Messages**: chat; messages are kept on your computer and delivered when both players are online
 - **Camera** and **Photos**: take pictures of the world or selfies
-- **Short videos** feed (in a hidden Chrome/Edge), **Weather**, **Maps**, **Clock**, **Calendar**, **Notes**,
-  **Calculator**, **App Store** (install/remove optional apps), **Settings**
+- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge), **Weather**, **Maps**, **Clock**, **Calendar**, **Notes**,
+  **Calculator**, **Store** (install/remove optional apps), **Settings**
 
 ### Calls and chat
 - Peer-to-peer WebRTC through a hidden headless Chrome/Edge page, using the free public PeerJS server
@@ -47,7 +47,7 @@ The jar is written to `build/`. Set `JDK` to your JDK's `bin` folder if it is no
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls
 - `comms/`: calls and chat (identity, contacts store, local web page host); page code in
   `assets/pocketphone/comms`
-- `tiktok/`: the short-video feed; `tiktok/web` and the page scripts come from Doomscroll (MIT)
+- `tiktok/`: the TokTok short-video feed; `tiktok/web` and the page scripts come from Doomscroll (MIT)
 
 ## License
 Mozilla Public License 2.0 (see `LICENSE`).

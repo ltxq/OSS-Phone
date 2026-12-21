@@ -113,8 +113,8 @@ public final class PhoneOS {
       this.add("phone", "Phone", new dev.pocketphone.os.apps.PhoneCallApp(), Icons::phone, false);
       this.add("contacts", "Contacts", new dev.pocketphone.os.apps.PhoneCallApp(true), Icons::contacts, false);
       this.add("messages", "Messages", new dev.pocketphone.os.apps.MessagesApp(), Icons::messages, false);
-      this.add("tiktok", "TikTok", new TikTokPhoneApp(), Icons::tiktok, true);
-      this.add("store", "App Store", new AppStoreApp(), Icons::store, false);
+      this.add("tiktok", "TokTok", new TikTokPhoneApp(), Icons::tiktok, true);
+      this.add("store", "Store", new AppStoreApp(), Icons::store, false);
       this.add("camera", "Camera", new CameraApp(), Icons::camera, false);
       this.add("photos", "Photos", new PhotosApp(), Icons::photos, false);
       this.add("settings", "Settings", new SettingsApp(), Icons::settings, false);
@@ -817,7 +817,7 @@ public final class PhoneOS {
    public synchronized void toggleLandscape() {
       this.landscapeWanted = !this.landscapeWanted;
       if (this.landscapeWanted && !this.landscapeActive()) {
-         this.notify("settings", "Landscape On", "Camera, Photos and TikTok turn sideways");
+         this.notify("settings", "Landscape On", "Camera, Photos and TokTok turn sideways");
       }
    }
 
