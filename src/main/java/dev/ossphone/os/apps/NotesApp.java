@@ -1,5 +1,7 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Keys;
+
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import dev.ossphone.os.Device;
@@ -252,7 +254,7 @@ public final class NotesApp implements PhoneApp {
    public boolean key(int key, PhoneOS os) {
       if (this.editing == null) {
          return false;
-      } else if (key == 42) {
+      } else if (key == Keys.BACKSPACE) {
          String t = this.editing.text;
          if (!t.isEmpty()) {
             int cut = Character.isLowSurrogate(t.charAt(t.length() - 1)) && t.length() >= 2 ? 2 : 1;
@@ -261,7 +263,7 @@ public final class NotesApp implements PhoneApp {
 
          this.hits.bump();
          return true;
-      } else if (key == 40 || key == 88) {
+      } else if (Keys.enter(key)) {
          this.editing.text = this.editing.text + "\n";
          this.hits.bump();
          return true;

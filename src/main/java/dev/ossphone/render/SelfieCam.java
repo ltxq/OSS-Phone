@@ -1,18 +1,15 @@
 package dev.ossphone.render;
 
+import dev.ossphone.mc.Mc;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
-import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.ossphone.OssPhone;
 import java.awt.image.BufferedImage;
-import java.util.Optional;
-import java.util.OptionalDouble;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.player.LocalPlayer;
@@ -20,7 +17,6 @@ import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4fStack;
 import org.joml.Quaternionf;
@@ -111,7 +107,7 @@ public final class SelfieCam {
 
    private static void draw(Minecraft mc, LocalPlayer p) {
       if (target == null) {
-         target = new TextureTarget("ossphone selfie", W, H, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+         target = Mc.colorDepthTarget("ossphone selfie", W, H);
          projectionBuffer = new ProjectionMatrixBuffer("ossphone selfie");
       }
 
@@ -132,16 +128,11 @@ public final class SelfieCam {
          pose.translate(W / 2.0F, H / 2.0F, 0.0F);
          pose.scale(scale, scale, -scale);
          pose.translate(Tune.get("vtx", 0.0F), Tune.get("vty", 1.42F), 0.0F);
-         pose.rotate(new Quaternionf().rotateZ((float)Math.PI));
+         Mc.rotate(pose, new Quaternionf().rotateZ((float)Math.PI));
          CameraRenderState camera = new CameraRenderState();
          camera.orientation = new Quaternionf().rotateY((float)Math.PI);
          mc.getEntityRenderDispatcher().submit(state, camera, 0.0, 0.0, 0.0, pose, STORAGE);
-         FeatureRenderDispatcher.PreparedFrame frame = mc.gameRenderer.featureRenderDispatcher().prepareFrame(STORAGE);
-         try (frame;
-              RenderPass pass = encoder.createRenderPass(() -> "ossphone selfie", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-            RenderSystem.bindDefaultUniforms(pass);
-            FeatureRenderDispatcher.renderAllFeatures(pass, frame);
-         }
+         Mc.renderFeaturesInto(mc, STORAGE, target, encoder);
       } finally {
          modelView.popMatrix();
          RenderSystem.restoreProjectionMatrix();

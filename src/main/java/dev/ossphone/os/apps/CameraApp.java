@@ -1,5 +1,7 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Keys;
+
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
@@ -382,7 +384,7 @@ public final class CameraApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
-      if (key == 44 || key == 40) {
+      if (key == Keys.SPACE || key == Keys.ENTER) {
          this.shoot();
          return true;
       } else {

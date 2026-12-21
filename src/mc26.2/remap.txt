@@ -1,0 +1,10 @@
+# Shared code (src/main/java) is written against Minecraft 26.3, where the renderer API lives in
+# com.mojang.renderpearl.api. 26.2 has the same classes under com.mojang.blaze3d; the 26.2 build swaps these
+# package names in a copy of the shared code. One "from to" pair per line, longest first.
+com.mojang.renderpearl.api.pipeline.PrimitiveTopology com.mojang.blaze3d.PrimitiveTopology
+com.mojang.renderpearl.api.buffers. com.mojang.blaze3d.buffers.
+com.mojang.renderpearl.api.commands. com.mojang.blaze3d.systems.
+com.mojang.renderpearl.api.device. com.mojang.blaze3d.systems.
+com.mojang.renderpearl.api.pipeline. com.mojang.blaze3d.pipeline.
+com.mojang.renderpearl.api.textures. com.mojang.blaze3d.textures.
+com.mojang.renderpearl.api.GpuFormat com.mojang.blaze3d.GpuFormat

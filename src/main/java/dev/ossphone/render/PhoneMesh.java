@@ -1,5 +1,6 @@
 package dev.ossphone.render;
 
+import dev.ossphone.mc.Mc;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -52,6 +53,11 @@ final class PhoneMesh {
       this.pendingAll = all;
    }
 
+   /** A draw was asked for this frame. */
+   boolean pending() {
+      return this.pending != null && !this.failed;
+   }
+
    /** True if the GPU path is working; otherwise the caller draws the body the old way. */
    boolean usable() {
       return !this.failed;
@@ -73,14 +79,12 @@ final class PhoneMesh {
          int vertices = this.vertexCounts[which];
          int indices = vertices / 4 * 6;
          RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-         pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.ENTITY_CUTOUT));
+         Mc.setPipeline(pass, RenderPipelines.ENTITY_CUTOUT);
          RenderSystem.bindDefaultUniforms(pass);
          pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(mv));
          pass.setVertexBuffer(0, vb.slice());
 
-         for (PreparedRenderType.Texture t : prepared.textures()) {
-            pass.setUniform(t.name(), t.textureView(), t.sampler());
-         }
+         Mc.bindTextures(pass, prepared);
 
          pass.setIndexBuffer(quads.getBuffer(indices), quads.type());
          pass.drawIndexed(indices, 1, 0, 0, 0);

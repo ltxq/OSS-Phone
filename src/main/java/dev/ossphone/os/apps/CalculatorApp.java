@@ -1,5 +1,7 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Keys;
+
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
@@ -202,9 +204,9 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
-      if (key == 42) {
+      if (key == Keys.BACKSPACE) {
          this.input(this.tokens.isEmpty() || this.result != null ? "AC" : BACKSPACE);
-      } else if (key == 40 || key == 88) {
+      } else if (Keys.enter(key)) {
          this.input("=");
       } else {
          return false;

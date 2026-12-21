@@ -1,5 +1,7 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Keys;
+
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.PhoneApp;
@@ -241,7 +243,7 @@ public final class AppStoreApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
-      if (this.tab == 3 && key == 42 && !this.query.isEmpty()) {
+      if (this.tab == 3 && key == Keys.BACKSPACE && !this.query.isEmpty()) {
          this.query = this.query.substring(0, this.query.length() - 1);
          this.hits.bump();
          return true;

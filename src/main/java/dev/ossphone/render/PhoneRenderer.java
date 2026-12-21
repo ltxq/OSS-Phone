@@ -1,5 +1,6 @@
 package dev.ossphone.render;
 
+import dev.ossphone.mc.Mc;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -135,9 +136,9 @@ public final class PhoneRenderer {
          float roll = lerp(zoom, Tune.get("proll", 0.0F) * side, 0.0F);
          pose.pushPose();
          pose.translate(tx, ty, tz);
-         pose.rotateDegrees(Axis.ZP, roll);
-         pose.rotateDegrees(Axis.YP, yaw);
-         pose.rotateDegrees(Axis.XP, pitch);
+         Mc.rotateDegrees(pose, Axis.ZP, roll);
+         Mc.rotateDegrees(pose, Axis.YP, yaw);
+         Mc.rotateDegrees(pose, Axis.XP, pitch);
          float turn = OS.rotation();
          if (turn > 0.0005F) {
             pose.translate(-Tune.get("lx", 0.07F) * side * turn * (1.0F - zoom), Tune.get("ly", -0.10F) * turn * (1.0F - zoom), 0.0F);
@@ -147,9 +148,9 @@ public final class PhoneRenderer {
             // The hand grips the phone from below and behind, like holding a real phone.
             pose.pushPose();
             pose.translate(lerp(turn, Tune.get("hx", 0.85F), Tune.get("lhx", 1.05F)) * side, lerp(turn, Tune.get("hy", -0.68F), Tune.get("lhy", -0.52F)), lerp(turn, Tune.get("hz", -0.36F), Tune.get("lhz", -0.36F)));
-            pose.rotateDegrees(Axis.ZP, lerp(turn, Tune.get("hrz", 34.0F), Tune.get("lhrz", 34.0F)) * side);
-            pose.rotateDegrees(Axis.YP, lerp(turn, Tune.get("hry", 0.0F), Tune.get("lhry", 0.0F)) * side);
-            pose.rotateDegrees(Axis.XP, lerp(turn, Tune.get("hrx", 0.0F), Tune.get("lhrx", 0.0F)));
+            Mc.rotateDegrees(pose, Axis.ZP, lerp(turn, Tune.get("hrz", 34.0F), Tune.get("lhrz", 34.0F)) * side);
+            Mc.rotateDegrees(pose, Axis.YP, lerp(turn, Tune.get("hry", 0.0F), Tune.get("lhry", 0.0F)) * side);
+            Mc.rotateDegrees(pose, Axis.XP, lerp(turn, Tune.get("hrx", 0.0F), Tune.get("lhrx", 0.0F)));
             float hs = Tune.get("hs", 1.0F);
             pose.scale(hs, hs, hs);
             hand.paint(pose, !left);
@@ -160,7 +161,7 @@ public final class PhoneRenderer {
          if (rot > 0.0005F) {
             // Sideways: turn about the screen's middle, a quarter to the right (top goes right, the hand holds the
             // bottom end), and shrink a little since it is now wide.
-            pose.rotateDegrees(Axis.ZP, -90.0F * rot);
+            Mc.rotateDegrees(pose, Axis.ZP, -90.0F * rot);
             float ls = 1.0F - Tune.get("lsc", 0.12F) * rot;
             pose.scale(ls, ls, ls);
          }
@@ -232,6 +233,11 @@ public final class PhoneRenderer {
          .setOverlay(OverlayTexture.NO_OVERLAY)
          .setLight(FULL_BRIGHT)
          .setNormal(entry, 0.0F, 0.0F, 1.0F);
+   }
+
+   /** The phone body waits to be drawn from the GPU this frame. */
+   public static boolean meshPending() {
+      return MESH.pending();
    }
 
    /** The hand render pass, after the hands and the screen were drawn: draws the phone body from the GPU. */

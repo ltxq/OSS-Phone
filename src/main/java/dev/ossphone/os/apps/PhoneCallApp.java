@@ -1,5 +1,7 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Keys;
+
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
 import dev.ossphone.os.Hits;
@@ -536,11 +538,11 @@ public final class PhoneCallApp implements PhoneApp {
          return false;
       }
 
-      if (key == 42) {
+      if (key == Keys.BACKSPACE) {
          if (!this.buffer.isEmpty()) {
             this.buffer = this.buffer.substring(0, this.buffer.length() - 1);
          }
-      } else if (key == 40 || key == 88) {
+      } else if (Keys.enter(key)) {
          if (this.field == Field.ADD) {
             this.submitAdd();
          } else {

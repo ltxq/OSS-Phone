@@ -1,0 +1,31 @@
+package dev.ossphone.mixin;
+
+import dev.ossphone.ui.PhoneUiScreen;
+import net.minecraft.client.MouseHandler;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * While the camera's picture is held (cursor hidden), mouse motion turns the view, the same as playing,
+ * and the phone screen gets no drag. 26.2 sends only the new cursor position, so the motion is worked out here.
+ */
+@Mixin(MouseHandler.class)
+public abstract class MouseHandlerMixin {
+   @Shadow
+   private double xpos;
+   @Shadow
+   private double ypos;
+
+   @Inject(method = "onMove", at = @At("HEAD"), cancellable = true)
+   private void ossphone$lookWithCamera(long window, double x, double y, CallbackInfo ci) {
+      if (PhoneUiScreen.looking()) {
+         dev.ossphone.os.Device.get().look(x - this.xpos, y - this.ypos);
+         this.xpos = x;
+         this.ypos = y;
+         ci.cancel();
+      }
+   }
+}

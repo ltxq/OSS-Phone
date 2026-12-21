@@ -1,13 +1,37 @@
 #!/bin/sh
-# Builds build/ossphone-<version>.jar with plain javac (no Gradle needed).
-# classpath.txt lists Minecraft 26.3, Fabric loader/API and libraries from the Prism Launcher install.
+# Builds build/ossphone-<version>+mc<mc>.jar with plain javac (no Gradle needed).
+#   sh build.sh          Minecraft 26.3 (classpath.txt)
+#   sh build.sh 26.2     Minecraft 26.2 (classpath-26.2.txt)
+#   sh build.sh all      both
+# Code: src/main/java is shared; src/mc<mc>/java holds the version's own files (Mc.java and the mixins
+# whose targets differ). For 26.2 the shared code is copied and its package names swapped (src/mc26.2/remap.txt).
 set -e
 cd "$(dirname "$0")"
 JDK="${JDK:-C:/Program Files/Java/jdk-25/bin}"
-rm -rf build/classes && mkdir -p build/classes
-"$JDK/javac.exe" -nowarn -proc:none --release 25 -encoding UTF-8 -cp "$(cat classpath.txt)" -d build/classes $(find src/main/java -name '*.java')
-cp -r src/main/resources/. build/classes/
-VERSION=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src/main/resources/fabric.mod.json)
+MC="${1:-26.3}"
+if [ "$MC" = all ]; then
+  sh "$0" 26.3
+  sh "$0" 26.2
+  exit 0
+fi
+[ -d "src/mc$MC/java" ] || { echo "unknown Minecraft version $MC"; exit 1; }
+CP_FILE=classpath.txt
+[ "$MC" = 26.3 ] || CP_FILE="classpath-$MC.txt"
+
+OUT="build/mc$MC"
+rm -rf "$OUT" && mkdir -p "$OUT/classes"
+SRC=src/main/java
+if [ -f "src/mc$MC/remap.txt" ]; then
+  mkdir -p "$OUT/src" && cp -r src/main/java/. "$OUT/src/"
+  SED=$(tr -d '\r' < "src/mc$MC/remap.txt" | grep -v '^#' | grep . | awk '{ f = $1; gsub(/\./, "\\.", f); printf "-e s/%s/%s/g ", f, $2 }')
+  find "$OUT/src" -name '*.java' -exec sed -i $SED {} +
+  SRC="$OUT/src"
+fi
+"$JDK/javac.exe" -nowarn -proc:none --release 25 -encoding UTF-8 -cp "$(cat "$CP_FILE")" -d "$OUT/classes" $(find "$SRC" "src/mc$MC/java" -name '*.java')
+cp -r src/main/resources/. "$OUT/classes/"
+BASE=$(sed -n 's/.*"version": "\([^"+]*\).*/\1/p' src/main/resources/fabric.mod.json)
+VERSION="$BASE+mc$MC"
+sed -i -e "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" -e "s/\"minecraft\": \"[^\"]*\"/\"minecraft\": \"$MC\"/" "$OUT/classes/fabric.mod.json"
 rm -f "build/ossphone-$VERSION.jar"
-(cd build/classes && "$JDK/jar.exe" cf "../ossphone-$VERSION.jar" .)
+(cd "$OUT/classes" && "$JDK/jar.exe" cf "../../ossphone-$VERSION.jar" .)
 echo "built build/ossphone-$VERSION.jar"

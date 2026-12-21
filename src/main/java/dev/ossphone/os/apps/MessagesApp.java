@@ -1,5 +1,7 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Keys;
+
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
 import dev.ossphone.os.Hits;
@@ -358,12 +360,12 @@ public final class MessagesApp implements PhoneApp {
          return false;
       }
 
-      if (key == 42) {
+      if (key == Keys.BACKSPACE) {
          if (!this.draft.isEmpty()) {
             int cut = Character.isLowSurrogate(this.draft.charAt(this.draft.length() - 1)) && this.draft.length() >= 2 ? 2 : 1;
             this.draft = this.draft.substring(0, this.draft.length() - cut);
          }
-      } else if (key == 40 || key == 88) {
+      } else if (Keys.enter(key)) {
          this.send();
       } else {
          return false;

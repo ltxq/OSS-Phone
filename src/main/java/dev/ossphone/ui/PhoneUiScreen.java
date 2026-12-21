@@ -1,5 +1,8 @@
 package dev.ossphone.ui;
 
+import dev.ossphone.mc.Mc;
+import dev.ossphone.os.Keys;
+
 import dev.ossphone.OssPhone;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.render.PhoneRenderer;
@@ -18,7 +21,6 @@ import org.joml.Vector2f;
  */
 public final class PhoneUiScreen extends Screen {
    /** SDL scancode of Escape. */
-   private static final int KEY_ESCAPE = 41;
    /** SDL numbers the left mouse button 1. */
    private static final int LEFT_BUTTON = 1;
    private static final int RIGHT_BUTTON = 3;
@@ -36,7 +38,7 @@ public final class PhoneUiScreen extends Screen {
    protected void init() {
       super.init();
       // 26.x only sends typed characters while text input is on (Notes, Calculator, App Store search).
-      Minecraft.getInstance().textInputManager().startTextInput(this);
+      Mc.startTextInput(this);
    }
 
    /** True while the camera's picture is held: mouse motion turns the view (see MouseHandlerMixin). */
@@ -55,20 +57,20 @@ public final class PhoneUiScreen extends Screen {
       this.lookFromX = mc.mouseHandler.xpos();
       this.lookFromY = mc.mouseHandler.ypos();
       // Hide the cursor and keep it where it is (relative motion, like playing).
-      com.mojang.blaze3d.platform.InputConstants.grabMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
+      Mc.grabMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
    }
 
    private void stopLooking() {
       if (looking) {
          looking = false;
-         com.mojang.blaze3d.platform.InputConstants.releaseMouse(Minecraft.getInstance().getWindow(), this.lookFromX, this.lookFromY);
+         Mc.releaseMouse(Minecraft.getInstance().getWindow(), this.lookFromX, this.lookFromY);
       }
    }
 
    @Override
    public void removed() {
       this.stopLooking();
-      Minecraft.getInstance().textInputManager().stopTextInput(this);
+      Mc.stopTextInput(this);
       super.removed();
    }
 
@@ -149,7 +151,7 @@ public final class PhoneUiScreen extends Screen {
    @Override
    public boolean keyPressed(KeyEvent event) {
       Minecraft mc = Minecraft.getInstance();
-      if (event.key() == KEY_ESCAPE) {
+      if (event.key() == Keys.ESCAPE) {
          if (!os().back()) {
             this.putAway(mc);
          }

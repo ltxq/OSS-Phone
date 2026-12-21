@@ -37,15 +37,22 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   Minecraft account.
 
 ## Build
-Needs JDK 25. Create `classpath.txt` (see `classpath.example.txt`): Minecraft 26.3, Fabric loader 0.20.1,
-sponge-mixin and the Fabric API modules. Then:
+Works with Minecraft 26.3 and 26.2. Needs JDK 25. Create `classpath.txt` (see `classpath.example.txt`):
+Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. For 26.2, make
+`classpath-26.2.txt` the same way with the 26.2 client jar. Then:
 
-    sh build.sh
+    sh build.sh          # Minecraft 26.3
+    sh build.sh 26.2     # Minecraft 26.2
+    sh build.sh all      # both
 
-The jar is written to `build/`. Set `JDK` to your JDK's `bin` folder if it is not at
+The jars (`ossphone-<version>+mc26.3.jar`, `+mc26.2.jar`) are written to `build/`. Set `JDK` to your JDK's `bin` folder if it is not at
 `C:/Program Files/Java/jdk-25/bin`.
 
 ## Code
+- One code base for every Minecraft version: `src/main/java` is shared. Each version has its own folder,
+  `src/mc<version>/java`, for the few things that differ: `mc/Mc.java` (small game calls) and the mixins whose
+  targets changed. Shared code is written against 26.3; the 26.2 build copies it and swaps the renderer's
+  package names (`src/mc26.2/remap.txt`).
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
   `render/SelfieCam`: the front camera for video calls
