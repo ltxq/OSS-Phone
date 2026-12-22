@@ -49,6 +49,7 @@ public final class OssPhone implements ClientModInitializer {
          }
       });
       Runtime.getRuntime().addShutdownHook(new Thread(() -> TikTokApp.get().shutdown(), "ossphone-shutdown"));
+      Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.youtube.MeTube.get().shutdown(), "ossphone-metube-shutdown"));
       LOGGER.info("OSS Phone ready");
    }
 

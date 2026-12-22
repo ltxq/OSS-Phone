@@ -20,6 +20,8 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // MeTube's embedded player; fetched on the player's computer when needed (youtube/EmbedFiles.java).
+    compileOnly 'me.friwi:jcefmaven:152.0.6'
 }
 
 def remapped = layout.buildDirectory.dir('shared-src')

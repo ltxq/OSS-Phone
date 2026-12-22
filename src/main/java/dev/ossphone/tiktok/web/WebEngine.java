@@ -391,6 +391,12 @@ public final class WebEngine implements AutoCloseable {
 		guard.use(profile, browser.path());
 	}
 
+	/** The browser program this engine would use, or null when there is none. */
+	public Path browserPath() {
+		BrowserLocator.Browser browser = findBrowser();
+		return browser == null ? null : browser.path();
+	}
+
 	private BrowserLocator.Browser findBrowser() {
 		Path downloaded = installer.installed(unusable);
 		BrowserLocator locator = BrowserLocator.system(downloaded);

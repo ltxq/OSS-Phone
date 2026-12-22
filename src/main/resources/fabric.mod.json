@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "ossphone",
-  "version": "0.5.1+mc26.3",
+  "version": "0.6.0-beta.1+mc26.3",
   "name": "OSS Phone",
   "description": "An open-source smartphone you hold in your hand: 3D model, home screen, apps, short videos, and free peer-to-peer calls and chat between players.",
   "authors": [

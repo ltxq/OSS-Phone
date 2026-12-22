@@ -153,6 +153,10 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
          return true;
       } else if (os().wantsText()) {
+         if (event.isPaste()) {
+            return os().typed(mc.keyboardHandler.getClipboard().replaceAll("\\R", " ")) || true;
+         }
+
          return os().key(event.key()) || true;
       } else if (OssPhone.openKey.matches(event)) {
          this.putAway(mc);

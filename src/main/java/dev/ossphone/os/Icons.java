@@ -78,6 +78,24 @@ public final class Icons {
       note(g, 40.0F * k, 44.0F * k, k, Color.WHITE);
    }
 
+   /** Video app: red tile, a little television with a play sign. */
+   public static void metube(Graphics2D g, float s) {
+      vertical(g, s, new Color(255, 84, 72), new Color(206, 18, 46));
+      float k = s / 80.0F;
+      g.setColor(Color.WHITE);
+      g.setStroke(stroke(4.0F * k));
+      g.draw(new Line2D.Float(40.0F * k, 27.0F * k, 30.0F * k, 15.0F * k));
+      g.draw(new Line2D.Float(40.0F * k, 27.0F * k, 50.0F * k, 15.0F * k));
+      g.fill(Ui.round(15.0F * k, 26.0F * k, 50.0F * k, 37.0F * k, 11.0F * k));
+      Path2D.Float play = new Path2D.Float();
+      play.moveTo(34.0F * k, 35.0F * k);
+      play.lineTo(50.0F * k, 44.5F * k);
+      play.lineTo(34.0F * k, 54.0F * k);
+      play.closePath();
+      g.setColor(new Color(220, 30, 52));
+      g.fill(play);
+   }
+
    private static void note(Graphics2D g, float cx, float cy, float k, Color c) {
       g.setColor(c);
       g.fill(new Ellipse2D.Float(cx - 15.0F * k, cy + 4.0F * k, 15.0F * k, 13.0F * k));

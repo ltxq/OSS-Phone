@@ -21,7 +21,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Contacts**: add players by their Minecraft name, or with one tap from the players on your server
 - **Messages**: chat; messages are kept on your computer and delivered when both players are online
 - **Camera** and **Photos**: take pictures of the world or selfies
-- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge), **Weather**, **Maps**, **Clock**, **Calendar**, **Notes**,
+- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge), **MeTube** (YouTube: search, full videos, full screen sideways), **Weather**, **Maps**, **Clock**, **Calendar**, **Notes**,
   **Calculator**, **Store** (install/remove optional apps), **Settings**
 
 ### Calls and chat
@@ -37,7 +37,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   Minecraft account.
 
 ## Build
-Works with Minecraft 26.3, 26.2 and 1.21.11. Needs JDK 25 (the 1.21.11 jar targets Java 21). Create `classpath.txt` (see `classpath.example.txt`):
+Works with Minecraft 26.3, 26.2 and 1.21.11. Needs JDK 25 (the 1.21.11 jar targets Java 21). On a new computer (Windows, macOS or Linux) run
+`python3 tools/setup_build.py` once (add `26.2` for that version): it downloads JDK 25 and every jar needed into
+`libs-cp/` and writes `classpath.txt`. Or make `classpath.txt` by hand (see `classpath.example.txt`):
 Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. For 26.2, make
 `classpath-26.2.txt` the same way with the 26.2 client jar. Then:
 
@@ -64,6 +66,19 @@ game view instead of the front camera. Set `JDK` to your JDK's `bin` folder if i
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls
 - `comms/`: calls and chat (identity, contacts store, local web page host); page code in
   `assets/ossphone/comms`
+- `youtube/`: MeTube. Searching, short clips and Shorts use YouTube's mobile site in the same hidden browser (page
+  script `assets/ossphone/youtube/page.js`). YouTube stops videos there after a minute, so longer ones play in YouTube's
+  embedded player (`LongPlayer`, `player.html`), in the first of these that works on the computer:
+  1. the system's own browser engine, nothing to download (`SystemPlayer`): WebKit on macOS (`MacWebKit`), WebView2 on
+     Windows (`WindowsWebView`), in a window beyond the edge of the screen;
+  2. if that is missing (WebView2 was removed, Linux) or gives no picture, the phone offers a download: an embeddable
+     Chromium (`EmbedMain`, JCEF) from Maven Central, once, 146-175 MB (`EmbedFiles`; about 340 MB on disk) into the
+     `MeTubeEngine` folder next to MeTube's data; delete that folder to remove it;
+  3. or, without the download, an ordinary Chrome window behind the game: press its red button and "Share this tab"
+     once, and keep the window open, not minimized.
+
+  1 and 2 are processes of their own that send their pictures to the game; what they say is in `player.log` in
+  `MeTubeSystem` or `MeTubeEngine`. `-Dossphone.metube.nosystem=true` skips 1
 - `tiktok/`: the TokTok short-video feed; `tiktok/web` and the page scripts come from Doomscroll (MIT)
 
 ## License

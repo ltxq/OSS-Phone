@@ -28,6 +28,7 @@ public final class AppStoreApp implements PhoneApp {
    private static final Icons.Glyph[] TAB_ICONS = {Icons.TODAY, Icons.ROCKET, Icons.LAYERS, Icons.MAGNIFIER};
    private static final Map<String, String[]> INFO = Map.of(
       "tiktok", new String[]{"Short videos, made for you", "Entertainment"},
+      "metube", new String[]{"Search and watch videos", "Entertainment"},
       "weather", new String[]{"The sky above your world", "Weather"},
       "maps", new String[]{"Live map of where you stand", "Navigation"},
       "notes", new String[]{"Write it down, keep it safe", "Productivity"},

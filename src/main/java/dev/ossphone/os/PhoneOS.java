@@ -114,6 +114,7 @@ public final class PhoneOS {
       this.add("contacts", "Contacts", new dev.ossphone.os.apps.PhoneCallApp(true), Icons::contacts, false);
       this.add("messages", "Messages", new dev.ossphone.os.apps.MessagesApp(), Icons::messages, false);
       this.add("tiktok", "TokTok", new TikTokPhoneApp(), Icons::tiktok, true);
+      this.add("metube", "MeTube", new dev.ossphone.os.apps.MeTubeApp(), Icons::metube, true);
       this.add("store", "Store", new AppStoreApp(), Icons::store, false);
       this.add("camera", "Camera", new CameraApp(), Icons::camera, false);
       this.add("photos", "Photos", new PhotosApp(), Icons::photos, false);
@@ -143,7 +144,7 @@ public final class PhoneOS {
       try {
          return OssConfig.get().installed(id);
       } catch (RuntimeException | LinkageError var2) {
-         return !id.equals("tiktok");
+         return !id.equals("tiktok") && !id.equals("metube");
       }
    }
 
@@ -817,8 +818,13 @@ public final class PhoneOS {
    public synchronized void toggleLandscape() {
       this.landscapeWanted = !this.landscapeWanted;
       if (this.landscapeWanted && !this.landscapeActive()) {
-         this.notify("settings", "Landscape On", "Camera, Photos and TokTok turn sideways");
+         this.notify("settings", "Landscape On", "Camera, Photos, TokTok and MeTube videos turn sideways");
       }
+   }
+
+   /** Turns the screen for an app (its full screen button). */
+   public synchronized void setLandscape(boolean on) {
+      this.landscapeWanted = on;
    }
 
    /** The screen is sideways right now. */

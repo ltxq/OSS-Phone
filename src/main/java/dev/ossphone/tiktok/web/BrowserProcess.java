@@ -62,6 +62,22 @@ final class BrowserProcess {
 		return launch(executable, visibleArgs(Os.current(), profile, url), false);
 	}
 
+	/** An ordinary window without tabs that keeps drawing behind other windows. It ends with this JVM. */
+	static BrowserProcess launchPlain(Path executable, Path profile, String url, int width, int height) throws IOException {
+		return launch(executable, List.of(
+				"--user-data-dir=" + profile,
+				"--no-first-run",
+				"--no-default-browser-check",
+				"--disable-background-mode",
+				"--do-not-de-elevate",
+				"--disable-backgrounding-occluded-windows",
+				"--disable-renderer-backgrounding",
+				"--disable-background-timer-throttling",
+				"--disable-features=CalculateNativeWinOcclusion",
+				"--window-size=" + width + "," + height,
+				"--app=" + url), true);
+	}
+
 	static List<String> headlessArgs(Os os, Path profile, List<String> extraArgs) {
 		List<String> args = new ArrayList<>(List.of(
 				"--headless=new",
