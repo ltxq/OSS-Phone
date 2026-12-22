@@ -29,6 +29,8 @@ public final class OssConfig {
    private int font = 0;
    /** Where calls and messages show: 0 = on the phone, 1 = on the game's own screen. */
    private int alerts = 0;
+   /** Who sees the phone in the player's hand: 0 = friends, 1 = everyone near, 2 = nobody (Air.Shown). */
+   private int shownTo = 0;
    public static final int RING = 0;
    public static final int VIBRATE = 1;
    public static final int SILENT = 2;
@@ -223,6 +225,15 @@ public final class OssConfig {
          this.peopleTones.put(who.toString(), id);
       }
 
+      this.save();
+   }
+
+   public int shownTo() {
+      return this.shownTo >= 0 && this.shownTo <= 2 ? this.shownTo : 0;
+   }
+
+   public void setShownTo(int who) {
+      this.shownTo = who;
       this.save();
    }
 

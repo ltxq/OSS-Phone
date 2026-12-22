@@ -54,7 +54,7 @@ public final class SettingsApp implements PhoneApp {
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       switch (this.page) {
          case "color" -> this.colorPage(g, os);
-         case "hand" -> this.choicePage(g, os, "Hold Phone In", new String[]{"Off Hand (Automatic)", "Right Hand", "Left Hand"}, safe(() -> cfg().hand(), 0), i -> cfg().setHand(i));
+         case "hand" -> this.handPage(g, os);
          case "position" -> {
             this.header(g, os, "Phone Position");
             this.holdPage.render(g, os);
@@ -203,7 +203,10 @@ public final class SettingsApp implements PhoneApp {
 
    private void choicePage(Graphics2D g, PhoneOS os, String title, String[] options, int selected, java.util.function.IntConsumer pick) {
       this.header(g, os, title);
-      float y = 160.0F;
+      this.choices(g, os, 160.0F, options, selected, pick);
+   }
+
+   private void choices(Graphics2D g, PhoneOS os, float y, String[] options, int selected, java.util.function.IntConsumer pick) {
       Ui.card(g, y, Ui.ROW * options.length, Color.WHITE);
 
       for (int i = 0; i < options.length; i++) {
@@ -217,6 +220,19 @@ public final class SettingsApp implements PhoneApp {
          this.hits.add(Ui.INSET, ry, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> pick.accept(index));
       }
 
+   }
+
+   private static final String[] SHOWN = {"Friends", "Everyone Nearby", "Nobody"};
+
+   private void handPage(Graphics2D g, PhoneOS os) {
+      this.choicePage(g, os, "Hold Phone In", new String[]{"Off Hand (Automatic)", "Right Hand", "Left Hand"}, safe(() -> cfg().hand(), 0), i -> cfg().setHand(i));
+      float y = 160.0F + Ui.ROW * 3.0F + 60.0F;
+      Ui.caption(g, os, "Who sees it in my hand", y, false);
+      y += 14.0F;
+      this.choices(g, os, y, SHOWN, cfg().shownTo(), i -> cfg().setShownTo(i));
+      y += Ui.ROW * 3.0F + 32.0F;
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Players with OSS Phone see that you hold it,", Ui.INSET + 18.0F, y);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "never what is on it. Nobody does while Air is off.", Ui.INSET + 18.0F, y + 24.0F);
    }
 
    private static final String[] ALERTS = {"On Phone", "On Screen"};

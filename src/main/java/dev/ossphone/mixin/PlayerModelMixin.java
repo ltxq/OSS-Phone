@@ -1,6 +1,7 @@
 package dev.ossphone.mixin;
 
 import dev.ossphone.OssConfig;
+import dev.ossphone.render.HandPhone;
 import dev.ossphone.render.PhoneRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
@@ -11,36 +12,33 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** In third person the player holds the phone up; in the selfie view the arm reaches toward the camera. */
+/** In third person whoever has the phone out holds the phone up; in the selfie view the arm reaches toward the camera. */
 @Mixin(PlayerModel.class)
 public abstract class PlayerModelMixin {
    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
    private void ossphone$holdPhone(AvatarRenderState state, CallbackInfo ci) {
       Minecraft mc = Minecraft.getInstance();
-      if (mc.player != null && state.id == mc.player.getId() && PhoneRenderer.holdingPose()) {
+      if (mc.player != null && state.id == mc.player.getId() && PhoneRenderer.holdingPose() && PhoneRenderer.selfieView()) {
          PlayerModel self = (PlayerModel)(Object)this;
          boolean left = OssConfig.get().leftHand();
          ModelPart arm = left ? self.leftArm : self.rightArm;
          float side = left ? -1.0F : 1.0F;
-         if (PhoneRenderer.selfieView()) {
-            // Selfie: the real arm (still on the shoulder) reaches straight at the lens, which is an arm's length
-            // away (CameraMixin), so it runs off the bottom corner of the picture as if it held the camera.
-            // It follows the head both up/down and left/right, so it stays aimed at the lens when the player
-            // looks around (the body turns later than the head).
-            float pitch = state.xRot * ((float)Math.PI / 180.0F);
-            float headYaw = state.yRot * ((float)Math.PI / 180.0F);
-            arm.xRot = -((float)Math.PI / 2.0F) + pitch + dev.ossphone.render.Tune.get("axr", 0.12F);
-            arm.yRot = headYaw + dev.ossphone.render.Tune.get("ayr", -0.05F) * side;
-            arm.zRot = dev.ossphone.render.Tune.get("azr", 0.0F) * side;
-            // Stretched along its length (the sleeve is a child and stretches with it) so the hand reaches
-            // the lens: the arm stays on the shoulder and runs off the edge of the picture.
-            arm.yScale = dev.ossphone.render.Tune.get("als", 1.8F);
-         } else {
-            // Phone held in front of the chest, looking at it.
-            arm.xRot = -1.05F;
-            arm.yRot = 0.42F * side;
-            arm.zRot = 0.0F;
-         }
+         // Selfie: the real arm (still on the shoulder) reaches straight at the lens, which is an arm's length
+         // away (CameraMixin), so it runs off the bottom corner of the picture as if it held the camera.
+         // It follows the head both up/down and left/right, so it stays aimed at the lens when the player
+         // looks around (the body turns later than the head).
+         float pitch = state.xRot * ((float)Math.PI / 180.0F);
+         float headYaw = state.yRot * ((float)Math.PI / 180.0F);
+         arm.xRot = -((float)Math.PI / 2.0F) + pitch + dev.ossphone.render.Tune.get("axr", 0.12F);
+         arm.yRot = headYaw + dev.ossphone.render.Tune.get("ayr", -0.05F) * side;
+         arm.zRot = dev.ossphone.render.Tune.get("azr", 0.0F) * side;
+         // Stretched along its length (the sleeve is a child and stretches with it) so the hand reaches
+         // the lens: the arm stays on the shoulder and runs off the edge of the picture.
+         arm.yScale = dev.ossphone.render.Tune.get("als", 1.8F);
+         return;
       }
+
+      // Everybody else with a phone in the hand, and this player: held in front of the chest, looking at it.
+      HandPhone.pose((PlayerModel)(Object)this, state);
    }
 }

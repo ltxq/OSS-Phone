@@ -95,6 +95,9 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   for calls and chat.
 - "While Open" (default): strangers see you only while Air is open, friends any time. "Everyone" and "Off" are the other
   two. Invisible players and spectators are never shown, and Air tells no distance or direction.
+- Players see the phone in each other's hands: the raised arm, the phone in its colour, upright or sideways, but never what
+  is on it. Settings > Hold Phone In says who sees yours: friends (default), everyone nearby or nobody. Both need OSS Phone
+  0.7.0-beta.5 or newer, and Air not switched off. It takes about a second to show.
 
 ## Build
 Works with Minecraft 26.3, 26.2 and 1.21.11. Needs JDK 25 (the 1.21.11 jar targets Java 21). On a new computer (Windows, macOS or Linux) run
@@ -125,6 +128,7 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
   `render/SelfieCam`: the front camera for video calls
+- `render/HandPhone`: the phone in the hands of players' bodies; what others hold comes from `air/Air` (`heldBy`)
 - `camera/`: what the camera app needs from the game (frames, depth, zoom), looks, videos and their sound
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls
 - `comms/`: calls and chat (identity, contacts store, local web page host); page code in

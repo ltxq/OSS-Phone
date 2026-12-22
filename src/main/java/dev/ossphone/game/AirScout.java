@@ -31,6 +31,6 @@ public final class AirScout {
          }
       }
 
-      return new Air.Scene(Long.toHexString(MapRecorder.fingerprint(mc.level)), mc.player.getUUID(), PhoneRenderer.state().held(), near);
+      return new Air.Scene(Long.toHexString(MapRecorder.fingerprint(mc.level)), mc.player.getUUID(), PhoneRenderer.state().held(), PhoneRenderer.inHand(), near);
    }
 }

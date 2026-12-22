@@ -79,6 +79,12 @@ public final class PhoneRenderer {
       return STATE.held && (!photoMode || selfie);
    }
 
+   /** The phone in this player's hand as other players see it. */
+   public static dev.ossphone.air.Air.Held inHand() {
+      OssConfig cfg = OssConfig.get();
+      return new dev.ossphone.air.Air.Held(cfg.leftHand(), OS.rotation() > 0.5F, 0xFF000000 | cfg.frameColor(), 0xFF000000 | cfg.backColor());
+   }
+
    public static void setBeforePhone(Runnable hook) {
       beforePhone = hook;
    }

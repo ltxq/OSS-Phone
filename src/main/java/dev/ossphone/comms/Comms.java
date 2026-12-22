@@ -109,6 +109,7 @@ public final class Comms {
    private final AccountProof accounts = new dev.ossphone.game.MojangAccount();
    private volatile JsonObject myProof;
    private final Air air = new Air(new AirHost());
+   private boolean wasOut;
    private final Pool pool = new Pool(new PoolLine());
    private boolean inWorld;
    private int airTicks;
@@ -182,7 +183,10 @@ public final class Comms {
          this.followServerId(mc.player == null || mc.getSingleplayerServer() != null && !mc.getSingleplayerServer().isPublished() ? null : mc.player.getUUID());
       }
 
-      if (++this.airTicks % 10 == 0) {
+      boolean out = PhoneRenderer.state().held();
+      if (++this.airTicks % 10 == 0 || out != this.wasOut) {
+         // At once when the phone is taken out or put away: others see it in the hand.
+         this.wasOut = out;
          this.air.tick(dev.ossphone.game.AirScout.look(mc));
       }
 
@@ -1407,6 +1411,11 @@ public final class Comms {
          } catch (RuntimeException e) {
             return Air.Mode.OPEN;
          }
+      }
+
+      @Override
+      public Air.Shown shown() {
+         return Air.Shown.values()[dev.ossphone.OssConfig.get().shownTo()];
       }
 
       @Override

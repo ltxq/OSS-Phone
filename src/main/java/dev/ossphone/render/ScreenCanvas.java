@@ -243,9 +243,15 @@ public final class ScreenCanvas {
       return lo | hi << 8;
    }
 
-   private void register(Minecraft mc) {
-      this.texture = new dev.ossphone.mc.ScreenTexture(MIP_LEVELS);
-      mc.getTextureManager().register(TEXTURE, this.texture);
+   private static boolean whiteMade;
+
+   /** The plain white picture the phone's body is drawn with; also needed where this player never took the phone out. */
+   static void white(Minecraft mc) {
+      if (whiteMade) {
+         return;
+      }
+
+      whiteMade = true;
       DynamicTexture white = new DynamicTexture(() -> "ossphone white", 4, 4, false);
       NativeImage px = white.getPixels();
 
@@ -257,6 +263,12 @@ public final class ScreenCanvas {
 
       white.upload();
       mc.getTextureManager().register(WHITE, white);
+   }
+
+   private void register(Minecraft mc) {
+      this.texture = new dev.ossphone.mc.ScreenTexture(MIP_LEVELS);
+      mc.getTextureManager().register(TEXTURE, this.texture);
+      white(mc);
       // Give the screen texture a black picture right away: until the OS thread finishes its first frame the
       // texture would otherwise be missing and the game draws its purple-black placeholder for a moment.
       Frame blank = new Frame(0.75F);

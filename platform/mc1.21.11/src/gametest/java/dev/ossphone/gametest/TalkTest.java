@@ -134,7 +134,10 @@ public final class TalkTest extends CallTest {
          this.check("they are one contact, not two", context.computeOnClient(mc -> c.store().contacts().size() == 1 && !c.store().now(other).equals(other)));
 
          this.friends(c, other);
-         this.otherFolder(c, other);
+         // Before B may have gone on to its other folder.
+         String key = context.computeOnClient(mc -> c.store().contact(other).key);
+         this.hand(c, other);
+         this.otherFolder(c, other, key);
          this.account(c, other);
          this.pool(c, other);
 
@@ -161,11 +164,69 @@ public final class TalkTest extends CallTest {
       }
    }
 
+   /** The surroundings as Air gets them, with the other player in them, for so long or until this happens. */
+   private boolean near(Comms c, UUID other, Air.Held phone, int seconds, BooleanSupplier what) {
+      Field ticks = open("airTicks");
+      Air.Scene scene = new Air.Scene("same place", byServer(this.mine), phone != null, phone, List.of(new Air.Near(other, this.theirs)));
+      for (int i = 0; i < seconds * 20; i++) {
+         boolean look = i % 10 == 0;
+         boolean there = this.ctx.computeOnClient(mc -> {
+            try {
+               ticks.setInt(c, 1);
+            } catch (IllegalAccessException e) {
+               throw new IllegalStateException(e);
+            }
+
+            if (look) {
+               c.air().tick(scene);
+            }
+
+            return what.getAsBoolean();
+         });
+         if (there) {
+            return true;
+         }
+
+         this.ctx.waitTick();
+      }
+
+      return false;
+   }
+
+   /** Each sees the phone in the other's hand: A holds it upright in the left hand, B sideways in the right. */
+   private void hand(Comms c, UUID other) {
+      Air air = c.air();
+      this.ctx.runOnClient(mc -> {
+         air.setOpen(false);
+         HandTest.stand(mc, other, this.theirs, 2.5, 0.0F);
+      });
+      Air.Held mineHeld = new Air.Held(this.first, !this.first, this.first ? 0xFF112233 : 0xFFAABBCC, 0xFF445566);
+      Air.Held theirHeld = new Air.Held(!this.first, this.first, this.first ? 0xFFAABBCC : 0xFF112233, 0xFF445566);
+      this.check("the phone in their hand is seen, as they hold it", this.near(c, other, mineHeld, 40, () -> theirHeld.equals(air.heldBy(other))));
+      this.near(c, other, mineHeld, 4, () -> false);
+      this.shot("hand_other");
+      if (this.first) {
+         // Away with it; the other one still holds theirs.
+         this.near(c, other, null, 12, () -> false);
+         this.check("theirs is still out", theirHeld.equals(air.heldBy(other)));
+         this.ctx.runOnClient(mc -> dev.ossphone.OssConfig.get().setShownTo(2));
+         this.near(c, other, mineHeld, 10, () -> false);
+         this.ctx.runOnClient(mc -> dev.ossphone.OssConfig.get().setShownTo(0));
+         this.near(c, other, null, 2, () -> false);
+      } else {
+         this.check("gone when they put it away", this.near(c, other, mineHeld, 12, () -> air.heldBy(other) == null));
+         this.check("and nobody sees it when they don't want that", !this.near(c, other, mineHeld, 16, () -> air.heldBy(other) != null));
+         // A must be done here before this one goes on: what follows starts with how things are now.
+         this.near(c, other, mineHeld, 8, () -> false);
+      }
+
+      this.ctx.runOnClient(mc -> HandTest.gone(mc, other));
+   }
+
    /** PhoneB goes on from another game folder, with the key all folders have in common. */
-   private void otherFolder(Comms c, UUID other) {
+   private void otherFolder(Comms c, UUID other, String before) {
       CommsStore store = c.store();
       if (this.first) {
-         String before = this.ctx.computeOnClient(mc -> store.contact(other).key);
          this.check("a friend who plays from another game folder is still the same friend", this.until(60, () -> {
             c.reach(other);
             return !before.equals(store.contact(other).key) && store.contact(other).newKey == null

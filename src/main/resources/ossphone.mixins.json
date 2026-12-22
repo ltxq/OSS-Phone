@@ -3,6 +3,7 @@
   "package": "dev.ossphone.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "AvatarRendererMixin",
     "CameraMixin",
     "GameRendererAccessor",
     "GameRendererMixin",

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -35,17 +36,34 @@ public final class Air {
    private static final long GONE_MS = 6_000L;
    private static final long OFFER_MS = 120_000L;
    private static final int GREETINGS_AT_ONCE = 5;
+   /** Between two words to the same player about the phone in the hand. */
+   private static final long HOLD_GAP_MS = 1_000L;
+   /** Who has no phone is not told about ours for this long. */
+   private static final long NOBODY_MS = 30_000L;
    private static final int MAX_OFFERS = 5;
 
    /** Who may see this phone. */
    public enum Mode { OFF, OPEN, EVERYONE }
+
+   /** Who sees the phone in this player's hand. */
+   public enum Shown { FRIENDS, EVERYONE, NOBODY }
+
+   /** A phone in a player's hand, as others see it: which hand, how it is turned and its colours. Not what is on it. */
+   public record Held(boolean left, boolean sideways, int frame, int back) {
+   }
+
+   private record HeldNow(Held phone, long count, long at) {
+   }
 
    /** A player as the server shows them. */
    public record Near(UUID id, String name) {
    }
 
    /** What is around the player; {@code room} tells worlds apart. */
-   public record Scene(String room, UUID me, boolean phoneOut, List<Near> near) {
+   public record Scene(String room, UUID me, boolean phoneOut, Held phone, List<Near> near) {
+      public Scene(String room, UUID me, boolean phoneOut, List<Near> near) {
+         this(room, me, phoneOut, null, near);
+      }
    }
 
    public enum Trust {
@@ -124,6 +142,8 @@ public final class Air {
 
       void saveMode(Mode mode);
 
+      Shown shown();
+
       void notify(String title, String body);
 
       /** Puts something received where it belongs; false if it is not what it says it is. */
@@ -147,6 +167,10 @@ public final class Air {
       Asked asked = Asked.NO;
       long minute;
       int notes;
+      /** What they were last told about our hand; null: nothing, or that it is empty. */
+      Held told;
+      long toldAt;
+      long nobodyAt;
 
       Person(String air) {
          this.air = air;
@@ -154,6 +178,8 @@ public final class Air {
    }
 
    private final Host host;
+   /** Phones in the hands of players near, by their id on this server. Read for every picture, so without the lock. */
+   private final Map<UUID, HeldNow> held = new ConcurrentHashMap<>();
    private final Map<String, Person> people = new LinkedHashMap<>();
    private final List<Ask> asks = new ArrayList<>();
    private final List<Move> moves = new ArrayList<>();
@@ -222,6 +248,7 @@ public final class Air {
       }
 
       if (this.people.values().removeIf(p -> now - p.nearAt > GONE_MS)) {
+         this.held.keySet().removeIf(id -> this.people.values().stream().noneMatch(p -> p.near.id().equals(id)));
          this.host.changed();
       }
 
@@ -239,6 +266,69 @@ public final class Air {
             }
          }
       }
+
+      if (this.online) {
+         this.showHand(scene.phoneOut() ? scene.phone() : null, now);
+      }
+   }
+
+   // ------------------------------------------------------------ the phone in the hand
+
+   /** Tells those who may see it what is in our hand: when it changes, and again now and then while the phone is out. */
+   private void showHand(Held phone, long now) {
+      Shown to = this.host.shown();
+      int told = 0;
+      for (Person p : this.people.values()) {
+         Held theirs = to == Shown.EVERYONE || to == Shown.FRIENDS && this.known(p) ? phone : null;
+         boolean news = !java.util.Objects.equals(theirs, p.told);
+         if ((news ? now - p.toldAt > HOLD_GAP_MS : theirs != null && now - p.toldAt > GREET_MS) && now - p.nobodyAt > NOBODY_MS) {
+            JsonObject o = body("hold");
+            o.addProperty("n", now);
+            if (theirs != null) {
+               o.addProperty("left", theirs.left());
+               o.addProperty("side", theirs.sideways());
+               o.addProperty("frame", theirs.frame());
+               o.addProperty("back", theirs.back());
+            }
+
+            o.addProperty("out", theirs != null);
+            p.told = theirs;
+            p.toldAt = now;
+            this.say(p.air, o);
+            if (++told >= GREETINGS_AT_ONCE) {
+               return;
+            }
+         }
+      }
+   }
+
+   /** A friend, by what they said or by the player the server shows. */
+   private boolean known(Person p) {
+      if (this.friend(p)) {
+         return true;
+      }
+
+      CommsStore.Contact c = this.host.store().contact(p.near.id());
+      return c != null && c.key != null;
+   }
+
+   private void onHold(Person p, JsonObject b, long now) {
+      long count = b.get("n").getAsLong();
+      HeldNow before = this.held.get(p.near.id());
+      // Notes may overtake each other on the way.
+      if (before != null && count <= before.count()) {
+         return;
+      }
+
+      Held phone = b.get("out").getAsBoolean()
+         ? new Held(b.get("left").getAsBoolean(), b.get("side").getAsBoolean(), b.get("frame").getAsInt() | 0xFF000000, b.get("back").getAsInt() | 0xFF000000) : null;
+      this.held.put(p.near.id(), new HeldNow(phone, count, now));
+   }
+
+   /** The phone in that player's hand (their id on this server), or null. Any thread. */
+   public Held heldBy(UUID player) {
+      HeldNow h = this.held.get(player);
+      return h != null && System.currentTimeMillis() - h.at() < SEEN_MS ? h.phone() : null;
    }
 
    private void stop() {
@@ -249,6 +339,7 @@ public final class Air {
       this.myAir = null;
       this.online = false;
       this.room = null;
+      this.held.clear();
       if (!this.people.isEmpty() || !this.asks.isEmpty()) {
          this.people.clear();
          this.asks.clear();
@@ -363,8 +454,17 @@ public final class Air {
             }
          }
          case "moved" -> this.onMoved(o.get("xid").getAsString(), o.get("ok").getAsBoolean(), o.get("why").getAsString());
+         case "nobody" -> {
+            // They don't have the phone, or keep it hidden. The next greeting asks again.
+            synchronized (this) {
+               Person p = o.has("from") ? this.people.get(o.get("from").getAsString()) : null;
+               if (p != null) {
+                  p.nobodyAt = System.currentTimeMillis();
+                  p.told = null;
+               }
+            }
+         }
          default -> {
-            // "nobody": they don't have the phone, or keep it hidden. The next greeting asks again.
          }
       }
    }
@@ -424,6 +524,14 @@ public final class Air {
             if (p.greeting != null && p.greeting.equals(text(b, "re")) && this.meet(p, b, now)) {
                p.seenAt = now;
             }
+         }
+         case "hold" -> {
+            if (this.meet(p, b, now)) {
+               this.onHold(p, b, now);
+            }
+
+            // Nothing on the phone's own screen shows this.
+            return;
          }
          case "ask" -> {
             if (key.equals(p.key) && this.visibleTo(p)) {
