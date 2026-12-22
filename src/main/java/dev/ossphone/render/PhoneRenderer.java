@@ -71,6 +71,11 @@ public final class PhoneRenderer {
       return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || selfie || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen);
    }
 
+   /** The hotbar, hearts and food are hidden while the phone is zoomed: they would cover its bottom end. */
+   public static boolean hideHotbar() {
+      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F);
+   }
+
    /** The player model should hold the phone up (third person views). */
    public static boolean holdingPose() {
       return STATE.held && !photoMode;

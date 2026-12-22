@@ -63,3 +63,42 @@ tasks.register('copyJar', Copy) {
     into new File(root, 'build')
 }
 build.finalizedBy 'copyJar'
+
+// In-game check: gradlew runClientGameTest starts the game by itself, uses the phone and saves screenshots to
+// build/run/clientGameTest/screenshots. Not part of the released jar.
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'ossphone-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = false
+    }
+}
+tasks.named('runClientGameTest') {
+    // Java 21, as players of 1.21.11 have (Loom itself needs 25).
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    // Keeps the test away from this PC's real phone data (TokTok sign-in, calls).
+    environment 'LOCALAPPDATA', layout.buildDirectory.dir('test-appdata').get().asFile.absolutePath
+}
+
+// The same check on the finished jar in ../../build (remapped names, as players run it): gradlew runReleasedJar
+tasks.register('gametestJar', Jar) {
+    from sourceSets.gametest.output
+    archiveClassifier = 'gametest-dev'
+    destinationDirectory = layout.buildDirectory.dir('gametest')
+}
+tasks.register('remapGametestJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = tasks.named('gametestJar', Jar).flatMap { it.archiveFile }
+    classpath.from sourceSets.gametest.compileClasspath
+    archiveClassifier = 'gametest'
+    addNestedDependencies = false
+    destinationDirectory = layout.buildDirectory.dir('gametest')
+}
+dependencies { productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}" }
+tasks.register('runReleasedJar', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.setFrom(new File(root, "build/ossphone-${version}.jar"), tasks.named('remapGametestJar'), configurations.productionRuntimeMods)
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    runDir = layout.buildDirectory.dir('run/releasedJar')
+    jvmArgs.add '-Dfabric.client.gametest'
+}
