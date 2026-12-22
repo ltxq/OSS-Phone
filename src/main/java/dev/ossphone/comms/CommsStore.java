@@ -49,11 +49,35 @@ public final class CommsStore {
       public String text;
       public long at;
       public int status;
+      /** Null for text. */
+      public Photo photo;
+      /** What each side put on the message (one emoji), or null. */
+      public String myMark;
+      public String theirMark;
+      /** My mark has not gone out yet. */
+      public boolean markWaits;
+   }
+
+   /** The photo or the voice of a message; what it shows or says is a file of its own. */
+   public static final class Photo {
+      public int size;
+      public String sha;
+      public int w;
+      public int h;
+      /** Longer than 0: no photo but a voice. How loud it is along the way: a hex digit for each step. */
+      public int secs;
+      public String wave;
+      /** The file is here. */
+      public boolean here;
+      /** It came, but not as it was sent. */
+      public boolean broken;
    }
 
    private static final class Book {
       List<Contact> contacts = new ArrayList<>();
       List<Call> calls = new ArrayList<>();
+      /** Ids a server without account checks gave to players, and the ids their phones really have. */
+      Map<String, String> moved = new LinkedHashMap<>();
    }
 
    private final Path dir;
@@ -84,6 +108,10 @@ public final class CommsStore {
          if (this.book.calls == null) {
             this.book.calls = new ArrayList<>();
          }
+
+         if (this.book.moved == null) {
+            this.book.moved = new LinkedHashMap<>();
+         }
       }
 
       return this.book;
@@ -106,8 +134,102 @@ public final class CommsStore {
       return list;
    }
 
+   /** The id under which somebody is kept here now. */
+   public synchronized UUID now(UUID id) {
+      String to = this.book().moved.get(id.toString());
+      return to == null ? id : UUID.fromString(to);
+   }
+
+   /** The other ids by which somebody was known. */
+   synchronized List<UUID> before(UUID id) {
+      List<UUID> out = new ArrayList<>();
+      this.book().moved.forEach((from, to) -> {
+         if (to.equals(id.toString())) {
+            out.add(UUID.fromString(from));
+         }
+      });
+      return out;
+   }
+
+   /**
+    * The phone of the player a server calls {@code shown} says that its real id is {@code real}, and has shown that it
+    * holds {@code key}. Everything kept goes over to that id. False if it does not fit what is known.
+    */
+   synchronized boolean move(UUID shown, UUID real, String key) {
+      UUID old = this.now(shown);
+      if (old.equals(real)) {
+         return !shown.equals(real);
+      }
+
+      Contact from = this.contact(old);
+      Contact to = this.contact(real);
+      if (from != null && from.key != null && !from.key.equals(key) || to != null && to.key != null && !to.key.equals(key)) {
+         return false;
+      }
+
+      List<Message> chat = new ArrayList<>(this.chat(old));
+      for (Message m : chat) {
+         if (m.photo != null) {
+            try {
+               Path f = this.file(old, m.id, m.photo.secs > 0);
+               if (Files.exists(f)) {
+                  Files.move(f, this.dir.resolve(f.getParent().getFileName()).resolve(real + f.getFileName().toString().substring(36)), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+               }
+            } catch (java.io.IOException e) {
+               Comms.LOGGER.warn("OSS Phone: could not move a photo", e);
+            }
+         }
+      }
+
+      for (Message m : this.chat(real)) {
+         if (chat.stream().noneMatch(o -> o.id.equals(m.id) && o.mine == m.mine)) {
+            chat.add(m);
+         }
+      }
+
+      chat.sort((a, b) -> Long.compare(a.at, b.at));
+      this.chats.remove(old.toString());
+      this.chats.put(real.toString(), chat);
+      if (!chat.isEmpty()) {
+         this.saveChat(real);
+         try {
+            Files.deleteIfExists(this.chatFile(old.toString()));
+         } catch (java.io.IOException e) {
+            Comms.LOGGER.warn("OSS Phone: an old chat is still there", e);
+         }
+      }
+
+      Book b = this.book();
+      for (Call c : b.calls) {
+         if (c.uuid.equals(old.toString())) {
+            c.uuid = real.toString();
+         }
+      }
+
+      if (from != null) {
+         if (to == null) {
+            from.uuid = real.toString();
+            from.key = key;
+         } else {
+            b.contacts.remove(from);
+         }
+      }
+
+      if (to != null && to.key == null) {
+         to.key = key;
+      }
+
+      b.moved.replaceAll((k, v) -> v.equals(old.toString()) ? real.toString() : v);
+      b.moved.put(shown.toString(), real.toString());
+      // A chat that is open goes on under its old id.
+      b.moved.put(old.toString(), real.toString());
+      b.moved.remove(real.toString());
+      this.saveBook();
+      return true;
+   }
+
    public synchronized Contact contact(UUID id) {
-      String s = id.toString();
+      String s = this.now(id).toString();
       for (Contact c : this.book().contacts) {
          if (c.uuid.equals(s)) {
             return c;
@@ -122,7 +244,7 @@ public final class CommsStore {
       Contact c = this.contact(id);
       if (c == null) {
          c = new Contact();
-         c.uuid = id.toString();
+         c.uuid = this.now(id).toString();
          c.name = name != null ? name : id.toString().substring(0, 8);
          this.book().contacts.add(c);
          this.saveBook();
@@ -163,6 +285,16 @@ public final class CommsStore {
       }
    }
 
+   /** The phone we know says that it goes by another key from now on (see Identity.handedOver). */
+   public synchronized void renewed(UUID id, String key) {
+      Contact c = this.contact(id);
+      if (c != null) {
+         c.key = key;
+         c.newKey = null;
+         this.saveBook();
+      }
+   }
+
    /** Added face to face (Air): both players agreed, and the key came straight from their phone. */
    public synchronized void met(UUID id, String name, String key, boolean account) {
       Contact c = this.ensure(id, name);
@@ -174,12 +306,13 @@ public final class CommsStore {
 
    /** Someone else among the contacts goes by the same name. */
    public synchronized boolean nameTaken(UUID id, String name) {
-      String s = id.toString();
+      String s = this.now(id).toString();
       return this.book().contacts.stream().anyMatch(c -> !c.uuid.equals(s) && c.name.equalsIgnoreCase(name));
    }
 
    public synchronized void remove(UUID id) {
-      this.book().contacts.removeIf(c -> c.uuid.equals(id.toString()));
+      String s = this.now(id).toString();
+      this.book().contacts.removeIf(c -> c.uuid.equals(s));
       this.saveBook();
    }
 
@@ -193,7 +326,7 @@ public final class CommsStore {
 
    synchronized void logCall(UUID id, boolean out, int seconds, boolean missed, boolean video) {
       Call c = new Call();
-      c.uuid = id.toString();
+      c.uuid = this.now(id).toString();
       c.at = System.currentTimeMillis();
       c.out = out;
       c.seconds = seconds;
@@ -224,6 +357,19 @@ public final class CommsStore {
          c.text = m.text;
          c.at = m.at;
          c.status = m.status;
+         c.myMark = m.myMark;
+         c.theirMark = m.theirMark;
+         if (m.photo != null) {
+            c.photo = new Photo();
+            c.photo.size = m.photo.size;
+            c.photo.w = m.photo.w;
+            c.photo.h = m.photo.h;
+            c.photo.secs = m.photo.secs;
+            c.photo.wave = m.photo.wave;
+            c.photo.here = m.photo.here;
+            c.photo.broken = m.photo.broken;
+         }
+
          out.add(c);
       }
 
@@ -231,7 +377,7 @@ public final class CommsStore {
    }
 
    private List<Message> chat(UUID id) {
-      String key = id.toString();
+      String key = this.now(id).toString();
       List<Message> list = this.chats.get(key);
       if (list == null) {
          list = new ArrayList<>();
@@ -255,7 +401,7 @@ public final class CommsStore {
 
    private void saveChat(UUID id) {
       try {
-         Path f = this.chatFile(id.toString());
+         Path f = this.chatFile(this.now(id).toString());
          Files.createDirectories(f.getParent());
          Files.writeString(f, GSON.toJson(this.chat(id)));
       } catch (Exception e) {
@@ -277,20 +423,124 @@ public final class CommsStore {
       return ids;
    }
 
+   public Path photoFile(UUID id, String msgId) {
+      return this.file(id, msgId, false);
+   }
+
+   public Path file(UUID id, String msgId, boolean voice) {
+      return this.dir.resolve(voice ? "voices" : "photos").resolve(this.now(id) + "_" + msgId + (voice ? ".webm" : ".jpg"));
+   }
+
+   private boolean writePhoto(UUID id, String msgId, boolean voice, byte[] data) {
+      try {
+         Path f = this.file(id, msgId, voice);
+         Files.createDirectories(f.getParent());
+         Files.write(f, data);
+         return true;
+      } catch (java.io.IOException e) {
+         Comms.LOGGER.warn("OSS Phone: could not save a photo", e);
+         return false;
+      }
+   }
+
+   private Message find(UUID id, String msgId, boolean mine) {
+      for (Message m : this.chat(id)) {
+         if (m.mine == mine && m.id.equals(msgId)) {
+            return m;
+         }
+      }
+
+      return null;
+   }
+
+   synchronized boolean isMine(UUID id, String msgId) {
+      Message m = this.find(id, msgId, true);
+      return m != null && m.photo != null;
+   }
+
+   /** A photo I sent to this contact, or null. */
+   synchronized byte[] myPhoto(UUID id, String msgId) {
+      try {
+         return this.isMine(id, msgId) ? Files.readAllBytes(this.file(id, msgId, this.find(id, msgId, true).photo.secs > 0)) : null;
+      } catch (java.io.IOException e) {
+         return null;
+      }
+   }
+
+   /** True if the photo of a message from this contact is still to come. */
+   synchronized boolean lacksPhoto(UUID id, String msgId) {
+      Message m = this.find(id, msgId, false);
+      return m != null && m.photo != null && !m.photo.here && !m.photo.broken;
+   }
+
+   /** {@code data} null: it came broken. False if it could not be kept. */
+   synchronized boolean photoCame(UUID id, String msgId, byte[] data) {
+      Message m = this.find(id, msgId, false);
+      if (m == null || m.photo == null) {
+         return false;
+      }
+
+      m.photo.here = data != null && this.writePhoto(id, msgId, m.photo.secs > 0, data);
+      m.photo.broken = data == null;
+      this.saveChat(id);
+      return m.photo.here;
+   }
+
+   /** Puts an emoji on a message (null: takes it off). False if there is no such message, or nothing changes. */
+   synchronized boolean mark(UUID id, String msgId, boolean mine, String emoji, boolean byMe) {
+      Message m = this.find(id, msgId, mine);
+      if (m == null || java.util.Objects.equals(emoji, byMe ? m.myMark : m.theirMark)) {
+         return false;
+      }
+
+      if (byMe) {
+         m.myMark = emoji;
+         m.markWaits = true;
+      } else {
+         m.theirMark = emoji;
+      }
+
+      this.saveChat(id);
+      return true;
+   }
+
+   synchronized void markSent(UUID id, Message m) {
+      m.markWaits = false;
+      this.saveChat(id);
+   }
+
+   /** Messages with a mark of mine that the other side does not know of. */
+   synchronized List<Message> marksWaiting(UUID id) {
+      return this.chat(id).stream().filter(m -> m.markWaits).toList();
+   }
+
    synchronized Message addMine(UUID id, String text) {
+      return this.addMine(id, text, null, null);
+   }
+
+   synchronized Message addMine(UUID id, String text, Photo photo, byte[] data) {
       Message m = new Message();
       m.id = Identity.nonce().substring(0, 16);
       m.mine = true;
       m.text = text;
       m.at = System.currentTimeMillis();
       m.status = PENDING;
+      if (photo != null) {
+         if (!this.writePhoto(id, m.id, photo.secs > 0, data)) {
+            return null;
+         }
+
+         photo.here = true;
+         m.photo = photo;
+      }
+
       this.chat(id).add(m);
       this.saveChat(id);
       return m;
    }
 
    /** False if it was already here (sent again after a lost ack). */
-   synchronized boolean addTheirs(UUID id, String msgId, String text, long at) {
+   synchronized boolean addTheirs(UUID id, String msgId, String text, long at, Photo photo) {
       List<Message> chat = this.chat(id);
       for (Message m : chat) {
          if (!m.mine && m.id.equals(msgId)) {
@@ -304,6 +554,7 @@ public final class CommsStore {
       m.text = text;
       m.at = Math.min(at, System.currentTimeMillis());
       m.status = DELIVERED;
+      m.photo = photo;
       chat.add(m);
       this.saveChat(id);
       return true;
@@ -336,7 +587,7 @@ public final class CommsStore {
       List<UUID> out = new ArrayList<>();
       for (Contact c : this.book().contacts) {
          UUID id = UUID.fromString(c.uuid);
-         if (!this.unacked(id).isEmpty()) {
+         if (!this.unacked(id).isEmpty() || !this.marksWaiting(id).isEmpty()) {
             out.add(id);
          }
       }

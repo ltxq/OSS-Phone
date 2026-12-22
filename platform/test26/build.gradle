@@ -1,0 +1,73 @@
+// Runs the finished 26.x jar (sh build.sh 26.2) in the game and tests it: gradlew runClientGameTest [-Pmc=26.3].
+// The tests are those of ../mc1.21.11/src/gametest that also compile here. Nothing of this is released.
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.4'
+}
+
+def root = file('../..')
+def mc = project.findProperty('mc') ?: project.minecraft_version
+def baseVersion = (new groovy.json.JsonSlurper().parse(new File(root, 'src/main/resources/fabric.mod.json')).version as String).split('\\+')[0]
+def fabric = mc == '26.3' ? '0.170.0+26.3' : project.fabric_version
+
+repositories { maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' } }
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'ossphone-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = false
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric}"
+    implementation files(new File(root, "build/ossphone-${baseVersion}+mc${mc}.jar"))
+}
+
+// A few names differ from 1.21.11.
+def tests = layout.buildDirectory.dir('tests-src')
+tasks.register('testSources', Sync) {
+    outputs.upToDateWhen { false }
+    from new File(root, 'platform/mc1.21.11/src/gametest/java')
+    into tests
+    filter { String line ->
+        line.replace('getClientWorld().waitForChunksRender()', 'getConnection().waitForChunksRender()')
+            .replace('mc.screen ', 'dev.ossphone.mc.Mc.screen() ').replace('mc.setScreen(', 'dev.ossphone.mc.Mc.setScreen(')
+    }
+}
+tasks.named('compileGametestJava') { dependsOn 'testSources' }
+
+sourceSets.gametest {
+    java.srcDirs = [tests]
+    resources.srcDirs = [file('src/gametest/resources')]
+}
+
+tasks.withType(JavaCompile).configureEach { it.options.release = 25; it.options.encoding = 'UTF-8' }
+java { sourceCompatibility = JavaVersion.VERSION_25; targetCompatibility = JavaVersion.VERSION_25 }
+
+tasks.named('runClientGameTest') {
+    environment 'LOCALAPPDATA', layout.buildDirectory.dir('test-appdata').get().asFile.absolutePath
+    systemProperty 'fabric.client.gametest.disableNetworkSynchronizer', 'true'
+    systemProperty 'user.home', layout.buildDirectory.dir('test-home').get().asFile.absolutePath
+    // Two games that talk to each other (platform/talk.sh): each with an account of its own.
+    def talk = System.getenv('TALK')
+    if (talk) {
+        systemProperty 'ossphone.talk', talk
+        systemProperty 'user.home', System.getenv('TALK_HOME')
+        args '--username', talk, '--uuid', UUID.nameUUIDFromBytes(('account ' + talk).bytes).toString().replaceAll(/^(.{14})./, '$14')
+    }
+}
+
+// TESTS=CallTest,ChatTest runs only those.
+if (System.getenv('TESTS')) {
+    tasks.named('processGametestResources') {
+        inputs.property 'tests', System.getenv('TESTS')
+        filesMatching('fabric.mod.json') {
+            filter { String line -> line.replaceAll(/"fabric-client-gametest": \[.*\]/, '"fabric-client-gametest": [' + System.getenv('TESTS').split(',').collect { "\"dev.ossphone.gametest.${it}\"" }.join(', ') + ']') }
+        }
+    }
+}

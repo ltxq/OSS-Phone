@@ -63,6 +63,23 @@ final class ProfileGuard implements AutoCloseable {
 		return lock == null ? null : new ProfileGuard(profile, channel, lock);
 	}
 
+	/** True unless another running game works with this folder. */
+	static boolean free(Path dataDir) {
+		try {
+			Files.createDirectories(dataDir);
+			try (FileChannel channel = FileChannel.open(dataDir.resolve("engine.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+				FileLock lock = channel.tryLock();
+				if (lock != null) {
+					lock.release();
+				}
+
+				return lock != null;
+			}
+		} catch (IOException | OverlappingFileLockException e) {
+			return false;
+		}
+	}
+
 	/** The profile and browser that are used from now on; the browser may have an unusual name. */
 	void use(Path profile, Path executable) {
 		this.profile = profile;

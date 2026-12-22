@@ -74,6 +74,11 @@ public final class WebEngine implements AutoCloseable {
 	private volatile ProcessHandle signInMain;
 	private volatile CdpConnection connection;
 
+	/** True unless another running game has an engine with this data folder. */
+	public static boolean free(Path dataDir) {
+		return ProfileGuard.free(dataDir);
+	}
+
 	public WebEngine(WebEngineOptions options) {
 		this.options = options;
 		this.browserPath = options.browserPathOverride();

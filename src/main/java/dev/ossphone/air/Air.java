@@ -315,6 +315,10 @@ public final class Air {
 
    private JsonObject hello(String kind) {
       JsonObject o = body(kind);
+      if (this.host.identity().before() != null) {
+         o.add("was", this.host.identity().before());
+      }
+
       JsonObject proof = this.host.proof();
       if (proof != null) {
          o.add("account", proof);
@@ -478,6 +482,11 @@ public final class Air {
          return true;
       }
 
+      CommsStore.Contact friend = this.host.store().contact(id);
+      if (friend != null && !key.equals(friend.key) && Identity.handedOver(b, friend.key, key)) {
+         this.host.store().renewed(id, key);
+      }
+
       UUID shown = p.near.id();
       boolean checkedServer = shown.version() == 4;
       boolean proven = b.has("account") && b.get("account").isJsonObject() && this.host.accounts().check(b.getAsJsonObject("account"), id, key);
@@ -491,9 +500,12 @@ public final class Air {
          trust = proven ? Trust.ACCOUNT : Trust.UNPROVEN;
       } else if (id.equals(shown)) {
          trust = Trust.OFFLINE;
-      } else if (!proven && id.version() == 4 && this.host.store().contact(id) != null) {
-         // Says it is an account we know, without showing it.
-         return false;
+      } else if (!proven && id.version() == 4) {
+         CommsStore.Contact known = this.host.store().contact(id);
+         if (known != null && !key.equals(known.key)) {
+            // Says it is an account we know, without showing it, and it is not the phone we know either.
+            return false;
+         }
       }
 
       if (p.key != null && !p.key.equals(key) && p.trust == Trust.ACCOUNT && trust != Trust.ACCOUNT) {

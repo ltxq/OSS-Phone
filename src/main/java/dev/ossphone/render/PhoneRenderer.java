@@ -74,9 +74,9 @@ public final class PhoneRenderer {
       return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F);
    }
 
-   /** The player model should hold the phone up (third person views). */
+   /** The player model should hold the phone up (third person views). In a selfie the arm belongs in the photo too. */
    public static boolean holdingPose() {
-      return STATE.held && !photoMode;
+      return STATE.held && (!photoMode || selfie);
    }
 
    public static void setBeforePhone(Runnable hook) {

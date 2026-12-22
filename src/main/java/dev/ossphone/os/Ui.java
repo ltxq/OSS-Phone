@@ -44,9 +44,34 @@ public final class Ui {
    private Ui() {
    }
 
+   /** Smooth letters and edges, for drawing outside the phone's own screen. */
+   public static void quality(Graphics2D g) {
+      g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+      g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      g.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+      g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+   }
+
    // ------------------------------------------------------------------ text
 
    public static float width(Graphics2D g, Font f, String s) {
+      if (Emoji.on() && Emoji.maybe(s)) {
+         float w = 0.0F;
+         for (Emoji.Part p : Emoji.parts(s)) {
+            w += p.emoji() ? emojiSize(f) : plainWidth(g, f, p.text());
+         }
+
+         return w;
+      }
+
+      return plainWidth(g, f, s);
+   }
+
+   private static float emojiSize(Font f) {
+      return f.getSize2D() * 1.24F;
+   }
+
+   private static float plainWidth(Graphics2D g, Font f, String s) {
       Font other = missing(f, s);
       if (other == null) {
          return g.getFontMetrics(f).stringWidth(s);
@@ -86,6 +111,37 @@ public final class Ui {
    }
 
    public static void text(Graphics2D g, Font f, Color c, String s, float x, float y) {
+      if (Emoji.on() && Emoji.maybe(s)) {
+         float size = emojiSize(f);
+         for (Emoji.Part p : Emoji.parts(s)) {
+            if (p.emoji()) {
+               java.awt.image.BufferedImage img = Emoji.picture(p.text());
+               if (img != null) {
+                  Object before = g.getRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION);
+                  g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                  float d = size * 0.94F;
+                  java.awt.geom.AffineTransform at = java.awt.geom.AffineTransform.getTranslateInstance(x + (size - d) * 0.5F, y - f.getSize2D() * 0.36F - d * 0.5F);
+                  at.scale(d / img.getWidth(), d / img.getHeight());
+                  g.drawImage(img, at, null);
+                  if (before != null) {
+                     g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, before);
+                  }
+               }
+
+               x += size;
+            } else {
+               plainText(g, f, c, p.text(), x, y);
+               x += plainWidth(g, f, p.text());
+            }
+         }
+
+         return;
+      }
+
+      plainText(g, f, c, s, x, y);
+   }
+
+   private static void plainText(Graphics2D g, Font f, Color c, String s, float x, float y) {
       g.setColor(c);
       Font other = missing(f, s);
       if (other == null) {
@@ -119,7 +175,8 @@ public final class Ui {
          String t = s;
 
          while (t.length() > 1 && width(g, f, t + "…") > max) {
-            t = t.substring(0, t.length() - 1);
+            // Not half of an emoji.
+            t = t.substring(0, t.offsetByCodePoints(t.length(), -1));
          }
 
          return t + "…";

@@ -19,8 +19,8 @@ final class CraftIcons {
    private static final int EDGE = 0xFF14151B;
    /** App, colour of its tile, and its item (null: drawn here). */
    private static final Map<String, Look> LOOKS = new HashMap<>();
-   private static final Map<String, BufferedImage> ITEMS = new HashMap<>();
-   private static BufferedImage face;
+   private static final Map<String, BufferedImage> ITEMS = new java.util.concurrent.ConcurrentHashMap<>();
+   private static volatile BufferedImage face;
    private static int revision;
    private static long asked;
 
@@ -43,6 +43,7 @@ final class CraftIcons {
       look("air", 0x74C9D6, "item/ender_pearl");
       look("music", 0xA83E5C, "item/music_disc_pigstep");
       look("rush", 0x6A4FA3, "item/minecart");
+      look("pool", 0x2F74C4, null);
       look("store", 0xD9DCE4, "item/emerald");
       look("camera", 0x55606E, "item/spyglass");
       look("photos", 0xD6B25A, null);
@@ -54,6 +55,16 @@ final class CraftIcons {
 
    private static void look(String id, int color, String item) {
       LOOKS.put(id, new Look(color, item));
+   }
+
+   /** Every app that has an icon. */
+   static java.util.Set<String> ids() {
+      return LOOKS.keySet();
+   }
+
+   /** Whether all of the game's pictures are here. */
+   static boolean complete() {
+      return LOOKS.values().stream().allMatch(l -> l.item == null || ITEMS.containsKey(l.item)) && face != null;
    }
 
    /** Asks the game for its pictures now and then (they come a moment later); changes when there are new ones. */
@@ -404,6 +415,15 @@ final class CraftIcons {
                   "ggggggggddgg",
                   "gdggddgggggg");
                this.around(0x2E1C10);
+            }
+            case "pool" -> {
+               this.disc(8.0, 8.0, 6.6, 0x191A20);
+               this.disc(7.0, 6.6, 4.6, 0x2B2D37);
+               this.disc(8.0, 8.4, 3.7, 0xF4F1E6);
+               this.rows(6, 6, Map.of('x', 0x14151A), ".xx.", "x..x", ".xx.", "x..x", ".xx.");
+               this.box(4, 3, 2, 1, 0xC9D3E6);
+               this.box(3, 4, 1, 2, 0x8E98AD);
+               this.around(0x06070A);
             }
             case "metube" -> {
                this.rows(4, 1, Map.of('x', 0xD7DBE4), "x......x", ".x....x.", "..x..x..");

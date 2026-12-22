@@ -54,7 +54,7 @@ final class DemoDevice implements Device {
    }
 
    @Override
-   public void takePhoto(float zoom, Consumer<Path> done) {
+   public void takePhoto(Shot shot, Consumer<Path> done) {
       done.accept(null);
    }
 

@@ -50,7 +50,7 @@ final class SongServer implements AutoCloseable {
             // The page has enough, or went on to another song.
          }
       });
-      this.server.start();
+      dev.ossphone.comms.LocalHttp.start(this.server);
       this.base = "http://127.0.0.1:" + this.server.getAddress().getPort() + secret;
    }
 

@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The selfie view is where the phone is: an arm's length in front of the shoulder that holds it, a little
- * lower than the eyes, so the arm reaches straight into the lens like a real selfie.
+ * The selfie view is where the phone is: a long arm away, nearly in front of the face and a little
+ * lower than the eyes. Face and shoulders fit an upright photo, and the arm runs off its bottom corner.
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
@@ -22,7 +22,7 @@ public abstract class CameraMixin {
 
    @ModifyVariable(method = "getMaxZoom", at = @At("HEAD"), argsOnly = true)
    private float ossphone$armLength(float distance) {
-      return PhoneRenderer.selfieView() ? Math.min(distance, Tune.get("sd", 0.72F)) : distance;
+      return PhoneRenderer.selfieView() ? Math.min(distance, Tune.get("sd", 1.15F)) : distance;
    }
 
    /** 1.21.11 has no alignWithEntity: the end of setup places the camera the same way. */
@@ -30,7 +30,7 @@ public abstract class CameraMixin {
    private void ossphone$toTheHand(net.minecraft.world.level.Level level, net.minecraft.world.entity.Entity entity, boolean detached, boolean mirror, float partialTicks, CallbackInfo ci) {
       if (PhoneRenderer.selfieView()) {
          float side = OssConfig.get().leftHand() ? -1.0F : 1.0F;
-         this.move(0.0F, Tune.get("sy", -0.05F), Tune.get("sx", 0.2F) * side);
+         this.move(0.0F, Tune.get("sy", -0.07F), Tune.get("sx", 0.06F) * side);
       }
    }
 }

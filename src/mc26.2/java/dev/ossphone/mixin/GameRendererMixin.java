@@ -61,4 +61,10 @@ public abstract class GameRendererMixin {
    private void ossphone$selfieCam(CallbackInfo ci) {
       dev.ossphone.render.SelfieCam.renderFrame(net.minecraft.client.Minecraft.getInstance());
    }
+
+   /** The world is drawn and its depth still there: the hands clear it. */
+   @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"), require = 0)
+   private void ossphone$depth(CallbackInfo ci) {
+      dev.ossphone.camera.Lens.worldDrawn();
+   }
 }

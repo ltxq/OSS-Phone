@@ -35,4 +35,17 @@ public abstract class GameRendererMixin {
    private void ossphone$selfieCam(CallbackInfo ci) {
       dev.ossphone.render.SelfieCam.renderFrame(net.minecraft.client.Minecraft.getInstance());
    }
+
+   /** The world is drawn and its depth still there: the hands clear it. */
+   @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"))
+   private void ossphone$depth(CallbackInfo ci) {
+      dev.ossphone.camera.Lens.worldDrawn();
+   }
+
+   @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
+   private void ossphone$zoom(net.minecraft.client.Camera camera, float partialTick, boolean ofWorld, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> cir) {
+      if (ofWorld && dev.ossphone.camera.Lens.zoomed()) {
+         cir.setReturnValue(dev.ossphone.camera.Lens.fov(cir.getReturnValue()));
+      }
+   }
 }

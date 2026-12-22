@@ -56,6 +56,7 @@ final class GlassIcons {
             this.white(notes2(), 0xFFE1EA);
          }
          case "rush" -> this.rush();
+         case "pool" -> this.pool();
          case "store" -> this.store();
          case "camera" -> this.camera();
          case "photos" -> this.photos();
@@ -349,6 +350,15 @@ final class GlassIcons {
          this.fill(disc(x, 77.0, 7.4), 0x2B2E40);
          this.fill(disc(x, 77.0, 3.0), 0xC4C9DC);
       }
+   }
+
+   private void pool() {
+      this.tile(0x4C9BEE, 0x123A78);
+      this.deep = c(0x0A1E44);
+      this.lift(disc(50.0, 50.0, 31.0), c(0x4A4D58), c(0x08090C), 90, 110);
+      this.fill(disc(50.0, 50.0, 15.5), 0xFBF9F2);
+      this.fill(union(thick(3.6, oval(50.0, 45.6, 3.4, 3.2)), thick(3.6, oval(50.0, 54.0, 4.3, 4.0))), 0x14161C);
+      this.fill(turn(oval(37.0, 31.5, 7.5, 4.0), -36.0, 37.0, 31.5), 0xFFFFFF, 110);
    }
 
    private void store() {

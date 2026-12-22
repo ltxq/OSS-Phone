@@ -86,6 +86,13 @@ tasks.named('runClientGameTest') {
     systemProperty 'fabric.client.gametest.disableNetworkSynchronizer', 'true'
     systemProperty 'ossphone.tries', System.getenv('TRIES') ?: ''
     systemProperty 'user.home', layout.buildDirectory.dir('test-home').get().asFile.absolutePath
+    // Two games that talk to each other (platform/talk.sh): each with an account of its own.
+    def talk = System.getenv('TALK')
+    if (talk) {
+        systemProperty 'ossphone.talk', talk
+        systemProperty 'user.home', System.getenv('TALK_HOME')
+        args '--username', talk, '--uuid', UUID.nameUUIDFromBytes(('account ' + talk).bytes).toString().replaceAll(/^(.{14})./, '$14')
+    }
 }
 
 // The same check on the finished jar in ../../build (remapped names, as players run it): gradlew runReleasedJar
@@ -107,4 +114,14 @@ tasks.register('runReleasedJar', net.fabricmc.loom.task.prod.ClientProductionRun
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
     runDir = layout.buildDirectory.dir('run/releasedJar')
     jvmArgs.add '-Dfabric.client.gametest'
+}
+
+// TESTS=CallTest,ChatTest runs only those.
+if (System.getenv('TESTS')) {
+    tasks.named('processGametestResources') {
+        inputs.property 'tests', System.getenv('TESTS')
+        filesMatching('fabric.mod.json') {
+            filter { String line -> line.replaceAll(/"fabric-client-gametest": \[.*\]/, '"fabric-client-gametest": [' + System.getenv('TESTS').split(',').collect { "\"dev.ossphone.gametest.${it}\"" }.join(', ') + ']') }
+        }
+    }
 }

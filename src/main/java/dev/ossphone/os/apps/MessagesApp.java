@@ -2,17 +2,27 @@ package dev.ossphone.os.apps;
 
 import dev.ossphone.os.Keys;
 
+import dev.ossphone.air.AirInbox;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
+import dev.ossphone.comms.Pictures;
+import dev.ossphone.os.Device;
+import dev.ossphone.os.Emoji;
+import dev.ossphone.os.EmojiPanel;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
+import dev.ossphone.os.PhotoRoll;
 import dev.ossphone.os.Ui;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -20,7 +30,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.imageio.ImageIO;
 
 /**
  * Messages: chats with contacts. A message is saved on this computer first and goes out as soon as both players are
@@ -32,15 +48,50 @@ public final class MessagesApp implements PhoneApp {
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
    private static final float ROW = 88.0F;
-   private static final float BAR_TOP = 962.0F;
+   private static final float BAR_LOW = 962.0F;
+   private static final String[] MARKS = {"❤️", "👍", "👎", "😂", "😮", "😢", "🔥"};
    private static final float BUBBLE_MAX = PhoneOS.W * 0.7F;
    private static volatile UUID pending;
 
    private final Hits hits = new Hits();
    private UUID thread;
+   private static volatile UUID reading;
+
+   /** Whose chat is open in the app, or null. */
+   public static UUID reading() {
+      return reading;
+   }
+
    private boolean picking;
    private String draft = "";
    private float scrollY;
+   /** Choosing a photo to send: the newest ones; null while not choosing. */
+   private List<Path> choosing;
+   private float chooseY;
+   /** The message whose photo fills the screen. */
+   private String viewing;
+   private volatile String note;
+   /** Where the bar to write in is: higher up while the emoji are open. */
+   private float bar = BAR_LOW;
+   private final EmojiPanel emoji = new EmojiPanel();
+   private boolean emojiOpen;
+   /** The message that gets an emoji put on it, and where it is on the screen. */
+   private String marking;
+   private float markX;
+   private float markY;
+   /** The message under the mouse. */
+   private CommsStore.Message under;
+   private float[] underAt;
+   private float mouseX;
+   private float mouseY;
+   private final Map<Path, BufferedImage> pictures = new ConcurrentHashMap<>();
+   private final Set<Path> asked = ConcurrentHashMap.newKeySet();
+   private volatile int loaded;
+   private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(r -> {
+      Thread t = new Thread(r, "ossphone-chat-photos");
+      t.setDaemon(true);
+      return t;
+   });
 
    private static Comms comms() {
       return Comms.get();
@@ -60,17 +111,34 @@ public final class MessagesApp implements PhoneApp {
       }
    }
 
+   @Override
+   public void closed() {
+      comms().dropNote();
+      comms().stopNote();
+   }
+
    private void enter(UUID id) {
       this.thread = id;
       this.picking = false;
       this.scrollY = 0;
       this.draft = "";
+      this.choosing = null;
+      this.viewing = null;
+      this.note = null;
+      this.marking = null;
+      this.emojiOpen = false;
+      this.pictures.clear();
+      this.asked.clear();
       comms().reach(id);
    }
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
+      this.mouseX = mx;
+      this.mouseY = my;
+      reading = this.thread;
+      this.bar = this.emojiOpen ? PhoneOS.HOME_BAR_ZONE - EmojiPanel.HEIGHT - 72.0F : BAR_LOW;
       UUID p = pending;
       if (p != null) {
          pending = null;
@@ -86,8 +154,15 @@ public final class MessagesApp implements PhoneApp {
          return;
       }
 
-      if (this.thread != null) {
+      if (this.thread != null && this.viewing != null) {
+         this.viewer(g, os, store);
+      } else if (this.thread != null) {
          this.chat(g, os, store);
+         if (this.choosing != null) {
+            this.chooser(g, os);
+         } else if (this.marking != null) {
+            this.marks(g, os, store);
+         }
       } else if (this.picking) {
          this.picker(g, os, store);
       } else {
@@ -173,20 +248,42 @@ public final class MessagesApp implements PhoneApp {
       List<String> out = new ArrayList<>();
       for (String para : text.split("\n", -1)) {
          StringBuilder line = new StringBuilder();
-         for (int i = 0; i < para.length(); i++) {
-            line.append(para.charAt(i));
+         for (String letter : Emoji.letters(para)) {
+            line.append(letter);
             if (Ui.width(g, f, line.toString()) > max) {
                int cut = line.lastIndexOf(" ");
                if (cut <= 0) {
-                  cut = line.length() - 1;
+                  cut = line.length() - letter.length();
                }
 
-               out.add(line.substring(0, cut));
-               line = new StringBuilder(line.substring(cut).stripLeading());
+               if (cut > 0) {
+                  out.add(line.substring(0, cut));
+                  line = new StringBuilder(line.substring(cut).stripLeading());
+               }
             }
          }
 
          out.add(line.toString());
+      }
+
+      return out;
+   }
+
+   /** The end of a text, as much as fits. */
+   private static String tail(Graphics2D g, Font f, String text, float max) {
+      if (Ui.width(g, f, text) <= max) {
+         return text;
+      }
+
+      List<String> letters = Emoji.letters(text);
+      String out = "";
+      for (int i = letters.size() - 1; i >= 0; i--) {
+         String more = letters.get(i) + out;
+         if (Ui.width(g, f, more) > max) {
+            break;
+         }
+
+         out = more;
       }
 
       return out;
@@ -200,13 +297,369 @@ public final class MessagesApp implements PhoneApp {
       };
    }
 
+   /** The picture once it is read (no larger than side), or null until then. */
+   private BufferedImage picture(Path file, int side) {
+      BufferedImage img = this.pictures.get(file);
+      if (img == null && this.asked.add(file)) {
+         LOADER.submit(() -> {
+            BufferedImage t = side > 0 ? null : CameraApp.thumbnail(file);
+            if (side > 0) {
+               try {
+                  t = Pictures.fit(ImageIO.read(file.toFile()), side);
+               } catch (Exception | OutOfMemoryError e) {
+                  Comms.LOGGER.debug("OSS Phone: could not show {}", file, e);
+               }
+            }
+
+            if (t != null) {
+               this.pictures.put(file, t);
+            }
+
+            this.loaded++;
+         });
+      }
+
+      return img;
+   }
+
+   private static float[] photoSize(CommsStore.Photo p) {
+      if (p.secs > 0) {
+         return new float[]{306.0F, 66.0F};
+      }
+
+      float k = Math.min(300.0F / p.w, 340.0F / p.h);
+      return new float[]{Math.max(90.0F, p.w * k), Math.max(70.0F, p.h * k)};
+   }
+
+   private static String time(float secs) {
+      int s = (int)secs;
+      return s / 60 + ":" + String.format("%02d", s % 60);
+   }
+
+   private static void wave(Graphics2D g, String wave, float x, float cy, float w, float part, Color done, Color rest) {
+      int n = Math.max(1, wave.length());
+      float step = w / n;
+      for (int i = 0; i < n; i++) {
+         float v = i < wave.length() ? Character.digit(wave.charAt(i), 16) / 15.0F : 0.0F;
+         float h = 4.0F + v * 28.0F;
+         g.setColor((i + 0.5F) / n <= part ? done : rest);
+         g.fill(Ui.round(x + i * step, cy - h * 0.5F, Math.max(2.0F, step * 0.6F), h, 3.0F));
+      }
+   }
+
+   private void voice(Graphics2D g, PhoneOS os, CommsStore.Message m, float x, float y, float w, float h) {
+      Color ink = m.mine ? Color.WHITE : ACCENT;
+      g.setColor(m.mine ? (m.status == CommsStore.PENDING ? new Color(0, 122, 255, 140) : ACCENT) : THEIRS);
+      g.fill(Ui.round(x, y, w, h, 24));
+      float cy = y + h * 0.5F;
+      boolean on = comms().notePlaying(m.id);
+      float played = comms().notePlayed(m.id);
+      g.setColor(ink);
+      g.fill(new Ellipse2D.Float(x + 12, cy - 20, 40, 40));
+      g.setColor(m.mine ? ACCENT : Color.WHITE);
+      if (!m.photo.here) {
+         float part = comms().photoPart(this.thread, m);
+         Ui.center(g, os.fonts.semibold(13.0F), g.getColor(), m.photo.broken ? "!" : (int)(Math.max(0.0F, part) * 100) + "%", x + 32, cy + 5);
+      } else if (on) {
+         g.fill(Ui.round(x + 24, cy - 9, 6, 18, 2));
+         g.fill(Ui.round(x + 34, cy - 9, 6, 18, 2));
+      } else {
+         java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
+         p.moveTo(x + 26, cy - 10);
+         p.lineTo(x + 43, cy);
+         p.lineTo(x + 26, cy + 10);
+         p.closePath();
+         g.fill(p);
+      }
+
+      Color rest = m.mine ? new Color(255, 255, 255, 120) : new Color(0, 0, 0, 60);
+      wave(g, m.photo.wave == null ? "" : m.photo.wave, x + 64, cy, w - 64 - 58, played / m.photo.secs, ink, played > 0 ? rest : (m.mine ? new Color(255, 255, 255, 220) : new Color(0, 0, 0, 110)));
+      Ui.right(g, os.fonts.regular(15.0F), m.mine ? Color.WHITE : Ui.SECONDARY, time(played > 0 ? played : m.photo.secs), x + w - 14, cy + 5);
+      float top = Math.max(y, 151);
+      float end = Math.min(y + h, this.bar);
+      if (m.photo.here && end > top) {
+         UUID with = this.thread;
+         this.hits.add(x, top, w, end - top, () -> comms().playNote(with, m));
+      }
+   }
+
+   private void photo(Graphics2D g, PhoneOS os, CommsStore store, CommsStore.Message m, float x, float y, float w, float h) {
+      if (m.photo.secs > 0) {
+         this.voice(g, os, m, x, y, w, h);
+         return;
+      }
+
+      BufferedImage img = m.photo.here ? this.picture(store.photoFile(this.thread, m.id), 760) : null;
+      java.awt.Shape frame = Ui.round(x, y, w, h, 20);
+      g.setColor(THEIRS);
+      g.fill(frame);
+      if (img != null) {
+         java.awt.Shape clip = g.getClip();
+         g.clip(frame);
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+         g.drawImage(img, (int)x, (int)y, (int)Math.ceil(w), (int)Math.ceil(h), null);
+         g.setClip(clip);
+      }
+
+      float part = comms().photoPart(this.thread, m);
+      String say = m.photo.broken ? "Didn't arrive" : (!m.photo.here ? (part > 0 ? (int)(part * 100) + "%" : "Loading...")
+         : (m.mine && m.status == CommsStore.SENT && part >= 0 ? (int)(part * 100) + "%" : null));
+      if (say != null) {
+         Font f = os.fonts.semibold(16.0F);
+         float tw = Ui.width(g, f, say) + 24;
+         g.setColor(new Color(0, 0, 0, 130));
+         g.fill(Ui.round(x + (w - tw) / 2, y + h / 2 - 16, tw, 32, 16));
+         Ui.center(g, f, Color.WHITE, say, x + w / 2, y + h / 2 + 6);
+      }
+
+      float top = Math.max(y, 151);
+      float end = Math.min(y + h, this.bar);
+      if (img != null && end > top) {
+         this.hits.add(x, top, w, end - top, () -> {
+            this.note = null;
+            this.viewing = m.id;
+         });
+      }
+   }
+
+   private void viewer(Graphics2D g, PhoneOS os, CommsStore store) {
+      Path file = store.photoFile(this.thread, this.viewing);
+      g.setColor(Color.BLACK);
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      BufferedImage img = this.picture(file, 760);
+      if (img != null) {
+         float k = Math.min((float)PhoneOS.W / img.getWidth(), 760.0F / img.getHeight());
+         float w = img.getWidth() * k;
+         float h = img.getHeight() * k;
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+         g.drawImage(img, (int)((PhoneOS.W - w) / 2), (int)(546 - h / 2), (int)w, (int)h, null);
+      }
+
+      Icons.CHEVRON_LEFT.draw(g, 34.0F, 100.0F, 28.0F, Color.WHITE);
+      this.hits.add(0, 66, 110, 70, () -> {
+         this.viewing = null;
+         this.note = null;
+      });
+      float bw = 230.0F;
+      float bx = (PhoneOS.W - bw) / 2;
+      g.setColor(new Color(255, 255, 255, 40));
+      g.fill(Ui.round(bx, 960, bw, 48, 24));
+      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, this.note != null ? this.note : "Save to Photos", PhoneOS.W / 2.0F, 991);
+      if (this.note == null) {
+         this.hits.add(bx, 960, bw, 48, () -> {
+            this.note = "Saving...";
+            LOADER.submit(() -> {
+               try {
+                  this.note = AirInbox.savePhoto(Files.readAllBytes(file), "chat_") != null ? "Saved" : "Could not save";
+               } catch (Exception e) {
+                  this.note = "Could not save";
+               }
+
+               this.loaded++;
+            });
+         });
+      }
+   }
+
+   // ------------------------------------------------------------ emoji on a message
+
+   private void mark(CommsStore.Message m, float x, float y) {
+      this.marking = m.id + (m.mine ? "+" : "-");
+      this.markX = x;
+      this.markY = y;
+   }
+
+   /** What both put on a message, over its lower corner. */
+   private void marked(Graphics2D g, PhoneOS os, CommsStore.Message m, float bx, float by, float bw, float bh) {
+      String both = (m.theirMark == null ? "" : m.theirMark) + (m.myMark == null || m.myMark.equals(m.theirMark) ? "" : m.myMark);
+      if (both.isEmpty()) {
+         return;
+      }
+
+      Font f = os.fonts.regular(18.0F);
+      float w = Ui.width(g, f, both) + 16;
+      float x = m.mine ? bx + 10 : bx + bw - w - 10;
+      float y = by + bh - 12;
+      g.setColor(Color.WHITE);
+      g.fill(Ui.round(x - 2, y - 2, w + 4, 34, 17));
+      g.setColor(m.myMark != null ? new Color(214, 232, 255) : THEIRS);
+      g.fill(Ui.round(x, y, w, 30, 15));
+      Ui.text(g, f, Ui.LABEL, both, x + 8, y + 21);
+   }
+
+   private void marks(Graphics2D g, PhoneOS os, CommsStore store) {
+      String id = this.marking.substring(0, this.marking.length() - 1);
+      boolean mine = this.marking.endsWith("+");
+      UUID with = this.thread;
+      CommsStore.Message m = store.messages(with).stream().filter(o -> o.mine == mine && o.id.equals(id)).findFirst().orElse(null);
+      this.hits.clear();
+      this.hits.add(0, 0, PhoneOS.W, PhoneOS.H, () -> this.marking = null);
+      if (m == null) {
+         this.marking = null;
+         return;
+      }
+
+      float cell = 56.0F;
+      float w = cell * MARKS.length + 16;
+      float x = Math.max(12, Math.min(PhoneOS.W - w - 12, this.markX - w / 2));
+      float y = Math.max(162, this.markY - 76);
+      g.setColor(new Color(0, 0, 0, 40));
+      g.fill(Ui.round(x - 1, y + 3, w + 2, 66, 33));
+      g.setColor(Color.WHITE);
+      g.fill(Ui.round(x, y, w, 64, 32));
+      Font f = os.fonts.regular(34.0F);
+      for (int i = 0; i < MARKS.length; i++) {
+         float ex = x + 8 + i * cell;
+         String e = MARKS[i];
+         boolean over = this.mouseX >= ex && this.mouseX < ex + cell && this.mouseY >= y && this.mouseY < y + 64;
+         if (e.equals(m.myMark) || over) {
+            g.setColor(e.equals(m.myMark) ? new Color(190, 219, 255) : THEIRS);
+            g.fill(new Ellipse2D.Float(ex + 2, y + 6, 52, 52));
+         }
+
+         Ui.center(g, f, Ui.LABEL, e, ex + cell / 2, y + 44);
+         this.hits.add(ex, y, cell, 64, () -> {
+            this.marking = null;
+            comms().mark(with, m, e);
+         });
+      }
+
+      if (m.photo == null) {
+         float cy = y + 74;
+         g.setColor(new Color(0, 0, 0, 40));
+         g.fill(Ui.round(x - 1, cy + 2, 122, 46, 15));
+         g.setColor(Color.WHITE);
+         g.fill(Ui.round(x, cy, 120, 44, 14));
+         Ui.center(g, os.fonts.regular(19.0F), Ui.LABEL, "Copy", x + 60, cy + 29);
+         this.hits.add(x, cy, 120, 44, () -> {
+            this.marking = null;
+            Device.get().copy(m.text);
+         });
+      }
+   }
+
+   /** A small face beside the message under the mouse. */
+   private void offerMark(Graphics2D g, CommsStore.Message m, float bx, float by, float bw, float bh) {
+      float end = Math.min(by + bh, this.bar);
+      if (this.marking != null || this.choosing != null || this.mouseY < Math.max(by, 151) || this.mouseY > end) {
+         return;
+      }
+
+      float cx = m.mine ? bx - 24 : bx + bw + 24;
+      if (this.mouseX < Math.min(bx, cx - 20) || this.mouseX > Math.max(bx + bw, cx + 20)) {
+         return;
+      }
+
+      this.under = m;
+      this.underAt = new float[]{bx + bw / 2, by};
+      float cy = Math.max(170, Math.min(this.bar - 20, by + bh / 2));
+      face(g, cx, cy, 13.0F, Ui.GRAY);
+      this.hits.add(cx - 20, cy - 20, 40, 40, () -> this.mark(m, bx + bw / 2, by));
+   }
+
+   private static void face(Graphics2D g, float cx, float cy, float r, Color c) {
+      g.setColor(c);
+      g.setStroke(new java.awt.BasicStroke(r * 0.17F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+      g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+      g.fill(new Ellipse2D.Float(cx - r * 0.48F, cy - r * 0.42F, r * 0.28F, r * 0.34F));
+      g.fill(new Ellipse2D.Float(cx + r * 0.2F, cy - r * 0.42F, r * 0.28F, r * 0.34F));
+      g.draw(new java.awt.geom.Arc2D.Float(cx - r * 0.55F, cy - r * 0.5F, r * 1.1F, r * 1.1F, 200, 140, java.awt.geom.Arc2D.OPEN));
+   }
+
+   @Override
+   public boolean secondaryClick(PhoneOS os) {
+      if (!this.writing() || this.under == null) {
+         return false;
+      }
+
+      this.mark(this.under, this.underAt[0], this.underAt[1]);
+      this.hits.bump();
+      return true;
+   }
+
+   // ------------------------------------------------------------ choosing a photo
+
+   private void chooser(Graphics2D g, PhoneOS os) {
+      // Nothing behind the sheet can be clicked.
+      this.hits.clear();
+      this.hits.add(0, 0, PhoneOS.W, PhoneOS.H, () -> this.choosing = null);
+      g.setColor(new Color(0, 0, 0, 90));
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      float top = 400.0F;
+      g.setColor(Color.WHITE);
+      g.fill(Ui.round(0, top, PhoneOS.W, PhoneOS.H - top + 40, 30));
+      this.hits.add(0, top, PhoneOS.W, PhoneOS.H - top, () -> {
+      });
+      Ui.text(g, os.fonts.bold(26.0F), Ui.LABEL, "Send a photo", Ui.MARGIN, top + 52);
+      Ui.right(g, os.fonts.semibold(20.0F), ACCENT, "Cancel", PhoneOS.W - Ui.MARGIN, top + 50);
+      this.hits.add(PhoneOS.W - 120, top, 120, 74, () -> this.choosing = null);
+      float listTop = top + 78;
+      float listEnd = PhoneOS.HOME_BAR_ZONE - 10.0F;
+      float cell = (PhoneOS.W - 6.0F) / 3.0F;
+      float all = (this.choosing.size() + 3) / 3 * (cell + 3);
+      this.chooseY = Math.max(0, Math.min(this.chooseY, all - (listEnd - listTop)));
+      java.awt.Shape clip = g.getClip();
+      g.clip(new java.awt.geom.Rectangle2D.Float(0, listTop, PhoneOS.W, listEnd - listTop));
+      for (int i = 0; i <= this.choosing.size(); i++) {
+         float x = i % 3 * (cell + 3);
+         float y = listTop - this.chooseY + i / 3 * (cell + 3);
+         if (y > listEnd || y + cell < listTop) {
+            continue;
+         }
+
+         Path file = i == 0 ? null : this.choosing.get(i - 1);
+         if (file == null) {
+            AirApp.fromComputer(g, os, x, y, cell);
+         } else {
+            BufferedImage t = this.picture(file, 0);
+            g.setColor(THEIRS);
+            g.fillRect((int)x, (int)y, (int)Math.ceil(cell), (int)Math.ceil(cell));
+            if (t != null) {
+               g.drawImage(t, (int)x, (int)y, (int)Math.ceil(cell), (int)Math.ceil(cell), null);
+            }
+         }
+
+         float hitY = Math.max(y, listTop);
+         UUID to = this.thread;
+         this.hits.add(x, hitY, cell, Math.min(y + cell, listEnd) - hitY, () -> {
+            this.choosing = null;
+            if (file != null) {
+               this.sendPhoto(to, file);
+            } else {
+               PhotoRoll.bring(added -> {
+                  if (added.isEmpty()) {
+                     this.failed();
+                  }
+
+                  added.forEach(f -> this.sendPhoto(to, f));
+               });
+            }
+         });
+      }
+
+      g.setClip(clip);
+   }
+
+   private void sendPhoto(UUID to, Path file) {
+      this.note = null;
+      this.scrollY = 0;
+      comms().sendPhoto(to, file, this::failed);
+   }
+
+   private void failed() {
+      this.note = "Could not read that picture";
+      this.loaded++;
+   }
+
    private void chat(Graphics2D g, PhoneOS os, CommsStore store) {
       UUID id = this.thread;
       List<CommsStore.Message> msgs = store.messages(id);
+      this.under = null;
       Font f = os.fonts.thai(20.0F);
+      Font large = os.fonts.regular(58.0F);
       float lineH = 27.0F;
       // Lay out from the bottom up.
-      float y = BAR_TOP - 14 + this.scrollY;
+      float y = this.bar - 14 + this.scrollY;
       int lastMine = -1;
       for (int i = msgs.size() - 1; i >= 0; i--) {
          if (msgs.get(i).mine) {
@@ -222,22 +675,59 @@ public final class MessagesApp implements PhoneApp {
             y -= 20;
          }
 
-         List<String> lines = wrap(g, f, m.text, BUBBLE_MAX - 32);
+         float[] size = m.photo == null ? null : photoSize(m.photo);
+         int only = size == null ? Emoji.only(m.text) : 0;
+         if (only > 0 && only <= 3) {
+            // Nothing but a few emoji: large, without a bubble.
+            size = new float[]{Ui.width(g, large, m.text.strip()), 76.0F};
+         } else {
+            only = 0;
+         }
+
+         if (m.myMark != null || m.theirMark != null) {
+            y -= 18;
+         }
+
+         List<String> lines = size != null ? List.of() : wrap(g, f, m.text, BUBBLE_MAX - 32);
          float w = 0;
          for (String l : lines) {
             w = Math.max(w, Ui.width(g, f, l));
          }
 
-         float bw = w + 32;
-         float bh = lines.size() * lineH + 20;
+         float bw = size != null ? size[0] : w + 32;
+         float bh = size != null ? size[1] : lines.size() * lineH + 20;
          float bx = m.mine ? PhoneOS.W - Ui.MARGIN - bw : Ui.MARGIN;
          float by = y - bh;
+         if (size != null) {
+            if (by < this.bar) {
+               if (only > 0) {
+                  Ui.text(g, large, Ui.LABEL, m.text.strip(), bx, by + 60);
+               } else {
+                  this.photo(g, os, store, m, bx, by, bw, bh);
+               }
+
+               this.marked(g, os, m, bx, by, bw, bh);
+               this.offerMark(g, m, bx, by, bw, bh);
+            }
+
+            y = by - 10;
+            if (i > 0 && m.at - msgs.get(i - 1).at > 3_600_000L || i == 0) {
+               Ui.center(g, os.fonts.regular(14.0F), Ui.SECONDARY, when(m.at), PhoneOS.W / 2.0F, y - 6);
+               y -= 30;
+            }
+
+            continue;
+         }
+
          Color fill = m.mine ? (m.status == CommsStore.PENDING ? new Color(0, 122, 255, 140) : ACCENT) : THEIRS;
          g.setColor(fill);
          g.fill(Ui.round(bx, by, bw, bh, 20));
          for (int k = 0; k < lines.size(); k++) {
             Ui.text(g, f, m.mine ? Color.WHITE : Ui.LABEL, lines.get(k), bx + 16, by + 34 + k * lineH);
          }
+
+         this.marked(g, os, m, bx, by, bw, bh);
+         this.offerMark(g, m, bx, by, bw, bh);
 
          y = by - 10;
          // Day/time label when there is a gap of over an hour.
@@ -253,7 +743,11 @@ public final class MessagesApp implements PhoneApp {
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 150, PhoneOS.W, 1);
       Ui.back(g, os, "", ACCENT);
-      this.hits.add(0, 66, 120, 70, () -> this.thread = null);
+      this.hits.add(0, 66, 120, 70, () -> {
+         comms().dropNote();
+         comms().stopNote();
+         this.thread = null;
+      });
       String name = store.name(id);
       PhoneCallApp.avatar(g, os, name, PhoneOS.W / 2.0F, 82, 22);
       boolean live = comms().verified(id);
@@ -266,46 +760,129 @@ public final class MessagesApp implements PhoneApp {
          Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, live ? "Connected. Say hi!" : "Messages wait here until " + name + " is online.", PhoneOS.W / 2.0F, 470);
       }
 
-      // Input bar.
+      if (this.note == null && comms().noteProblem() != null) {
+         Ui.center(g, os.fonts.semibold(15.0F), Ui.RED, comms().noteProblem(), PhoneOS.W / 2.0F, 176);
+      } else if (this.note != null) {
+         Ui.center(g, os.fonts.semibold(15.0F), Ui.RED, this.note, PhoneOS.W / 2.0F, 176);
+      }
+
       g.setColor(new Color(249, 249, 249));
-      g.fillRect(0, (int)BAR_TOP, PhoneOS.W, (int)(PhoneOS.HOME_BAR_ZONE - BAR_TOP));
-      float fw = PhoneOS.W - Ui.MARGIN * 2 - 56;
-      g.setColor(Color.WHITE);
-      g.fill(Ui.round(Ui.MARGIN, BAR_TOP + 10, fw, 52, 26));
-      g.setColor(new Color(0, 0, 0, 40));
-      g.setStroke(new java.awt.BasicStroke(1.5F));
-      g.draw(Ui.round(Ui.MARGIN, BAR_TOP + 10, fw, 52, 26));
-      if (this.draft.isEmpty()) {
-         Ui.text(g, f, Ui.TERTIARY, "Message", Ui.MARGIN + 20, BAR_TOP + 44);
+      g.fillRect(0, (int)this.bar, PhoneOS.W, (int)(PhoneOS.HOME_BAR_ZONE - this.bar));
+      if (comms().recordingNote()) {
+         this.recording(g, os);
       } else {
-         String shown = this.draft.replace('\n', ' ');
-         while (shown.length() > 1 && Ui.width(g, f, shown) > fw - 40) {
-            shown = shown.substring(1);
-         }
-
-         Ui.text(g, f, Ui.LABEL, shown, Ui.MARGIN + 20, BAR_TOP + 44);
+         this.inputBar(g, os, f);
       }
 
-      if (System.currentTimeMillis() / 530L % 2L == 0L) {
-         String shown = this.draft.replace('\n', ' ');
-         while (shown.length() > 1 && Ui.width(g, f, shown) > fw - 40) {
-            shown = shown.substring(1);
-         }
+      if (this.emojiOpen) {
+         this.emoji.render(g, os, this.hits, this.mouseX, this.mouseY, this.bar + 72, e -> {
+            if (this.draft.length() < 2000) {
+               this.draft += e;
+            }
+         });
+      }
+   }
 
-         g.setColor(ACCENT);
-         g.fillRect((int)(Ui.MARGIN + 21 + Ui.width(g, f, shown)), (int)BAR_TOP + 22, 2, 28);
+   /** Instead of the bar while the microphone is on: throw away, how long it is, send. */
+   private void recording(Graphics2D g, PhoneOS os) {
+      float cy = this.bar + 36;
+      float x = Ui.MARGIN + 17;
+      g.setColor(THEIRS);
+      g.fill(new Ellipse2D.Float(x - 22, cy - 22, 44, 44));
+      g.setColor(Ui.RED);
+      g.setStroke(new java.awt.BasicStroke(3.5F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+      g.draw(new java.awt.geom.Line2D.Float(x - 8, cy - 8, x + 8, cy + 8));
+      g.draw(new java.awt.geom.Line2D.Float(x - 8, cy + 8, x + 8, cy - 8));
+      this.hits.add(0, this.bar, 76, 72, () -> comms().dropNote());
+      float left = Ui.MARGIN + 48;
+      float w = PhoneOS.W - left - Ui.MARGIN - 56;
+      g.setColor(new Color(255, 235, 234));
+      g.fill(Ui.round(left, this.bar + 10, w, 52, 26));
+      float secs = comms().noteSecs();
+      if ((int)(secs * 2) % 2 == 0) {
+         g.setColor(Ui.RED);
+         g.fill(new Ellipse2D.Float(left + 16, cy - 6, 12, 12));
       }
 
+      Ui.text(g, os.fonts.semibold(18.0F), Ui.RED, time(secs), left + 38, cy + 6);
+      String all = comms().noteWave();
+      // The last four seconds, coming in from the right.
+      String last = all.length() > 40 ? all.substring(all.length() - 40) : "0".repeat(40 - all.length()) + all;
+      wave(g, last, left + 92, cy, w - 112, 1, Ui.RED, Ui.RED);
+      boolean ready = secs >= 0.5F;
+      this.arrow(g, ready ? ACCENT : Ui.GRAY);
+      this.hits.add(PhoneOS.W - Ui.MARGIN - 54, this.bar, 75, 72, () -> {
+         comms().sendNote();
+         this.scrollY = 0;
+      });
+   }
+
+   private void arrow(Graphics2D g, Color c) {
       float sx = PhoneOS.W - Ui.MARGIN - 24;
-      float sy = BAR_TOP + 36;
-      g.setColor(this.draft.isBlank() ? Ui.GRAY : ACCENT);
+      float sy = this.bar + 36;
+      g.setColor(c);
       g.fill(new Ellipse2D.Float(sx - 22, sy - 22, 44, 44));
       g.setColor(Color.WHITE);
       g.setStroke(new java.awt.BasicStroke(4.0F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
       g.draw(new java.awt.geom.Line2D.Float(sx, sy + 11, sx, sy - 11));
       g.draw(new java.awt.geom.Line2D.Float(sx - 9, sy - 2, sx, sy - 11));
       g.draw(new java.awt.geom.Line2D.Float(sx + 9, sy - 2, sx, sy - 11));
-      this.hits.add(sx - 30, BAR_TOP, 60, 72, this::send);
+   }
+
+   private void inputBar(Graphics2D g, PhoneOS os, Font f) {
+      float left = Ui.MARGIN + 48;
+      float fw = PhoneOS.W - left - Ui.MARGIN - 56;
+      g.setColor(THEIRS);
+      g.fill(new Ellipse2D.Float(Ui.MARGIN - 4, this.bar + 15, 42, 42));
+      Icons.PLUS.draw(g, Ui.MARGIN + 17, this.bar + 36, 20, Ui.GRAY);
+      this.hits.add(0, this.bar, left - 4, 72, () -> {
+         this.note = null;
+         this.emojiOpen = false;
+         this.chooseY = 0;
+         List<Path> all = PhotoRoll.all();
+         this.choosing = all.subList(0, Math.min(60, all.size()));
+      });
+      g.setColor(Color.WHITE);
+      g.fill(Ui.round(left, this.bar + 10, fw, 52, 26));
+      g.setColor(new Color(0, 0, 0, 40));
+      g.setStroke(new java.awt.BasicStroke(1.5F));
+      g.draw(Ui.round(left, this.bar + 10, fw, 52, 26));
+      String shown = tail(g, f, this.draft.replace('\n', ' '), fw - 84);
+      if (this.draft.isEmpty()) {
+         Ui.text(g, f, Ui.TERTIARY, "Message", left + 20, this.bar + 44);
+      } else {
+         Ui.text(g, f, Ui.LABEL, shown, left + 20, this.bar + 44);
+      }
+
+      if (System.currentTimeMillis() / 530L % 2L == 0L) {
+         g.setColor(ACCENT);
+         g.fillRect((int)(left + 21 + Ui.width(g, f, shown)), (int)this.bar + 22, 2, 28);
+      }
+
+      face(g, left + fw - 28, this.bar + 36, 14.0F, this.emojiOpen ? ACCENT : Ui.GRAY);
+      this.hits.add(left + fw - 54, this.bar, 52, 72, () -> {
+         this.emojiOpen = !this.emojiOpen;
+         if (this.emojiOpen) {
+            this.emoji.opened();
+         }
+      });
+      float sx = PhoneOS.W - Ui.MARGIN - 24;
+      if (this.draft.isBlank()) {
+         float sy = this.bar + 36;
+         g.setColor(ACCENT);
+         g.fill(new Ellipse2D.Float(sx - 22, sy - 22, 44, 44));
+         Icons.MIC.draw(g, sx, sy, 24, Color.WHITE);
+         UUID to = this.thread;
+         this.hits.add(sx - 30, this.bar, 60, 72, () -> {
+            this.note = null;
+            this.emojiOpen = false;
+            comms().stopNote();
+            comms().recordNote(to);
+         });
+      } else {
+         this.arrow(g, ACCENT);
+         this.hits.add(sx - 30, this.bar, 60, 72, this::send);
+      }
    }
 
    private void send() {
@@ -326,6 +903,22 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.choosing != null) {
+         this.chooseY = Math.max(0, this.chooseY - (float)amount * 90);
+         this.hits.bump();
+         return;
+      }
+
+      if (this.viewing != null || this.marking != null) {
+         return;
+      }
+
+      if (this.emojiOpen && y > this.bar + 72) {
+         this.emoji.scroll(amount);
+         this.hits.bump();
+         return;
+      }
+
       if (this.thread != null) {
          this.scrollY = Math.max(0, Math.min(20000, this.scrollY + (float)amount * 60));
       } else {
@@ -337,12 +930,16 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public boolean wantsText() {
-      return this.thread != null;
+      return this.writing();
+   }
+
+   private boolean writing() {
+      return this.thread != null && this.choosing == null && this.viewing == null && this.marking == null && !comms().recordingNote();
    }
 
    @Override
    public boolean typed(String text, PhoneOS os) {
-      if (this.thread == null) {
+      if (!this.writing()) {
          return false;
       }
 
@@ -356,13 +953,15 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
-      if (this.thread == null) {
+      if (!this.writing()) {
          return false;
       }
 
       if (key == Keys.BACKSPACE) {
          if (!this.draft.isEmpty()) {
-            int cut = Character.isLowSurrogate(this.draft.charAt(this.draft.length() - 1)) && this.draft.length() >= 2 ? 2 : 1;
+            List<String> letters = Emoji.letters(this.draft);
+            // A whole emoji, but of a Thai letter only the vowel or tone on it.
+            int cut = Emoji.is(letters.getLast()) ? letters.getLast().length() : this.draft.length() - this.draft.offsetByCodePoints(this.draft.length(), -1);
             this.draft = this.draft.substring(0, this.draft.length() - cut);
          }
       } else if (Keys.enter(key)) {
@@ -377,7 +976,24 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public boolean back(PhoneOS os) {
+      if (comms().recordingNote()) {
+         comms().dropNote();
+         this.hits.bump();
+         return true;
+      }
+
+      if (this.choosing != null || this.viewing != null || this.marking != null || this.emojiOpen) {
+         this.marking = null;
+         this.emojiOpen = this.emojiOpen && (this.choosing != null || this.viewing != null);
+         this.choosing = null;
+         this.viewing = null;
+         this.note = null;
+         this.hits.bump();
+         return true;
+      }
+
       if (this.thread != null) {
+         comms().stopNote();
          this.thread = null;
       } else if (this.picking) {
          this.picking = false;
@@ -391,8 +1007,13 @@ public final class MessagesApp implements PhoneApp {
    }
 
    @Override
+   public boolean darkStatusBar() {
+      return this.viewing != null;
+   }
+
+   @Override
    public int stateHash() {
-      int h = this.hits.revision() * 31 + this.draft.hashCode() + comms().revision() * 17;
+      int h = this.hits.revision() * 31 + this.draft.hashCode() + comms().revision() * 17 + this.loaded * 131;
       return this.thread != null ? h * 31 + (int)(System.currentTimeMillis() / 530L) : h;
    }
 }

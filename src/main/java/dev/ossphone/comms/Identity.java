@@ -1,10 +1,17 @@
 package dev.ossphone.comms;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -17,6 +24,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.UUID;
 
 /**
  * This player's Ed25519 key, made on first use and kept in identity.json. Each link is checked both ways: the other
@@ -27,10 +35,102 @@ public final class Identity {
    private static final SecureRandom RANDOM = new SecureRandom();
    private final PrivateKey secret;
    private final String publicKey;
+   /** Keys this player's phone had before in other game folders; each signed that this one is the same person. */
+   private JsonArray before = new JsonArray();
 
    private Identity(PrivateKey secret, String publicKey) {
       this.secret = secret;
       this.publicKey = publicKey;
+   }
+
+   /**
+    * One key for an account, whichever game folder it plays from: launchers give each Minecraft version its own, and
+    * friends would take the other version for another phone. A folder that already has a key of its own hands over to
+    * the common one: the old key signs for it, which friends who know the old one accept.
+    */
+   public static Identity load(Path file, Path common, UUID account) throws Exception {
+      Files.createDirectories(common);
+      Path shared = common.resolve(account + ".json");
+      try (FileChannel c = FileChannel.open(common.resolve("keys.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock lock = c.lock()) {
+         if (!Files.exists(shared)) {
+            Identity own = load(file);
+            own.save(shared);
+            return own;
+         }
+
+         Identity one = load(shared);
+         if (!Files.exists(file)) {
+            one.save(file);
+            return one;
+         }
+
+         Identity own = load(file);
+         if (!own.publicKey.equals(one.publicKey)) {
+            JsonObject o = new JsonObject();
+            o.addProperty("pub", own.publicKey);
+            o.addProperty("sig", own.signText(handOver(own.publicKey, one.publicKey)));
+            JsonArray all = new JsonArray();
+            all.add(o);
+            for (JsonElement e : one.before) {
+               if (all.size() < MOST_BEFORE && !e.getAsJsonObject().get("pub").getAsString().equals(own.publicKey)) {
+                  all.add(e);
+               }
+            }
+
+            one.before = all;
+            one.save(shared);
+            Files.move(file, file.resolveSibling("identity-before.json"), StandardCopyOption.REPLACE_EXISTING);
+            one.save(file);
+         }
+
+         return one;
+      }
+   }
+
+   private static final int MOST_BEFORE = 6;
+
+   private static String handOver(String from, String to) {
+      return "ossphone-newkey|" + from + "|" + to;
+   }
+
+   /** For a greeting: the keys from before, or null if there are none. */
+   public JsonArray before() {
+      return this.before.isEmpty() ? null : this.before;
+   }
+
+   /** True if the greeting shows that the holder of {@code known} went over to {@code now}. */
+   public static boolean handedOver(JsonObject greeting, String known, String now) {
+      if (known == null || !greeting.has("was") || !greeting.get("was").isJsonArray()) {
+         return false;
+      }
+
+      int n = 0;
+      for (JsonElement e : greeting.getAsJsonArray("was")) {
+         if (n++ < MOST_BEFORE && e.isJsonObject() && e.getAsJsonObject().has("pub") && e.getAsJsonObject().has("sig")
+            && known.equals(e.getAsJsonObject().get("pub").getAsString()) && verifyText(known, e.getAsJsonObject().get("sig").getAsString(), handOver(known, now))) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private void save(Path file) throws Exception {
+      JsonObject o = new JsonObject();
+      o.addProperty("public", this.publicKey);
+      o.addProperty("private", Base64.getEncoder().encodeToString(this.secret.getEncoded()));
+      if (!this.before.isEmpty()) {
+         o.add("before", this.before);
+      }
+
+      Path part = file.resolveSibling(file.getFileName() + ".part");
+      Files.deleteIfExists(part);
+      if (Files.getFileStore(file.getParent()).supportsFileAttributeView("posix")) {
+         Files.createFile(part, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+      }
+
+      Files.writeString(part, o.toString());
+      Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
    }
 
    public static Identity load(Path file) throws Exception {
@@ -38,17 +138,20 @@ public final class Identity {
          JsonObject o = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
          byte[] priv = Base64.getDecoder().decode(o.get("private").getAsString());
          PrivateKey key = KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(priv));
-         return new Identity(key, o.get("public").getAsString());
+         Identity me = new Identity(key, o.get("public").getAsString());
+         if (o.has("before")) {
+            me.before = o.getAsJsonArray("before");
+         }
+
+         return me;
       }
 
       KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
       String pub = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
-      JsonObject o = new JsonObject();
-      o.addProperty("public", pub);
-      o.addProperty("private", Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded()));
       Files.createDirectories(file.getParent());
-      Files.writeString(file, o.toString());
-      return new Identity(pair.getPrivate(), pub);
+      Identity me = new Identity(pair.getPrivate(), pub);
+      me.save(file);
+      return me;
    }
 
    /** Base64 of the X.509 (SPKI) encoding: the same bytes a browser exports with crypto.subtle "spki". */

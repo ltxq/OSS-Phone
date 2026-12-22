@@ -25,8 +25,13 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 ## Apps
 - **Phone**: recent calls, contacts, network status; voice and video calls
 - **Contacts**: add players by their Minecraft name, or with one tap from the players on your server
-- **Messages**: chat; messages are kept on your computer and delivered when both players are online
-- **Camera** and **Photos**: take pictures of the world or selfies
+- **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online
+- **Camera**: photos, selfies, portraits with a blurred background, panoramas, bursts (hold the shutter), videos with the
+  sounds of the game and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
+  the place and the in-game time. Videos are MP4 files of up to 3 minutes and need the same Chrome or Edge as calls
+- **Photos**: look at photos and videos, add pictures from your computer (+), adjust the light, crop, turn, draw or put
+  emoji on a photo (saved as a copy); move and scale one to be the wallpaper of the lock screen, the
+  home screen or both
 - **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge)
 - **MeTube**: YouTube: search, Shorts, full videos, full screen sideways
 - **Browser**: the web: search, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
@@ -43,6 +48,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   them in the game's shop. Arrow keys or mouse swipes, and Minecraft's own music (Pigstep in the Nether); music and sounds each have a volume bar. It pauses when
   you put the phone away or something hurts you.
   Gold is only the game's own: it has nothing to do with items in your world
+- **Pool** (Store > Games): eight-ball on a phone turned sideways, against the bot (Easy, Normal, Hard) or a friend from
+  Contacts, whichever Minecraft version they play. Drag to aim, pull the bar on the left and let go to shoot; the white
+  dot at the right is where the cue hits. A friend needs OSS Phone 0.7.0-beta.4 or newer; the game waits if one of you drops out
 - **Weather**, **Clock**, **Calendar**, **Notes**, **Calculator**, **Settings**, and **Store**, where the
   optional apps are installed and removed
 
@@ -53,7 +61,8 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 ### Calls and chat
 - Peer-to-peer WebRTC through a hidden headless Chrome/Edge page, using the free public PeerJS server
   (`0.peerjs.com`) only to find each other, plus Google STUN. No account and no paid server.
-- Each player has an Ed25519 key (`<minecraft>/ossphone/comms/identity.json`). Contacts are trusted on first
+- Each player has an Ed25519 key, the same in every game folder of the computer (`OssPhone/Keys` beside the browser data,
+  copied to `<minecraft>/ossphone/comms/identity.json`), so playing another Minecraft version is not a new phone to friends. Contacts are trusted on first
   use; if a contact's key changes, the phone warns you and stops talking to them until you trust the new key.
   Each contact page shows a safety code you can compare.
 - A phone also proves whose Minecraft account it belongs to, with the certificate Mojang gives the game for signing
@@ -71,6 +80,9 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - Settings ▸ Sounds & Mic ▸ Microphone: choose the microphone, see how loud you are and hear yourself as friends do. On
   Automatic it is the computer's usual one, but not a Bluetooth headset's if the computer has its own (using a headset's
   microphone turns everything it plays into telephone sound).
+- Players on different Minecraft versions (for example on a server with ViaVersion) reach each other like any others. On
+  servers without account checks, which give players other ids than their accounts have, both need 0.7.0-beta.4 or later.
+- Two games can run on one computer at the same time, each with its own account and phone.
 - Some networks need a TURN server; add your own in Phone > Network.
 - `assets/ossphone/comms/tester.html` is a second "player" in a browser, for testing calls without a second
   Minecraft account.
@@ -96,6 +108,9 @@ Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. F
     sh build.sh 1.21.11  # Minecraft 1.21.11 (Gradle + Fabric Loom, downloads what it needs)
     sh build.sh all      # all three
 
+In-game tests: `gradlew runClientGameTest` in `platform/mc1.21.11`, or in `platform/test26` for the finished 26.x jar;
+`sh platform/talk.sh` runs both versions at once and lets their phones write, call and befriend each other.
+
 The jars (`ossphone-<version>+mc26.3.jar`, `+mc26.2.jar`, `+mc1.21.11.jar`) are written to `build/`.
 1.21.11 is obfuscated, so it is built with Loom in `platform/mc1.21.11` (Mojang names, remapped on build).
 On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your JDK's `bin` folder if it is not at
@@ -110,6 +125,7 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
   `render/SelfieCam`: the front camera for video calls
+- `camera/`: what the camera app needs from the game (frames, depth, zoom), looks, videos and their sound
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls
 - `comms/`: calls and chat (identity, contacts store, local web page host); page code in
   `assets/ossphone/comms`
@@ -119,6 +135,9 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
 - `rush/`: the running game: rules (`Run`), a small 3D painter in plain Java (`Raster`), the places
   (`Place`, drawn by `Track`), what can be picked up (`Power`) and the body made from the player's skin (`Runner`). Pictures
   and sounds are the game's own, none are in the jar; `game/GameLooks` reads the skin and block pictures from the game
+- `pool/`: the pool game: how balls move (`Table`), rules and turns (`Game`), the bot (`Bot`), its pictures (`Look`), and
+  asking and playing friends (`Pool`, over the link of `comms/`). Both phones work out every shot themselves, so `Table`
+  must give the same numbers on every computer; `platform/talk.sh` compares them between two versions
 - `simulate.sh` opens the phone in a window without Minecraft (`sh simulate.sh rush` starts in the game)
 - `web/`: web pages for apps. `PhonePage` is one page: pictures of it, and taps, typing and commands for it. It runs in
   the system's browser engine (`SystemWeb`): WebKit on macOS (`MacWebKit`), WebView2 on Windows (`WindowsWebView`), in

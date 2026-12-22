@@ -19,10 +19,10 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.KeyMapping;
 
 /** Real calls from a second (pretended) player: where they show, how they ring, and the keys for them. */
-public final class CallTest extends PhoneTest {
-   private final List<String> heard = new CopyOnWriteArrayList<>();
-   private final UUID other = UUID.randomUUID();
-   private WebPage tester;
+public class CallTest extends PhoneTest {
+   protected final List<String> heard = new CopyOnWriteArrayList<>();
+   protected final UUID other = UUID.randomUUID();
+   protected WebPage tester;
 
    @Override
    public void runTest(ClientGameTestContext context) {
@@ -63,6 +63,16 @@ public final class CallTest extends PhoneTest {
       this.key(InputConstants.KEY_Z, 30);
       this.shot("settings_main");
       float second = 364.0F + 58.0F * 6.0F + 36.0F;
+      this.tap(256.0F, second + 58.0F * 0.5F);
+      this.ctx.waitTicks(10);
+      this.shot("settings_video");
+      this.tap(256.0F, 194.0F + 58.0F * 0.5F);
+      this.ctx.waitTicks(5);
+      this.check("video calls can be set to Low", this.ctx.computeOnClient(mc -> OssConfig.get().callQuality()) == 0);
+      this.tap(256.0F, 194.0F + 58.0F * 2.5F);
+      this.ctx.waitTicks(5);
+      this.check("and to High", this.ctx.computeOnClient(mc -> OssConfig.get().callQuality()) == 2);
+      this.key(InputConstants.KEY_ESCAPE, 20);
       this.tap(256.0F, second + 58.0F * 2.5F);
       this.ctx.waitTicks(10);
       this.shot("settings_alerts");
@@ -175,6 +185,10 @@ public final class CallTest extends PhoneTest {
       this.ctx.waitTicks(30);
       this.shot("in_call_on_screen");
       this.check("they hear that it was answered: " + this.js("$('callstate').textContent"), this.js("$('callstate').textContent").startsWith("active"));
+      // Both cameras are off: the voice must not wait for a picture.
+      String heard = "document.getElementById('voice').currentTime>1&&!document.getElementById('voice').muted";
+      this.check("they hear me with the cameras off", this.wait(100, () -> this.js(heard).equals("true")));
+      this.check("I hear them with the cameras off", this.wait(100, () -> js(this.phonePage(), heard).equals("true")));
       this.key(InputConstants.KEY_H, 5);
       this.check("the hang-up key ends it", this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE));
       this.ctx.waitTicks(20);
@@ -208,6 +222,19 @@ public final class CallTest extends PhoneTest {
       this.check("the answer key answers a video call", this.wait(200, () -> Comms.get().callState() == Comms.CallState.ACTIVE));
       this.check("the camera is on", this.ctx.computeOnClient(mc -> Comms.get().cameraOn()));
       this.check("they get a picture", this.wait(300, () -> !this.js("$('remote').videoWidth").equals("0")));
+      for (int q : new int[]{2, 0, 1, 2}) {
+         dev.ossphone.comms.VideoQuality want = dev.ossphone.comms.VideoQuality.values()[q];
+         this.ctx.runOnClient(mc -> OssConfig.get().setCallQuality(want.ordinal()));
+         this.check("quality " + want.label + ": they get " + want.w + " wide", this.wait(500, () -> this.js("$('remote').videoWidth").equals("" + want.w)));
+         this.check("quality " + want.label + ": we see them " + want.w + " wide", this.wait(100, () -> {
+            java.awt.image.BufferedImage f = Comms.get().remoteFrame();
+            return f != null && f.getWidth() == want.w;
+         }));
+         this.ctx.waitTicks(30);
+         OssPhone.LOGGER.info("[PHONETEST] quality {}: {} fps", want.label, this.ctx.computeOnClient(mc -> mc.getFps()));
+         this.shot("video_call_" + want.label);
+      }
+
       this.ctx.waitTicks(60);
       this.shot("video_call_front");
       this.look(120.0F, 10.0F);
@@ -263,29 +290,44 @@ public final class CallTest extends PhoneTest {
       this.key(InputConstants.KEY_Y, 30);
    }
 
-   private void ring(boolean video) {
+   protected void ring(boolean video) {
       this.ctx.waitTicks(20);
       this.heard.clear();
       this.js("$('" + (video ? "vcall" : "call") + "').click()");
       this.check("a call comes in", this.wait(300, () -> Comms.get().callState() == Comms.CallState.RINGING));
    }
 
-   private void bind(KeyMapping key, int code) {
+   protected void bind(KeyMapping key, int code) {
       this.ctx.runOnClient(mc -> {
          key.setKey(InputConstants.Type.KEYSYM.getOrCreate(code));
          KeyMapping.resetMapping();
       });
    }
 
-   private String js(String code) {
+   /** The page that makes the calls for the phone in the game. */
+   protected WebPage phonePage() {
       try {
-         return String.valueOf(this.tester.evalString("String((()=>{try{return " + code.replace(";$", ",$") + "}catch(e){return e}})())").get(5, java.util.concurrent.TimeUnit.SECONDS));
+         java.lang.reflect.Field f = Comms.class.getDeclaredField("page");
+         f.setAccessible(true);
+         return (WebPage)f.get(Comms.get());
+      } catch (ReflectiveOperationException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   protected String js(String code) {
+      return js(this.tester, code);
+   }
+
+   protected static String js(WebPage page, String code) {
+      try {
+         return String.valueOf(page.evalString("String((()=>{try{return " + code.replace(";$", ",$") + "}catch(e){return e}})())").get(5, java.util.concurrent.TimeUnit.SECONDS));
       } catch (Exception e) {
          return "failed: " + e;
       }
    }
 
-   private boolean wait(int ticks, BooleanSupplier what) {
+   protected boolean wait(int ticks, BooleanSupplier what) {
       for (int i = 0; i < ticks; i += 5) {
          if (what.getAsBoolean()) {
             return true;
@@ -297,7 +339,7 @@ public final class CallTest extends PhoneTest {
       return what.getAsBoolean();
    }
 
-   private static Object field(Class<?> type, Object of, String name) {
+   protected static Object field(Class<?> type, Object of, String name) {
       try {
          Field f = type.getDeclaredField(name);
          f.setAccessible(true);

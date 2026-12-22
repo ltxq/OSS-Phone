@@ -180,4 +180,42 @@ public final class Mc {
       });
    }
 
+   // ------------------------------------------------------------ the camera's copies of the frame
+
+   private static RenderPipeline depthPipeline;
+
+   /** An offscreen picture without a depth buffer. */
+   public static TextureTarget colorTarget(String name, int w, int h) {
+      return new TextureTarget(name, w, h, GpuFormat.RGBA8_UNORM, null);
+   }
+
+   /** Draws a target, larger or smaller, into another one. */
+   public static void copyColor(RenderTarget from, TextureTarget to) {
+      copy(from.getColorTextureView(), to, net.minecraft.client.renderer.RenderPipelines.TRACY_BLIT, com.mojang.renderpearl.api.textures.FilterMode.LINEAR);
+   }
+
+   /** How near everything is: 0.05 / blocks in 24 bits (red is the highest byte). */
+   public static void copyDepth(RenderTarget from, TextureTarget to) {
+      if (depthPipeline == null) {
+         depthPipeline = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("ossphone", "pipeline/depth"))
+            .withVertexShader("core/screenquad")
+            .withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/depth_263"))
+            .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.IN_SAMPLER)
+            .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withColorTargetState(com.mojang.renderpearl.api.pipeline.ColorTargetState.DEFAULT)
+            .build();
+      }
+
+      copy(from.getDepthTextureView(), to, depthPipeline, com.mojang.renderpearl.api.textures.FilterMode.NEAREST);
+   }
+
+   private static void copy(com.mojang.renderpearl.api.textures.GpuTextureView from, TextureTarget to, RenderPipeline pipeline, com.mojang.renderpearl.api.textures.FilterMode filter) {
+      try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "ossphone camera", to.getColorTextureView(), Optional.empty())) {
+         RenderSystem.bindDefaultUniforms(pass);
+         setPipeline(pass, pipeline);
+         pass.setUniform("InSampler", from, RenderSystem.getSamplerCache().getClampToEdge(filter));
+         pass.draw(3, 1, 0, 0);
+      }
+   }
 }

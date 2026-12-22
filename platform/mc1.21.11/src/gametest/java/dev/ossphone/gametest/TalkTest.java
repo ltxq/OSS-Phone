@@ -1,0 +1,343 @@
+package dev.ossphone.gametest;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.ossphone.OssPhone;
+import dev.ossphone.air.Air;
+import dev.ossphone.comms.Comms;
+import dev.ossphone.comms.CommsStore;
+import dev.ossphone.comms.Identity;
+import dev.ossphone.render.PhoneRenderer;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.world.level.biome.BiomeManager;
+
+/**
+ * One half of two games that run at the same time on one computer, of different Minecraft versions (talk.sh starts
+ * both): the players write, call and befriend each other, knowing only the ids a server without account checks gave.
+ */
+public final class TalkTest extends CallTest {
+   private final String mine = System.getProperty("ossphone.talk", "");
+   private final boolean first = this.mine.equals("PhoneA");
+   private final String theirs = this.first ? "PhoneB" : "PhoneA";
+
+   private Identity common;
+   private java.nio.file.Path folder;
+
+   /** Certificates like Mojang's, by a key made for this test (talk.sh); the game's own classes check them. */
+   private static final class TestMojang implements dev.ossphone.comms.AccountProof {
+      private final java.security.PrivateKey secret;
+      private final net.minecraft.util.SignatureValidator check;
+
+      TestMojang(String account) throws Exception {
+         java.nio.file.Path home = java.nio.file.Path.of(System.getProperty("user.home"));
+         java.security.KeyFactory rsa = java.security.KeyFactory.getInstance("RSA");
+         this.secret = rsa.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(java.nio.file.Files.readAllBytes(home.resolve("mojang.der"))));
+         java.security.PublicKey open = rsa.generatePublic(new java.security.spec.X509EncodedKeySpec(java.nio.file.Files.readAllBytes(home.resolve("mojang.pub"))));
+         this.check = net.minecraft.util.SignatureValidator.from(open, "SHA1withRSA");
+      }
+
+      @Override
+      public void mine(UUID me, String identityKey, java.util.function.Consumer<com.google.gson.JsonObject> done) {
+         try {
+            java.security.KeyPairGenerator g = java.security.KeyPairGenerator.getInstance("RSA");
+            g.initialize(2048);
+            java.security.KeyPair pair = g.generateKeyPair();
+            java.time.Instant until = java.time.Instant.ofEpochMilli(System.currentTimeMillis() + 86_400_000L);
+            byte[] key = pair.getPublic().getEncoded();
+            java.security.Signature s = java.security.Signature.getInstance("SHA1withRSA");
+            s.initSign(this.secret);
+            s.update(java.nio.ByteBuffer.allocate(24 + key.length).putLong(me.getMostSignificantBits()).putLong(me.getLeastSignificantBits()).putLong(until.toEpochMilli()).put(key).array());
+            done.accept(dev.ossphone.game.MojangAccount.make(pair.getPrivate(), new net.minecraft.world.entity.player.ProfilePublicKey.Data(until, pair.getPublic(), s.sign()), me, identityKey));
+         } catch (Exception e) {
+            throw new IllegalStateException(e);
+         }
+      }
+
+      @Override
+      public boolean check(com.google.gson.JsonObject proof, UUID id, String identityKey) {
+         return dev.ossphone.game.MojangAccount.check(this.check, proof, id, identityKey);
+      }
+   }
+
+   private static UUID byServer(String name) {
+      return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+   }
+
+   private static Field open(String name) {
+      try {
+         Field f = Comms.class.getDeclaredField(name);
+         f.setAccessible(true);
+         return f;
+      } catch (ReflectiveOperationException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   private boolean until(int seconds, BooleanSupplier what) {
+      return this.wait(seconds * 20, () -> this.ctx.computeOnClient(mc -> what.getAsBoolean()));
+   }
+
+   @Override
+   public void runTest(ClientGameTestContext context) {
+      this.ctx = context;
+      UUID other = byServer(this.theirs);
+      try (TestSingleplayerContext world = context.worldBuilder().create()) {
+         this.key(InputConstants.KEY_Y, 40);
+         context.runOnClient(mc -> PhoneRenderer.os().goHome());
+         this.unlock();
+         Comms c = Comms.get();
+         this.check("the phone is online", this.until(40, () -> c.net() == Comms.Net.ONLINE));
+         this.check("the same world is the same place in every version: " + Long.toHexString(BiomeManager.obfuscateSeed(1234L)), true);
+         context.runOnClient(mc -> {
+            try {
+               Identity me = (Identity)open("identity").get(c);
+               UUID real = (UUID)open("me").get(c);
+               OssPhone.LOGGER.info("[PHONETEST] my account {}, on the server {}", real, byServer(this.mine));
+               Method js = Comms.class.getDeclaredMethod("js", String.class, Object[].class);
+               js.setAccessible(true);
+               String at = "pocketphone-" + byServer(this.mine).toString().replace("-", "");
+               com.google.gson.JsonObject note = Comms.movedNote(me, byServer(this.mine), real);
+               open("shownNote").set(c, note);
+               open("accounts").set(c, new TestMojang(open("me").get(c).toString()));
+               open("myProof").set(c, null);
+               if (!this.first) {
+                  // As if this game folder had a key of its own, from before keys were common to all folders.
+                  this.common = (Identity)open("identity").get(c);
+                  java.nio.file.Path old = java.nio.file.Files.createTempDirectory("ossphone-talk").resolve("identity.json");
+                  this.folder = old;
+                  open("identity").set(c, Identity.load(old));
+                  me = (Identity)open("identity").get(c);
+                  note = Comms.movedNote(me, byServer(this.mine), real);
+                  open("shownNote").set(c, note);
+               }
+
+               js.invoke(c, "pp.alias", new Object[]{at, note});
+               c.store().ensure(other, this.theirs);
+            } catch (Exception e) {
+               throw new IllegalStateException(e);
+            }
+         });
+         // The other game may still be loading; what is written waits for it.
+         context.runOnClient(mc -> c.send(other, "hello from " + this.mine));
+         boolean came = this.wait(900, () -> this.ctx.computeOnClient(mc -> {
+            c.reach(other);
+            return c.store().messages(other).stream().anyMatch(m -> !m.mine && m.text.equals("hello from " + this.theirs));
+         }));
+         this.check("their message is here", came);
+         this.check("mine has arrived", this.until(40, () -> c.store().messages(other).stream().anyMatch(m -> m.mine && m.status == CommsStore.DELIVERED)));
+         this.check("they are one contact, not two", context.computeOnClient(mc -> c.store().contacts().size() == 1 && !c.store().now(other).equals(other)));
+
+         this.friends(c, other);
+         this.otherFolder(c, other);
+         this.account(c, other);
+         this.pool(c, other);
+
+         if (this.first) {
+            context.waitTicks(100);
+            context.runOnClient(mc -> c.call(other));
+            this.check("the call is answered", this.until(40, () -> c.callState() == Comms.CallState.ACTIVE));
+            context.waitTicks(80);
+            context.runOnClient(mc -> c.hangUp());
+         } else {
+            this.check("the phone rings", this.until(60, () -> c.callState() == Comms.CallState.RINGING));
+            context.waitTicks(20);
+            context.runOnClient(mc -> c.answer());
+            this.check("the call is on", this.until(30, () -> c.callState() == Comms.CallState.ACTIVE));
+            this.check("and ends when they hang up", this.until(30, () -> c.callState() == Comms.CallState.IDLE));
+         }
+
+         context.waitTicks(40);
+         context.runOnClient(mc -> {
+            if (PhoneRenderer.state().held()) {
+               PhoneRenderer.state().putAway();
+            }
+         });
+      }
+   }
+
+   /** PhoneB goes on from another game folder, with the key all folders have in common. */
+   private void otherFolder(Comms c, UUID other) {
+      CommsStore store = c.store();
+      if (this.first) {
+         String before = this.ctx.computeOnClient(mc -> store.contact(other).key);
+         this.check("a friend who plays from another game folder is still the same friend", this.until(60, () -> {
+            c.reach(other);
+            return !before.equals(store.contact(other).key) && store.contact(other).newKey == null
+               && store.messages(other).stream().anyMatch(m -> !m.mine && m.text.equals("from my other version"));
+         }));
+      } else {
+         this.ctx.waitTicks(60);
+         this.ctx.runOnClient(mc -> {
+            try {
+               UUID real = (UUID)open("me").get(c);
+               Identity now = Identity.load(this.folder, dev.ossphone.tiktok.web.WebEngineOptions.defaultDataDir().resolveSibling("OssPhone").resolve("Keys"), real);
+               this.check("the key is the one of all folders", now.publicKey().equals(this.common.publicKey()) && now.before() != null);
+               open("identity").set(c, now);
+               open("shownNote").set(c, Comms.movedNote(now, byServer(this.mine), real));
+               Method js = Comms.class.getDeclaredMethod("js", String.class, Object[].class);
+               js.setAccessible(true);
+               js.invoke(c, "pp.verified", new Object[]{"pocketphone-" + store.now(other).toString().replace("-", ""), false});
+               ((java.util.Map<?, ?>)open("sessions").get(c)).clear();
+            } catch (Exception e) {
+               throw new IllegalStateException(e);
+            }
+
+            c.send(other, "from my other version");
+         });
+         this.check("they still take what I write", this.until(60, () -> {
+            c.reach(other);
+            return store.messages(other).stream().filter(m -> m.mine).allMatch(m -> m.status == CommsStore.DELIVERED);
+         }));
+      }
+   }
+
+   /** The certificate comes when the phones have long been talking, and was made by the other version of the game. */
+   private void account(Comms c, UUID other) {
+      this.check("not verified without a certificate", this.ctx.computeOnClient(mc -> !c.store().contact(other).account));
+      this.ctx.waitTicks(60);
+      this.ctx.runOnClient(mc -> {
+         try {
+            Method prove = Comms.class.getDeclaredMethod("prove");
+            prove.setAccessible(true);
+            prove.invoke(c);
+         } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+         }
+      });
+      this.check("verified as soon as the certificate is there", this.until(40, () -> c.store().contact(other).account));
+   }
+
+   private static String table(dev.ossphone.pool.Game g) {
+      StringBuilder s = new StringBuilder();
+      for (dev.ossphone.pool.Ball b : g.balls()) {
+         s.append(b.out ? "-" : b.x + "," + b.y).append(' ');
+      }
+
+      return Integer.toHexString(s.toString().hashCode());
+   }
+
+   /** A few shots of pool: each phone works out the other's shots by itself and must come to the very same table. */
+   private void pool(Comms c, UUID other) {
+      dev.ossphone.pool.Pool pool = c.pool();
+      if (this.first) {
+         this.ctx.runOnClient(mc -> pool.ask(other));
+      } else {
+         this.check("asked for a game of pool", this.until(60, () -> pool.askerName() != null));
+         this.ctx.runOnClient(mc -> pool.answer(true));
+      }
+
+      this.check("a game of pool is on", this.until(60, () -> pool.game() != null && !pool.starting()));
+      this.ctx.runOnClient(mc -> {
+         PhoneRenderer.os().setInstalled("pool", true);
+         PhoneRenderer.os().openApp("pool");
+      });
+      int moves = 0;
+      String was = "";
+      dev.ossphone.pool.Game.Phase before = null;
+      long shotAt = System.currentTimeMillis();
+      int mine = 0;
+      int theirs = 0;
+      while (moves < 6 && System.currentTimeMillis() - shotAt < 40_000L) {
+         this.ctx.waitTick();
+         dev.ossphone.pool.Game g = pool.game();
+         if (g == null) {
+            break;
+         }
+
+         dev.ossphone.pool.Game.Phase now = this.ctx.computeOnClient(mc -> g.phase);
+         boolean rolled = before == dev.ossphone.pool.Game.Phase.ROLL && now != before;
+         before = now;
+         if (rolled) {
+            moves++;
+            // WAIT: what this phone worked out, before the other one has said it.
+            OssPhone.LOGGER.info("[POOL] {} {} {}", moves, this.ctx.computeOnClient(mc -> table(g)), now);
+            shotAt = System.currentTimeMillis();
+         } else if (now == dev.ossphone.pool.Game.Phase.AIM && moves < 6 && System.currentTimeMillis() - shotAt > 1500L && g.mine()) {
+            this.ctx.runOnClient(mc -> {
+               g.power = g.broken ? 0.45 : 1.0;
+               pool.shoot();
+            });
+            mine++;
+            before = dev.ossphone.pool.Game.Phase.ROLL;
+         } else if (now == dev.ossphone.pool.Game.Phase.ROLL && g.turn != g.me) {
+            theirs++;
+         }
+      }
+
+      OssPhone.LOGGER.info("[PHONETEST] pool: {} shots of mine", mine);
+      this.check("six shots were played, some of them theirs", moves == 6 && theirs > 0);
+      this.shot("pool_friend");
+      this.ctx.waitTicks(60);
+      if (this.first) {
+         this.ctx.runOnClient(mc -> pool.leave());
+      } else {
+         this.check("they left the game", this.until(30, pool::friendLeft));
+         this.ctx.runOnClient(mc -> pool.leave());
+      }
+
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
+   }
+
+   /** Air, with the two standing next to each other (which two single-player worlds can't show). */
+   private void friends(Comms c, UUID other) {
+      Air air = c.air();
+      Air.Scene scene = new Air.Scene("same place", byServer(this.mine), true, List.of(new Air.Near(other, this.theirs)));
+      Field ticks = open("airTicks");
+      this.ctx.runOnClient(mc -> {
+         c.store().remove(other);
+         air.setOpen(true);
+      });
+      boolean asked = false;
+      boolean friends = false;
+      boolean seen = false;
+      for (int i = 0; i < 1000 && !friends; i++) {
+         boolean look = i % 10 == 0;
+         this.ctx.runOnClient(mc -> {
+            try {
+               // Keeps the real surroundings (nobody) out of it.
+               ticks.setInt(c, 1);
+            } catch (IllegalAccessException e) {
+               throw new IllegalStateException(e);
+            }
+
+            if (look) {
+               air.tick(scene);
+            }
+         });
+         this.ctx.waitTick();
+         if (look) {
+            List<Air.Seen> near = air.seen();
+            seen |= !near.isEmpty() && near.get(0).id() != null;
+            if (this.first && seen && !asked) {
+               asked = true;
+               this.ctx.runOnClient(mc -> air.addFriend(near.get(0).air()));
+            } else if (!this.first && !air.asks().isEmpty()) {
+               this.ctx.runOnClient(mc -> air.answer(air.asks().get(0), true));
+            }
+
+            friends = !near.isEmpty() && near.get(0).friend();
+         }
+      }
+
+      // Long enough for the answer to leave.
+      for (int i = 0; i < 60; i++) {
+         this.ctx.runOnClient(mc -> {
+            try {
+               ticks.setInt(c, 1);
+            } catch (IllegalAccessException e) {
+               throw new IllegalStateException(e);
+            }
+         });
+         this.ctx.waitTick();
+      }
+
+      this.check("Air sees them", seen);
+      this.check("they are friends now", friends);
+   }
+}

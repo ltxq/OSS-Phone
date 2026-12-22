@@ -44,6 +44,12 @@ public final class SettingsApp implements PhoneApp {
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
+      WallpaperCrop crop = this.crop;
+      if (crop != null) {
+         crop.render(g, os);
+         return;
+      }
+
       g.setColor(PAGE_BG);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       switch (this.page) {
@@ -54,7 +60,7 @@ public final class SettingsApp implements PhoneApp {
             this.holdPage.render(g, os);
          }
          case "wallpaper" -> this.wallpaperPage(g, os);
-         case "quality" -> this.choicePage(g, os, "Video Quality", QUALITY, safe(() -> cfg().tiktokQuality(), 2), i -> TikTokApp.get().setQuality(i));
+         case "quality" -> this.videoPage(g, os);
          case "icons" -> this.iconsPage(g, os);
          case "font" -> this.fontPage(g, os);
          case "alerts" -> this.alertsPage(g, os);
@@ -87,7 +93,7 @@ public final class SettingsApp implements PhoneApp {
       Ui.card(g, y, Ui.ROW * 6.0F, Color.WHITE);
       String color = OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
       String hand = new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
-      String wall = Wallpapers.NAMES[safe(() -> cfg().wallpaper(), 0)];
+      String wall = cfg().customWallpaper(false) ? "Photo" : Wallpapers.NAMES[cfg().wallpaper()];
       this.navRow(g, os, y, Ui.ORANGE, Icons.PALETTE, "Phone Color", color, "color", true);
       this.navRow(g, os, y + Ui.ROW, Ui.BLUE, Icons.HAND, "Hold Phone In", hand, "hand", true);
       this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.RED, Icons.FLIP, "Phone Position", HoldPage.summary(), "position", true);
@@ -96,7 +102,7 @@ public final class SettingsApp implements PhoneApp {
       this.navRow(g, os, y + Ui.ROW * 5.0F, Ui.GREEN, Icons.LETTERS, "Font", FONT[safe(() -> cfg().font(), 0)], "font", false);
       y += Ui.ROW * 6.0F + 36.0F;
       Ui.card(g, y, Ui.ROW * 4.0F, Color.WHITE);
-      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "TokTok Quality", QUALITY[safe(() -> cfg().tiktokQuality(), 2)], "quality", true);
+      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "Video Quality", null, "quality", true);
       float by = y + Ui.ROW;
       Ui.row(g, os, by, Ui.TEAL, Icons.PERSON, "Blur Selfie Background", null, false, true, false);
       Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, by + (Ui.ROW - 40.0F) * 0.5F, cfg().blurBackground());
@@ -170,6 +176,31 @@ public final class SettingsApp implements PhoneApp {
       }
    }
 
+   private void videoPage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "Video Quality");
+      float y = this.levels(g, os, 180.0F, "Video Calls", cfg().callQuality(), i -> cfg().setCallQuality(i));
+      y = this.levels(g, os, y + 40.0F, "TokTok", safe(() -> cfg().tiktokQuality(), 2), i -> TikTokApp.get().setQuality(i));
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Lower quality uses less CPU and network.", Ui.INSET + 18.0F, y + 32.0F);
+   }
+
+   private float levels(Graphics2D g, PhoneOS os, float y, String title, int selected, java.util.function.IntConsumer pick) {
+      Ui.caption(g, os, title, y, false);
+      y += 14.0F;
+      Ui.card(g, y, Ui.ROW * QUALITY.length, Color.WHITE);
+      for (int i = 0; i < QUALITY.length; i++) {
+         float ry = y + i * Ui.ROW;
+         Ui.row(g, os, ry, null, null, QUALITY[i], null, false, i < QUALITY.length - 1, false);
+         if (i == selected) {
+            check(g, PhoneOS.W - Ui.INSET - 30.0F, ry + Ui.ROW * 0.5F);
+         }
+
+         int index = i;
+         this.hits.add(Ui.INSET, ry, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> pick.accept(index));
+      }
+
+      return y + Ui.ROW * QUALITY.length;
+   }
+
    private void choicePage(Graphics2D g, PhoneOS os, String title, String[] options, int selected, java.util.function.IntConsumer pick) {
       this.header(g, os, title);
       float y = 160.0F;
@@ -186,9 +217,6 @@ public final class SettingsApp implements PhoneApp {
          this.hits.add(Ui.INSET, ry, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> pick.accept(index));
       }
 
-      if (title.equals("Video Quality")) {
-         Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Lower quality uses less CPU and network.", Ui.INSET + 18.0F, y + Ui.ROW * options.length + 32.0F);
-      }
    }
 
    private static final String[] ALERTS = {"On Phone", "On Screen"};
@@ -221,6 +249,11 @@ public final class SettingsApp implements PhoneApp {
 
    private void iconsPage(Graphics2D g, PhoneOS os) {
       this.header(g, os, "App Icons");
+      // The whole sets, so that the home screen is ready when one is chosen.
+      for (AppIcons.Pack pack : AppIcons.Pack.values()) {
+         AppIcons.prepare(pack);
+      }
+
       float h = 274.0F;
       float size = 72.0F;
       float gap = (PhoneOS.W - Ui.INSET * 2.0F - 36.0F - size * 5.0F) / 4.0F;
@@ -288,41 +321,125 @@ public final class SettingsApp implements PhoneApp {
       g.draw(p);
    }
 
-   private BufferedImage customThumb;
-   private long customThumbStamp = -1L;
+
+   /** Which screen a new wallpaper is for: 0 = both, 1 = the lock screen, 2 = the home screen. */
+   private int wallFor;
+   private static final String[] WALL_FOR = {"Both", "Lock Screen", "Home Screen"};
+   private static final int SMALL_W = 126;
+   private static final int SMALL_H = 268;
+   private final BufferedImage[] small = new BufferedImage[2];
+   private final long[] smallKey = {Long.MIN_VALUE, Long.MIN_VALUE};
+   private volatile int smallMade;
+
+   /** What the lock or the home screen shows now, small; made on another thread. */
+   private BufferedImage small(boolean lock) {
+      int at = lock ? 0 : 1;
+      long key = cfg().wallpaperKey(lock);
+      if (key != this.smallKey[at]) {
+         this.smallKey[at] = key;
+         int index = cfg().wallpaper(lock);
+         java.nio.file.Path file = cfg().customWallpaperFile(lock);
+         Thread.ofVirtual().start(() -> {
+            BufferedImage img = null;
+            if (key < 0L) {
+               try {
+                  img = Wallpapers.fit(javax.imageio.ImageIO.read(file.toFile()), SMALL_W * 2, SMALL_H * 2);
+               } catch (java.io.IOException | RuntimeException e) {
+                  // The painted one, as on the phone itself.
+               }
+            }
+
+            this.small[at] = img != null ? img : Wallpapers.make(index, SMALL_W * 2, SMALL_H * 2);
+            this.smallMade++;
+         });
+      }
+
+      return this.small[at];
+   }
+
+   private void screen(Graphics2D g, PhoneOS os, boolean lock, float x, float y) {
+      Shape box = Ui.round(x, y, SMALL_W, SMALL_H, 22.0F);
+      Shape old = g.getClip();
+      g.setColor(new Color(229, 229, 234));
+      g.fill(box);
+      g.clip(box);
+      BufferedImage img = this.small(lock);
+      if (img != null) {
+         g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+         g.drawImage(img, (int)x, (int)y, SMALL_W, SMALL_H, null);
+      }
+
+      g.setColor(new Color(255, 255, 255, 215));
+      if (lock) {
+         Ui.center(g, os.fonts.semibold(34.0F), new Color(255, 255, 255, 235), java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")), x + SMALL_W * 0.5F, y + 72.0F);
+         g.fill(new Ellipse2D.Float(x + 14.0F, y + SMALL_H - 34.0F, 18.0F, 18.0F));
+         g.fill(new Ellipse2D.Float(x + SMALL_W - 32.0F, y + SMALL_H - 34.0F, 18.0F, 18.0F));
+      } else {
+         for (int i = 0; i < 16; i++) {
+            g.fill(Ui.round(x + 14.0F + i % 4 * 26.5F, y + 30.0F + i / 4 * 32.0F, 18.0F, 18.0F, 6.0F));
+         }
+
+         g.setColor(new Color(255, 255, 255, 110));
+         g.fill(Ui.round(x + 7.0F, y + SMALL_H - 37.0F, SMALL_W - 14.0F, 30.0F, 13.0F));
+      }
+
+      g.setClip(old);
+      boolean on = this.wallFor == 0 || this.wallFor == (lock ? 1 : 2);
+      if (on) {
+         g.setStroke(new BasicStroke(4.0F));
+         g.setColor(Ui.BLUE);
+         g.draw(Ui.round(x - 5.0F, y - 5.0F, SMALL_W + 10.0F, SMALL_H + 10.0F, 26.0F));
+      }
+
+      this.hits.add(x - 10.0F, y - 5.0F, SMALL_W + 20.0F, SMALL_H + 10.0F, () -> this.wallFor = lock ? 1 : 2);
+   }
 
    private void wallpaperPage(Graphics2D g, PhoneOS os) {
       this.header(g, os, "Wallpaper");
-      boolean custom = safe(() -> cfg().customWallpaper() ? 1 : 0, 0) == 1;
-      int selected = custom ? 3 : safe(() -> cfg().wallpaper(), 0);
+      float mid = PhoneOS.W * 0.5F;
+      this.screen(g, os, true, mid - SMALL_W - 22.0F, 146.0F);
+      this.screen(g, os, false, mid + 22.0F, 146.0F);
+      // Which of the two to change.
+      float sy = 438.0F;
+      float sw = (PhoneOS.W - Ui.INSET * 2.0F) / 3.0F;
+      g.setColor(new Color(118, 118, 128, 36));
+      g.fill(Ui.round(Ui.INSET, sy, sw * 3.0F, 46.0F, 14.0F));
+      for (int i = 0; i < 3; i++) {
+         float x = Ui.INSET + i * sw;
+         if (i == this.wallFor) {
+            g.setColor(Color.WHITE);
+            g.fill(Ui.round(x + 3.0F, sy + 3.0F, sw - 6.0F, 40.0F, 12.0F));
+         }
+
+         Ui.center(g, i == this.wallFor ? os.fonts.semibold(17.0F) : os.fonts.regular(17.0F), Ui.LABEL, WALL_FOR[i], x + sw * 0.5F, sy + 29.0F);
+         int index = i;
+         this.hits.add(x, sy - 4.0F, sw, 54.0F, () -> this.wallFor = index);
+      }
+
+      boolean lock = this.wallFor != 2;
+      boolean home = this.wallFor != 1;
+      boolean alike = !lock || !home || cfg().wallpaperKey(true) == cfg().wallpaperKey(false);
+      boolean custom = cfg().customWallpaper(!home);
+      int selected = !alike ? -1 : custom ? 3 : cfg().wallpaper(!home);
       float gap = 16.0F;
       float tw = (PhoneOS.W - gap * 5.0F) / 4.0F;
       float th = tw * PhoneOS.H / PhoneOS.W;
-      long stamp = safe(() -> (int)(cfg().wallpaperStamp() % 1000000000L), 0);
-      if (custom && stamp != this.customThumbStamp) {
-         this.customThumbStamp = stamp;
-         try {
-            this.customThumb = Wallpapers.fit(javax.imageio.ImageIO.read(dev.ossphone.OssConfig.customWallpaperFile().toFile()), (int)tw, (int)th);
-         } catch (Exception var14) {
-            this.customThumb = null;
-         }
-      }
-
-      float y = 170.0F;
+      float y = 512.0F;
 
       for (int i = 0; i < 4; i++) {
          float x = gap + i * (tw + gap);
          Shape box = Ui.round(x, y, tw, th, 18.0F);
          Shape old = g.getClip();
          g.clip(box);
+         BufferedImage mine = custom ? this.small(!home) : null;
          if (i < 3) {
             if (this.thumbs[i] == null) {
                this.thumbs[i] = Wallpapers.make(i, (int)tw, (int)th);
             }
 
             g.drawImage(this.thumbs[i], (int)x, (int)y, (int)tw, (int)th, null);
-         } else if (custom && this.customThumb != null) {
-            g.drawImage(this.customThumb, (int)x, (int)y, (int)tw, (int)th, null);
+         } else if (mine != null && alike) {
+            g.drawImage(mine, (int)x, (int)y, (int)tw, (int)th, null);
          } else {
             g.setColor(new Color(229, 229, 234));
             g.fill(box);
@@ -336,35 +453,45 @@ public final class SettingsApp implements PhoneApp {
             g.draw(Ui.round(x - 5.0F, y - 5.0F, tw + 10.0F, th + 10.0F, 22.0F));
          }
 
-         Ui.center(g, os.fonts.regular(16.0F), Ui.LABEL, i < 3 ? Wallpapers.NAMES[i] : "Photo", x + tw * 0.5F, y + th + 32.0F);
+         Ui.center(g, os.fonts.regular(16.0F), Ui.LABEL, i < 3 ? Wallpapers.NAMES[i] : "Photo", x + tw * 0.5F, y + th + 30.0F);
          int index = i;
          this.hits.add(x, y, tw, th + 40.0F, () -> {
             if (index < 3) {
-               cfg().setWallpaper(index);
+               cfg().setWallpaper(index, lock, home);
             } else {
                this.pickFromComputer(os);
             }
          });
       }
 
-      float ry = y + th + 70.0F;
+      float ry = y + th + 58.0F;
       Ui.card(g, ry, Ui.ROW * 2.0F, Color.WHITE);
       Ui.row(g, os, ry, Ui.BLUE, Icons.PHOTO, "Choose from Photos", "", true, true, false);
       Ui.row(g, os, ry + Ui.ROW, Ui.TEAL, Icons.WALLPAPER, "Choose from Computer", "", true, false, false);
       this.hits.add(0.0F, ry, PhoneOS.W, Ui.ROW, () -> os.openApp("photos"));
       this.hits.add(0.0F, ry + Ui.ROW, PhoneOS.W, Ui.ROW, () -> this.pickFromComputer(os));
-      Ui.text(g, os.fonts.regular(15.0F), Ui.SECONDARY, "In Photos, open a picture and tap Use as Wallpaper.", 34.0F, ry + Ui.ROW * 2.0F + 34.0F);
+      Ui.text(g, os.fonts.regular(15.0F), Ui.SECONDARY, "In Photos, open a picture and tap Use as Wallpaper.", 34.0F, ry + Ui.ROW * 2.0F + 30.0F);
    }
 
+   /** A picture of the computer that is being moved and scaled. */
+   private volatile WallpaperCrop crop;
+
    private void pickFromComputer(PhoneOS os) {
+      int where = this.wallFor == 0 ? 2 : this.wallFor - 1;
       Device.get().pickImage(path -> {
          try {
             BufferedImage img = javax.imageio.ImageIO.read(path.toFile());
             if (img == null) {
                os.notify("settings", "Wallpaper", "That file is not a picture.");
             } else {
-               cfg().setCustomWallpaper(img);
-               os.notify("settings", "Wallpaper", "Wallpaper set.");
+               this.crop = new WallpaperCrop(img, where, what -> {
+                  this.crop = null;
+                  this.smallMade++;
+                  if (what != null) {
+                     os.notify("settings", "Wallpaper", what + ".");
+                  }
+               });
+               this.smallMade++;
             }
          } catch (Exception var3) {
             os.notify("settings", "Wallpaper", "Could not open that picture.");
@@ -390,6 +517,11 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
+      WallpaperCrop crop = this.crop;
+      if (crop != null) {
+         return crop.press(x, y);
+      }
+
       if (this.page.equals("position") && this.holdPage.press(x, y)) {
          return true;
       }
@@ -404,7 +536,10 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public void drag(float x, float y, PhoneOS os) {
-      if (this.page.equals("sounds")) {
+      WallpaperCrop crop = this.crop;
+      if (crop != null) {
+         crop.drag(x, y);
+      } else if (this.page.equals("sounds")) {
          this.soundsPage.drag(x);
       } else {
          this.holdPage.drag(x, y);
@@ -413,19 +548,28 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
-      if (this.page.equals("sounds")) {
+      WallpaperCrop crop = this.crop;
+      if (crop != null) {
+         crop.scroll(x, y, amount);
+      } else if (this.page.equals("sounds")) {
          this.soundsPage.scroll(amount);
       }
    }
 
    @Override
    public void release(float x, float y, PhoneOS os) {
+      WallpaperCrop crop = this.crop;
+      if (crop != null) {
+         crop.release();
+      }
+
       this.holdPage.release();
       this.soundsPage.release();
    }
 
    @Override
    public void closed() {
+      this.crop = null;
       this.holdPage.release();
       this.soundsPage.closed();
       Device.get().askCallKey(null);
@@ -434,6 +578,12 @@ public final class SettingsApp implements PhoneApp {
    @Override
    public boolean back(PhoneOS os) {
       Device.get().askCallKey(null);
+      if (this.crop != null) {
+         this.crop = null;
+         this.hits.bump();
+         return true;
+      }
+
       if (this.page.equals("sounds") && this.soundsPage.back()) {
          return true;
       }
@@ -453,7 +603,13 @@ public final class SettingsApp implements PhoneApp {
    }
 
    @Override
+   public boolean darkStatusBar() {
+      return this.crop != null;
+   }
+
+   @Override
    public int stateHash() {
-      return (this.hits.revision() * 31 + this.page.hashCode()) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0);
+      WallpaperCrop crop = this.crop;
+      return (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0);
    }
 }

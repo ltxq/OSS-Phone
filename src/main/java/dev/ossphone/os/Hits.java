@@ -33,6 +33,17 @@ public final class Hits {
       return false;
    }
 
+   /** There is a target under the point. */
+   public boolean at(float x, float y) {
+      for (Hit h : this.hits) {
+         if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    public boolean over(float x, float y, float hx, float hy, float hw, float hh) {
       return x >= hx && x <= hx + hw && y >= hy && y <= hy + hh;
    }

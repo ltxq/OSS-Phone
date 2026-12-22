@@ -48,6 +48,7 @@ public final class OssPhone implements ClientModInitializer {
       answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
       hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.UNKNOWN.getValue());
       Device.set(DEVICE);
+      dev.ossphone.os.icons.AppIcons.warm();
       ClientTickEvents.END_CLIENT_TICK.register(OssPhone::tick);
       Runtime.getRuntime().addShutdownHook(new Thread(() -> TikTokApp.get().shutdown(), "ossphone-shutdown"));
       Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.youtube.MeTube.get().shutdown(), "ossphone-metube-shutdown"));
@@ -60,6 +61,10 @@ public final class OssPhone implements ClientModInitializer {
    /** Keys while no screen is open (the phone screen handles them itself while it is open). */
    private static void tick(Minecraft mc) {
       DEVICE.tick(mc);
+      if (mc.player != null && dev.ossphone.os.icons.AppIcons.ahead()) {
+         PhoneRenderer.os().warm();
+      }
+
       try {
          dev.ossphone.comms.Comms.get().tick(mc);
       } catch (RuntimeException | LinkageError e) {

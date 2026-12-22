@@ -27,8 +27,9 @@ import org.joml.Quaternionf;
  * keeps playing while on a call.
  */
 public final class SelfieCam {
-   public static final int W = 432;
-   public static final int H = 768;
+   /** The size of the picture being drawn: follows the quality of video calls. */
+   private static int w;
+   private static int h;
    private static final long MIN_GAP_MS = 60L;
    /** Cleared to this colour, then keyed out: the copy back from the GPU comes without transparency. */
    private static final org.joml.Vector4fc KEY = new org.joml.Vector4f(1.0F, 0.0F, 1.0F, 1.0F);
@@ -85,36 +86,51 @@ public final class SelfieCam {
    }
 
    private static void receive(NativeImage native_) {
+      int iw = native_.getWidth();
+      int ih = native_.getHeight();
+      int[] px;
       try (native_) {
-         int w = native_.getWidth();
-         int h = native_.getHeight();
-         int[] px = native_.getPixels();
-         for (int i = 0; i < px.length; i++) {
-            if ((px[i] & 0xFFFFFF) == KEY_RGB) {
-               px[i] = 0;
-            } else {
-               px[i] |= 0xFF000000;
-            }
-         }
-
-         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-         img.setRGB(0, 0, w, h, px, 0, w);
-         image = img;
-      } finally {
-         pending = false;
+         px = native_.getPixels();
       }
+
+      // The rest does not need the game's thread.
+      Thread.ofVirtual().start(() -> {
+         try {
+            for (int i = 0; i < px.length; i++) {
+               if ((px[i] & 0xFFFFFF) == KEY_RGB) {
+                  px[i] = 0;
+               } else {
+                  px[i] |= 0xFF000000;
+               }
+            }
+
+            BufferedImage img = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_ARGB);
+            img.setRGB(0, 0, iw, ih, px, 0, iw);
+            image = img;
+         } finally {
+            pending = false;
+         }
+      });
    }
 
    private static void draw(Minecraft mc, LocalPlayer p) {
+      dev.ossphone.comms.VideoQuality q = dev.ossphone.comms.VideoQuality.now();
+      if (target != null && (w != q.w || h != q.h)) {
+         target.destroyBuffers();
+         target = null;
+      }
+
+      w = q.w;
+      h = q.h;
       if (target == null) {
-         target = Mc.colorDepthTarget("ossphone selfie", W, H);
+         target = Mc.colorDepthTarget("ossphone selfie", w, h);
          projectionBuffer = new ProjectionMatrixBuffer("ossphone selfie");
       }
 
       EntityRenderState state = extract(mc, p);
       CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
       encoder.clearColorAndDepthTextures(target.getColorTexture(), KEY, target.getDepthTexture(), 0.0);
-      PROJECTION.setupOrtho(-1000.0F, 1000.0F, W, H, true);
+      PROJECTION.setupOrtho(-1000.0F, 1000.0F, w, h, true);
       RenderSystem.backupProjectionMatrix();
       RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(PROJECTION), ProjectionType.ORTHOGRAPHIC);
       Matrix4fStack modelView = RenderSystem.getModelViewStack();
@@ -124,8 +140,8 @@ public final class SelfieCam {
          mc.gameRenderer.lighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
          PoseStack pose = new PoseStack();
          // Head and shoulders fill the picture, like a phone held at arm's length.
-         float scale = Tune.get("vsc", 330.0F) * H / 480.0F;
-         pose.translate(W / 2.0F, H / 2.0F, 0.0F);
+         float scale = Tune.get("vsc", 330.0F) * h / 480.0F;
+         pose.translate(w / 2.0F, h / 2.0F, 0.0F);
          pose.scale(scale, scale, -scale);
          pose.translate(Tune.get("vtx", 0.0F), Tune.get("vty", 1.42F), 0.0F);
          Mc.rotate(pose, new Quaternionf().rotateZ((float)Math.PI));

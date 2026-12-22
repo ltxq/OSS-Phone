@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "ossphone-gametest",
+  "version": "1.0.0",
+  "environment": "client",
+  "entrypoints": { "fabric-client-gametest": ["dev.ossphone.gametest.IconTest", "dev.ossphone.gametest.ItemTest", "dev.ossphone.gametest.PhotoTest", "dev.ossphone.gametest.ChatTest", "dev.ossphone.gametest.WallTest", "dev.ossphone.gametest.SelfieTest", "dev.ossphone.gametest.CallTest", "dev.ossphone.gametest.HoldTest", "dev.ossphone.gametest.PhoneTest", "dev.ossphone.gametest.CameraTest", "dev.ossphone.gametest.PoolTest"] },
+  "depends": { "ossphone": "*", "fabric-client-gametest-api-v1": "*" }
+}

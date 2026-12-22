@@ -1,23 +1,15 @@
 package dev.ossphone.game;
 
+import dev.ossphone.camera.Lens;
 import dev.ossphone.mc.Mc;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.NativeImage;
 import dev.ossphone.OssPhone;
 import dev.ossphone.os.Device;
 import dev.ossphone.render.PhoneRenderer;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 
@@ -25,14 +17,12 @@ import net.minecraft.world.level.biome.Biome;
 
 /** The phone's view of the running game: weather, the ground for Maps, and the camera. */
 public final class GameDevice implements Device {
-   private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss", Locale.ENGLISH);
    private volatile BufferedImage view;
    private long viewRequested;
    private volatile boolean viewPending;
    // Photo: hide the phone and HUD, wait for clean frames, then grab.
    private int photoStage;
    private boolean hudWasHidden;
-   private float photoZoom;
    private Consumer<Path> photoDone;
 
    private static Minecraft mc() {
@@ -239,6 +229,13 @@ public final class GameDevice implements Device {
    }
 
    private volatile boolean viewWanted;
+   private volatile float viewZoom = 1.0F;
+   private volatile long cameraAppAt;
+   private volatile java.util.function.ObjLongConsumer<BufferedImage> film;
+   private final java.util.concurrent.atomic.AtomicInteger filming = new java.util.concurrent.atomic.AtomicInteger();
+   private long filmDue;
+   private volatile int filmHeight;
+   private volatile Consumer<BufferedImage> snap;
 
    public GameDevice() {
       PhoneRenderer.setBeforePhone(this::capturePreview);
@@ -250,6 +247,30 @@ public final class GameDevice implements Device {
       return this.view;
    }
 
+   @Override
+   public BufferedImage viewfinder(float zoom) {
+      this.viewZoom = zoom;
+      this.cameraAppAt = System.currentTimeMillis();
+      return this.viewfinder();
+   }
+
+   @Override
+   public dev.ossphone.camera.Lens.Depth depth() {
+      return Lens.depth();
+   }
+
+   @Override
+   public void snap(Consumer<BufferedImage> done) {
+      this.snap = done;
+   }
+
+   @Override
+   public void film(java.util.function.ObjLongConsumer<BufferedImage> to, int height) {
+      this.filming.set(0);
+      this.filmHeight = height;
+      this.film = to;
+   }
+
    /** Render thread, before the phone is drawn, so the picture has the world but not the phone. */
    private void capturePreview() {
       long now = System.currentTimeMillis();
@@ -258,86 +279,61 @@ public final class GameDevice implements Device {
          this.viewPending = false;
       }
 
-      if (this.viewWanted && !this.viewPending && this.photoStage == 0 && now - this.viewRequested > 80L) {
-         this.viewWanted = false;
-         this.viewRequested = now;
-         this.viewPending = true;
-         RenderTarget target = Mc.mainTarget();
+      if (this.photoStage != 0) {
+         return;
+      }
 
-         try {
-            Screenshot.takeScreenshot(target, image -> {
-               int w = image.getWidth();
-               int h = image.getHeight();
-               int[] px;
+      try {
+         Consumer<BufferedImage> one = this.snap;
+         if (one != null) {
+            this.snap = null;
+            Lens.grab(Integer.MAX_VALUE, one);
+         }
 
-               try (image) {
-                  px = image.getPixels();
-               }
-
-               // Shrink off the render thread: 720 pixels tall is as sharp as the phone's screen shows it.
-               Thread.ofVirtual().start(() -> {
+         java.util.function.ObjLongConsumer<BufferedImage> to = this.film;
+         boolean app = now - this.cameraAppAt < 500L;
+         if (to != null) {
+            // Evenly, 24 times a second; the next one does not wait until the last has come back.
+            if (now >= this.filmDue && this.filming.get() < 4) {
+               this.filmDue = Math.max(this.filmDue + 41L, now - 20L);
+               this.viewWanted = false;
+               this.filming.incrementAndGet();
+               Lens.grab(Math.round(this.filmHeight * (app ? this.viewZoom : 1.0F)), image -> {
+                  this.view = image;
                   try {
-                     BufferedImage all = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-                     all.setRGB(0, 0, w, h, px, 0, w);
-                     int th = Math.min(h, 720);
-                     int tw = Math.max(1, Math.round((float)w * th / h));
-                     BufferedImage small = new BufferedImage(tw, th, BufferedImage.TYPE_INT_RGB);
-                     Graphics2D g = small.createGraphics();
-                     g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                     g.drawImage(all, 0, 0, tw, th, null);
-                     g.dispose();
-                     this.view = small;
+                     to.accept(image, now);
                   } finally {
-                     this.viewPending = false;
+                     this.filming.decrementAndGet();
                   }
                });
-            });
-         } catch (RuntimeException var6) {
-            if (!this.viewErrorLogged) {
-               this.viewErrorLogged = true;
-               OssPhone.LOGGER.warn("Camera preview capture failed", var6);
+            }
+         } else if (this.viewWanted && !this.viewPending && now - this.viewRequested >= (app ? 48L : 80L)) {
+            this.viewWanted = false;
+            this.viewRequested = now;
+            this.viewPending = true;
+            // 720 pixels tall is as sharp as the camera needs it; a zoomed view, a video or a sharp call takes more.
+            int tall = dev.ossphone.comms.Comms.get().cameraOn() ? dev.ossphone.comms.VideoQuality.now().view : 720;
+            if (app) {
+               tall = Math.max(tall, Math.round(720.0F * this.viewZoom));
             }
 
-            this.viewPending = false;
+            Lens.grab(tall, image -> {
+               this.view = image;
+               this.viewPending = false;
+            });
          }
+      } catch (RuntimeException e) {
+         if (!this.viewErrorLogged) {
+            this.viewErrorLogged = true;
+            OssPhone.LOGGER.warn("Camera preview capture failed", e);
+         }
+
+         this.viewPending = false;
       }
    }
 
    private boolean viewErrorLogged;
    private boolean mapErrorLogged;
-
-   private static BufferedImage toImage(NativeImage image, float zoom, boolean crop) {
-      try (image) {
-         int w = image.getWidth();
-         int h = image.getHeight();
-         int[] px = image.getPixels();
-         BufferedImage all = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-         all.setRGB(0, 0, w, h, px, 0, w);
-         if (!crop) {
-            return all;
-         } else {
-            float sw = w / zoom;
-            float sh = h / zoom;
-            float aspect = photoAspect;
-            if (sw / sh > aspect) {
-               sw = sh * aspect;
-            } else {
-               sh = sw / aspect;
-            }
-
-            int ch = Math.round(sh);
-            int cw = Math.round(sw);
-            BufferedImage out = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_RGB);
-            Graphics2D g = out.createGraphics();
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            int sx = (w - cw) / 2;
-            int sy = (h - ch) / 2;
-            g.drawImage(all, 0, 0, cw, ch, sx, sy, sx + cw, sy + ch, null);
-            g.dispose();
-            return out;
-         }
-      }
-   }
 
    private static volatile float photoAspect = 0.75F;
 
@@ -346,22 +342,269 @@ public final class GameDevice implements Device {
       photoAspect = aspect;
    }
 
-   @Override
-   public void takePhoto(float zoom, Consumer<Path> done) {
-      Minecraft mc = mc();
-      if (this.photoStage != 0 || mc.level == null) {
-         done.accept(null);
-      } else {
-         this.photoZoom = zoom;
-         this.photoDone = done;
-         this.hudWasHidden = Mc.hudHidden();
-         if (!this.hudWasHidden) {
-            Mc.toggleHud();
-         }
+   private Shot shot;
+   private BufferedImage unlit;
+   private volatile boolean unlitCame;
+   private Lens.Depth unlitDepth;
+   private int waited;
+   private boolean lampOn;
 
-         PhoneRenderer.setPhotoMode(true);
+   private boolean beginPhoto(Consumer<Path> done) {
+      Minecraft mc = mc();
+      if (this.photoStage != 0 || mc.level == null || mc.player == null) {
+         done.accept(null);
+         return false;
+      }
+
+      this.photoDone = done;
+      this.hudWasHidden = Mc.hudHidden();
+      if (!this.hudWasHidden) {
+         Mc.toggleHud();
+      }
+
+      this.waited = 0;
+      PhoneRenderer.setPhotoMode(true);
+      return true;
+   }
+
+   /** The picture is copied: the phone and HUD can come back for the next frame. */
+   private void endPhoto() {
+      this.photoStage = 0;
+      Lens.zoom(1.0F);
+      Lens.fixed(0.0F);
+      this.lamp(false);
+      PhoneRenderer.setPhotoMode(false);
+      if (!this.hudWasHidden && Mc.hudHidden()) {
+         Mc.toggleHud();
+      }
+   }
+
+   @Override
+   public void takePhoto(Shot shot, Consumer<Path> done) {
+      if (this.beginPhoto(done)) {
+         this.shot = shot;
+         // A real zoom, for as long as the photo takes: it stays sharp.
+         Lens.zoom(shot.zoom());
          this.photoStage = 1;
       }
+   }
+
+   /** Full light for the player's own eyes, for the moment of the flash. */
+   private void lamp(boolean on) {
+      net.minecraft.client.player.LocalPlayer p = mc().player;
+      var night = net.minecraft.world.effect.MobEffects.NIGHT_VISION;
+      if (p != null && on && !p.hasEffect(night)) {
+         p.getActiveEffectsMap().put(night, new net.minecraft.world.effect.MobEffectInstance(night, 1200));
+         this.lampOn = true;
+      } else if (!on && this.lampOn) {
+         this.lampOn = false;
+         if (p != null) {
+            p.getActiveEffectsMap().remove(night);
+         }
+      }
+   }
+
+   private volatile float[] tint = {1.0F, 1.0F, 1.0F};
+
+   /** The color of the light with night vision where the player is: that of the sky, unless a torch or a roof is near. */
+   private static float[] tint(Minecraft mc) {
+      float[] c = {1.0F, 1.0F, 1.0F};
+      Object sky = mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_COLOR, mc.player.position());
+      if (sky instanceof Integer rgb) {
+         c = new float[]{(rgb >> 16 & 255) / 255.0F, (rgb >> 8 & 255) / 255.0F, (rgb & 255) / 255.0F};
+      } else if (sky instanceof org.joml.Vector3fc v) {
+         c = new float[]{v.x(), v.y(), v.z()};
+      }
+
+      net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(mc.player.getEyePosition());
+      float up = mc.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, at);
+      float near = mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, at);
+      float share = up <= 0.0F ? 0.0F : up / (up + 2.0F * near);
+      float most = Math.max(0.05F, Math.max(c[0], Math.max(c[1], c[2])));
+      for (int i = 0; i < 3; i++) {
+         c[i] = Math.max(0.35F, 1.0F + (c[i] / most - 1.0F) * share);
+      }
+
+      return c;
+   }
+
+   private void photoStep(Minecraft mc) {
+      if (mc.level == null || mc.player == null) {
+         this.endPhoto();
+         this.photoDone.accept(null);
+         return;
+      }
+
+      Shot s = this.shot;
+      this.waited++;
+      if (s.portrait() || s.flash() != FLASH_OFF) {
+         Lens.depth();
+      }
+
+      switch (this.photoStage) {
+         case 1 -> {
+            // One frame without the phone; with depth its picture has to be back as well.
+            if (this.waited >= (s.portrait() || s.flash() != FLASH_OFF ? 4 : 2)) {
+               float crop = Lens.zoomed() && !Lens.used() ? s.zoom() : 1.0F;
+               this.unlitDepth = s.portrait() || s.flash() != FLASH_OFF ? Lens.depth() : null;
+               Lens.Depth depth = this.unlitDepth;
+               float aspect = photoAspect;
+               if (s.flash() == FLASH_OFF) {
+                  Lens.grab(Integer.MAX_VALUE, img -> this.finish(s, img, null, depth, aspect, crop));
+                  this.endPhoto();
+               } else {
+                  this.unlitCame = false;
+                  Lens.grab(Integer.MAX_VALUE, img -> {
+                     this.unlit = img;
+                     this.unlitCame = true;
+                  });
+                  this.photoStage = 2;
+                  this.waited = 0;
+               }
+            }
+         }
+         case 2 -> {
+            if (this.unlitCame) {
+               BufferedImage dark = this.unlit;
+               this.unlit = null;
+               if (s.flash() == FLASH_AUTO && dev.ossphone.camera.Looks.brightness(dark) > 62.0F) {
+                  float crop = Lens.zoomed() && !Lens.used() ? s.zoom() : 1.0F;
+                  Lens.Depth depth = this.unlitDepth;
+                  float aspect = photoAspect;
+                  Thread.ofVirtual().start(() -> this.finish(s, dark, null, depth, aspect, crop));
+                  this.endPhoto();
+               } else {
+                  this.unlit = dark;
+                  this.lamp(true);
+                  this.tint = tint(mc);
+                  this.photoStage = 3;
+                  this.waited = 0;
+               }
+            } else if (this.waited > 40) {
+               this.endPhoto();
+               this.photoDone.accept(null);
+            }
+         }
+         default -> {
+            // The light needs a tick and a frame to get everywhere.
+            if (this.waited >= 3) {
+               BufferedImage dark = this.unlit;
+               this.unlit = null;
+               float crop = Lens.zoomed() && !Lens.used() ? s.zoom() : 1.0F;
+               Lens.Depth depth = this.unlitDepth;
+               float aspect = photoAspect;
+               Lens.grab(Integer.MAX_VALUE, img -> this.finish(s, dark, img, depth, aspect, crop));
+               this.endPhoto();
+            }
+         }
+      }
+   }
+
+   private void finish(Shot s, BufferedImage all, BufferedImage lit, Lens.Depth depth, float aspect, float crop) {
+      this.save(() -> {
+         int[] part = dev.ossphone.camera.Looks.middle(all.getWidth(), all.getHeight(), aspect, crop);
+         float[] share = dev.ossphone.camera.Looks.share(part, all.getWidth(), all.getHeight());
+         BufferedImage img = dev.ossphone.camera.Looks.cut(all, part);
+         if (lit != null) {
+            img = dev.ossphone.camera.Looks.flash(img, dev.ossphone.camera.Looks.cut(lit, part), depth, share, this.tint);
+         }
+
+         if (s.portrait()) {
+            img = dev.ossphone.camera.Looks.portrait(img, depth, share);
+         }
+
+         return s.look().apply(img);
+      }, ".png", this.photoDone);
+   }
+
+   private void save(java.util.function.Supplier<BufferedImage> picture, String kind, Consumer<Path> done) {
+      Path file = null;
+      try {
+         BufferedImage img = picture.get();
+         file = dev.ossphone.os.PhotoRoll.fresh("ossphone_", kind);
+         ImageIO.write(img, "png", file.toFile());
+      } catch (Exception | OutOfMemoryError e) {
+         OssPhone.LOGGER.warn("Could not save photo", e);
+         file = null;
+      }
+
+      Path saved = file;
+      mc().execute(() -> {
+         synchronized (PhoneRenderer.os()) {
+            done.accept(saved);
+         }
+      });
+   }
+
+   // ------------------------------------------------------------ panorama
+
+   /** Each picture covers this many degrees of the horizon; together 180. */
+   private static final int PANO_STEP = 20;
+   private static final int PANO_SHOTS = 9;
+   private static final float PANO_FOV = 60.0F;
+   private static final int PANO_STAGE = 10;
+   private java.util.function.UnaryOperator<BufferedImage> panoLook;
+   private float panoYaw;
+   private float panoPitch;
+   private int panoAt;
+   private BufferedImage[] panoShots;
+   private final java.util.concurrent.atomic.AtomicInteger panoCame = new java.util.concurrent.atomic.AtomicInteger();
+
+   @Override
+   public void takePanorama(java.util.function.UnaryOperator<BufferedImage> look, Consumer<Path> done) {
+      if (this.beginPhoto(done)) {
+         this.panoLook = look;
+         this.panoYaw = mc().player.getYRot();
+         this.panoPitch = mc().player.getXRot();
+         this.panoAt = 0;
+         this.panoShots = new BufferedImage[PANO_SHOTS];
+         this.panoCame.set(0);
+         Lens.fixed(PANO_FOV);
+         this.photoStage = PANO_STAGE;
+         this.turn(mc(), (0 - PANO_SHOTS / 2) * PANO_STEP, 0.0F);
+      }
+   }
+
+   private void turn(Minecraft mc, float by, float pitch) {
+      float yaw = this.panoYaw + by;
+      mc.player.setYRot(yaw);
+      mc.player.yRotO = yaw;
+      mc.player.setXRot(pitch);
+      mc.player.xRotO = pitch;
+      mc.player.yHeadRot = yaw;
+      mc.player.yHeadRotO = yaw;
+   }
+
+   private void panoStep(Minecraft mc) {
+      if (mc.level == null || mc.player == null) {
+         this.endPhoto();
+         this.photoDone.accept(null);
+         return;
+      }
+
+      // The ground in a new direction is not there in the first frame.
+      if (++this.waited >= (this.panoAt == 0 ? 6 : 3)) {
+         this.waited = 0;
+         int at = this.panoAt++;
+         BufferedImage[] shots = this.panoShots;
+         boolean real = Lens.used();
+         java.util.function.UnaryOperator<BufferedImage> look = this.panoLook;
+         Consumer<Path> done = this.photoDone;
+         float usual = mc.options.fov().get();
+         Lens.grab(1080, img -> {
+            shots[at] = img;
+            if (this.panoCame.incrementAndGet() == PANO_SHOTS) {
+               this.save(() -> look.apply(dev.ossphone.camera.Panorama.join(shots, PANO_STEP, real ? PANO_FOV : usual)), ".png", done);
+            }
+         });
+         if (this.panoAt == PANO_SHOTS) {
+            this.turn(mc, 0.0F, this.panoPitch);
+            this.endPhoto();
+            return;
+         }
+      }
+
+      this.turn(mc, (this.panoAt - PANO_SHOTS / 2) * PANO_STEP, 0.0F);
    }
 
    /** Client tick: moves a photo along. */
@@ -476,49 +719,22 @@ public final class GameDevice implements Device {
          }
       }
 
-      if (this.photoStage == 1) {
-         this.photoStage = 2;
-      } else if (this.photoStage == 2) {
-         this.photoStage = 0;
-         Consumer<Path> done = this.photoDone;
-         float zoom = this.photoZoom;
-         Path dir = this.photoDir();
+      dev.ossphone.camera.Clips.get().tick(mc);
+      dev.ossphone.camera.ClipPlayer clip = dev.ossphone.camera.ClipPlayer.get();
+      if (!PhoneRenderer.state().held() && clip.runs()) {
+         clip.pause(true);
+      }
 
-         try {
-            Screenshot.takeScreenshot(Mc.mainTarget(), image -> {
-               BufferedImage photo = toImage(image, zoom, true);
-               Thread saver = new Thread(() -> {
-                  Path file = null;
-
-                  try {
-                     Files.createDirectories(dir);
-                     file = dir.resolve("ossphone_" + LocalDateTime.now().format(FILE_TIME) + ".png");
-                     ImageIO.write(photo, "png", file.toFile());
-                  } catch (Exception var6) {
-                     OssPhone.LOGGER.warn("Could not save photo", var6);
-                     file = null;
-                  }
-
-                  Path saved = file;
-                  mc.execute(() -> {
-                     synchronized (PhoneRenderer.os()) {
-                        done.accept(saved);
-                     }
-                  });
-               }, "ossphone-photo");
-               saver.setDaemon(true);
-               saver.start();
-            });
-         } catch (RuntimeException var7) {
-            OssPhone.LOGGER.warn("Could not take photo", var7);
-            done.accept(null);
+      try {
+         if (this.photoStage >= PANO_STAGE) {
+            this.panoStep(mc);
+         } else if (this.photoStage > 0) {
+            this.photoStep(mc);
          }
-
-         // The copy above is already queued, so the phone and HUD can come back for the next frame.
-         PhoneRenderer.setPhotoMode(false);
-         if (!this.hudWasHidden && Mc.hudHidden()) {
-            Mc.toggleHud();
-         }
+      } catch (RuntimeException e) {
+         OssPhone.LOGGER.warn("Could not take photo", e);
+         this.endPhoto();
+         this.photoDone.accept(null);
       }
    }
 

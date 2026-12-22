@@ -27,7 +27,20 @@ public final class LocalHttp {
       this.server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 8);
       this.server.createContext("/", this::serve);
       this.server.setExecutor(null);
-      this.server.start();
+      start(this.server);
+   }
+
+   /**
+    * Starts a server that does not keep the game from closing. Its thread is a daemon only if the one that starts it is;
+    * otherwise the game waits for it at the end, and Minecraft 26.2 and later report that as a crash.
+    */
+   public static void start(HttpServer server) {
+      Thread t = Thread.ofPlatform().daemon(true).name("ossphone-http").start(server::start);
+      try {
+         t.join();
+      } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+      }
    }
 
    int port() {
@@ -46,7 +59,7 @@ public final class LocalHttp {
    private final Map<String, byte[]> outgoing = new java.util.concurrent.ConcurrentHashMap<>();
    private final Map<String, Incoming> incoming = new java.util.concurrent.ConcurrentHashMap<>();
 
-   private record Incoming(int size, java.util.function.Predicate<byte[]> done) {
+   private record Incoming(int size, boolean exact, java.util.function.Predicate<byte[]> done) {
    }
 
    public String offer(byte[] data) {
@@ -58,13 +71,30 @@ public final class LocalHttp {
    /** {@code done} gets the file and says whether it is what was announced. */
    public String expect(int size, java.util.function.Predicate<byte[]> done) {
       String path = "/air/" + Identity.nonce();
-      this.incoming.put(path, new Incoming(size, done));
+      this.incoming.put(path, new Incoming(size, true, done));
+      return this.url(path.substring(1));
+   }
+
+   /** For something whose size is not known before. */
+   public String expectUpTo(int most, java.util.function.Predicate<byte[]> done) {
+      String path = "/air/" + Identity.nonce();
+      this.incoming.put(path, new Incoming(most, false, done));
+      return this.url(path.substring(1));
+   }
+
+   private final Map<String, java.util.function.Consumer<byte[]>> streams = new java.util.concurrent.ConcurrentHashMap<>();
+
+   /** For many small things one after the other, until it is forgotten. */
+   public String receive(java.util.function.Consumer<byte[]> each) {
+      String path = "/air/" + Identity.nonce();
+      this.streams.put(path, each);
       return this.url(path.substring(1));
    }
 
    public void forget(String url) {
       if (url != null) {
          String path = URI.create(url).getPath();
+         this.streams.remove(path);
          this.outgoing.remove(path);
          this.incoming.remove(path);
       }
@@ -73,7 +103,12 @@ public final class LocalHttp {
    private void transfer(HttpExchange ex, String path) throws IOException {
       byte[] data = ex.getRequestMethod().equals("GET") ? this.outgoing.remove(path) : null;
       Incoming in = ex.getRequestMethod().equals("POST") ? this.incoming.remove(path) : null;
-      if (data != null) {
+      java.util.function.Consumer<byte[]> stream = ex.getRequestMethod().equals("POST") ? this.streams.get(path) : null;
+      if (stream != null) {
+         byte[] got = ex.getRequestBody().readNBytes(8 << 20);
+         ex.sendResponseHeaders(204, -1);
+         stream.accept(got);
+      } else if (data != null) {
          ex.getResponseHeaders().set("Cache-Control", "no-store");
          ex.sendResponseHeaders(200, data.length);
          try (OutputStream out = ex.getResponseBody()) {
@@ -81,7 +116,7 @@ public final class LocalHttp {
          }
       } else if (in != null) {
          byte[] got = ex.getRequestBody().readNBytes(in.size + 1);
-         ex.sendResponseHeaders(got.length == in.size && in.done.test(got) ? 204 : 422, -1);
+         ex.sendResponseHeaders((in.exact ? got.length == in.size : got.length <= in.size) && in.done.test(got) ? 204 : 422, -1);
       } else {
          ex.sendResponseHeaders(404, -1);
       }

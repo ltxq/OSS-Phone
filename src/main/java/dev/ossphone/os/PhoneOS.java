@@ -61,10 +61,15 @@ public final class PhoneOS {
    private final List<AppEntry> all = new ArrayList<>();
    private final List<AppEntry> grid = new ArrayList<>();
    private final List<AppEntry> dock = new ArrayList<>();
-   private BufferedImage wallpaper;
-   private BufferedImage wallpaperBlur;
-   private int wallpaperIndex = -1;
-   private long wallpaperKey = Long.MIN_VALUE;
+   /** The wallpaper of a screen, sharp and blurred. */
+   private static final class Wall {
+      BufferedImage image;
+      BufferedImage blur;
+      long key = Long.MIN_VALUE;
+   }
+
+   private final Wall home = new Wall();
+   private final Wall lock = new Wall();
    private AppEntry open;
    private AppEntry closing;
    /** App window: 0 = the icon on the home screen, 1 = full screen. */
@@ -118,6 +123,7 @@ public final class PhoneOS {
       this.add("air", "Air", new dev.ossphone.os.apps.AirApp(), true);
       this.add("music", "Music", new dev.ossphone.os.apps.MusicApp(), true);
       this.add("rush", "Rush", new dev.ossphone.os.apps.RushApp(), true);
+      this.add("pool", "Pool", new dev.ossphone.os.apps.PoolApp(), true);
       this.add("store", "Store", new AppStoreApp(), false);
       this.add("camera", "Camera", new CameraApp(), false);
       this.add("photos", "Photos", new PhotosApp(), false);
@@ -147,7 +153,7 @@ public final class PhoneOS {
       try {
          return OssConfig.get().installed(id);
       } catch (RuntimeException | LinkageError var2) {
-         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush");
+         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush") && !id.equals("pool");
       }
    }
 
@@ -170,6 +176,11 @@ public final class PhoneOS {
    }
 
    /** Opens an app by id (from another app). */
+   /** That app is what is on the screen. */
+   public synchronized boolean showing(String id) {
+      return !this.locked && !this.switcher && this.open != null && this.open.id.equals(id);
+   }
+
    public synchronized void openApp(String id) {
       for (AppEntry e : this.all) {
          if (e.id.equals(id)) {
@@ -370,7 +381,23 @@ public final class PhoneOS {
    private int homeHash() {
       Device.World w = Device.get().world();
       return ((this.grid.size() * 31 + w.biome().hashCode()) * 31 + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0)) * 31
-         + (int)(this.wallpaperKey ^ this.wallpaperKey >>> 32) + System.identityHashCode(this.hiddenIcon) + AppIcons.revision() * 131 + this.fonts.revision() * 8191;
+         + Long.hashCode(this.home.key) + System.identityHashCode(this.hiddenIcon) + AppIcons.revision() * 131 + this.fonts.revision() * 8191;
+   }
+
+   /** Draws the wallpaper and the first screens once, on a thread of its own, before the phone is taken out. */
+   public void warm() {
+      Thread t = new Thread(() -> {
+         try {
+            synchronized (this) {
+               this.homeLayer(1.25);
+               this.lockLayer(1.25);
+            }
+         } catch (RuntimeException | LinkageError e) {
+            // Then they are drawn when the phone needs them.
+         }
+      }, "OSS Phone first screen");
+      t.setDaemon(true);
+      t.start();
    }
 
    private BufferedImage homeLayer(double scale) {
@@ -390,7 +417,7 @@ public final class PhoneOS {
 
    private BufferedImage lockLayer(double scale) {
       this.ensureWallpaper();
-      int hash = ((int)(System.currentTimeMillis() / 60000L) * 31 + (this.torch ? 1 : 0)) * 31 + (int)this.wallpaperKey + this.fonts.revision() * 8191;
+      int hash = ((int)(System.currentTimeMillis() / 60000L) * 31 + (this.torch ? 1 : 0)) * 31 + Long.hashCode(this.lock.key) + this.fonts.revision() * 8191;
       if (this.lockLayer == null || this.lockLayer.getWidth() != (int)Math.ceil(W * scale) || hash != this.lockLayerHash) {
          this.lockLayer = this.newLayer(this.lockLayer, scale);
          this.lockLayerHash = hash;
@@ -610,6 +637,11 @@ public final class PhoneOS {
       Note note = this.banner;
       if (note != null && this.bannerOutAt == 0L && y >= top && y <= top + BANNER_H && x >= left && x <= left + w) {
          this.bannerOutAt = System.nanoTime();
+         if (note.app().equals("pool") && !this.installed("pool")) {
+            // A friend asks for a game: answering is getting it.
+            this.setInstalled("pool", true);
+         }
+
          if (this.all.stream().anyMatch(e -> e.id.equals(note.app()) && (!e.optional || this.installed(e.id)))) {
             this.openApp(note.app());
          }
@@ -664,33 +696,40 @@ public final class PhoneOS {
    }
 
    private void ensureWallpaper() {
-      int index = 0;
-      boolean custom = false;
-      long stamp = 0L;
+      this.load(this.home, this.lock, false);
+      this.load(this.lock, this.home, true);
+   }
 
+   private void load(Wall wall, Wall other, boolean lock) {
+      long key = 0L;
       try {
-         OssConfig cfg = OssConfig.get();
-         index = cfg.wallpaper();
-         custom = cfg.customWallpaper();
-         stamp = cfg.wallpaperStamp();
-      } catch (RuntimeException | LinkageError var3) {
+         key = OssConfig.get().wallpaperKey(lock);
+      } catch (RuntimeException | LinkageError e) {
+         // Outside the game: the first one.
       }
 
-      long key = custom ? -1L - stamp : index;
-      if (key != this.wallpaperKey) {
-         this.wallpaperKey = key;
-         this.wallpaperIndex = (int)key;
-         BufferedImage picture = null;
-         if (custom) {
-            try {
-               picture = javax.imageio.ImageIO.read(OssConfig.customWallpaperFile().toFile());
-            } catch (java.io.IOException | RuntimeException | LinkageError var7) {
-            }
+      if (key == wall.key) {
+         return;
+      }
+
+      wall.key = key;
+      if (key == other.key) {
+         wall.image = other.image;
+         wall.blur = other.blur;
+         return;
+      }
+
+      BufferedImage picture = null;
+      if (key < 0L) {
+         try {
+            picture = javax.imageio.ImageIO.read(OssConfig.get().customWallpaperFile(lock).toFile());
+         } catch (java.io.IOException | RuntimeException | LinkageError e) {
+            // A painted one instead.
          }
-
-         this.wallpaper = picture != null ? Wallpapers.fit(picture, W * 2, H * 2) : Wallpapers.make(index, W, H);
-         this.wallpaperBlur = Wallpapers.blur(picture != null ? Wallpapers.fit(picture, W, H) : this.wallpaper);
       }
+
+      wall.image = picture != null ? Wallpapers.fit(picture, W * 2, H * 2) : Wallpapers.make((int)Math.max(0L, key), W, H);
+      wall.blur = Wallpapers.blur(picture != null ? Wallpapers.fit(picture, W, H) : wall.image);
    }
 
    /** White text with a soft dark shadow, readable on any wallpaper. */
@@ -704,7 +743,7 @@ public final class PhoneOS {
 
    private void drawHome(Graphics2D g, float mx, float my) {
       this.ensureWallpaper();
-      g.drawImage(this.wallpaper, 0, 0, W, H, null);
+      g.drawImage(this.home.image, 0, 0, W, H, null);
       this.drawWidget(g, mx, my);
 
       for (int i = 0; i < this.grid.size(); i++) {
@@ -723,7 +762,7 @@ public final class PhoneOS {
       }
 
       // Frosted dock.
-      this.frost(g, new RoundRectangle2D.Float(12.0F, DOCK_Y, W - 24.0F, 116.0F, 88.0F, 88.0F), new Color(255, 255, 255, 60));
+      this.frost(g, this.home, new RoundRectangle2D.Float(12.0F, DOCK_Y, W - 24.0F, 116.0F, 88.0F, 88.0F), new Color(255, 255, 255, 60));
 
       for (int i = 0; i < this.dock.size(); i++) {
          this.drawIcon(g, this.dock.get(i), COL_X[i], DOCK_Y + 16.0F, false, mx, my);
@@ -731,10 +770,10 @@ public final class PhoneOS {
    }
 
    /** Blurred wallpaper under a shape, tinted: the frosted glass look. */
-   private void frost(Graphics2D g, Shape shape, Color tint) {
+   private void frost(Graphics2D g, Wall wall, Shape shape, Color tint) {
       Shape old = g.getClip();
       g.clip(shape);
-      g.drawImage(this.wallpaperBlur, 0, 0, W, H, null);
+      g.drawImage(wall.blur, 0, 0, W, H, null);
       g.setColor(tint);
       g.fill(shape);
       g.setClip(old);
@@ -822,6 +861,10 @@ public final class PhoneOS {
       this.landscapeWanted = on;
    }
 
+   public synchronized boolean landscapeWanted() {
+      return this.landscapeWanted;
+   }
+
    /** The screen is sideways right now. */
    public synchronized boolean landscapeActive() {
       return this.landscapeWanted && !this.callScreen.covering() && this.open != null && this.closing == null && !this.locked && !this.switcher && this.open.app().landscape()
@@ -866,7 +909,7 @@ public final class PhoneOS {
       AffineTransform saved = g.getTransform();
       g.translate(0.0F, offset);
       this.ensureWallpaper();
-      g.drawImage(this.wallpaper, 0, 0, W, H, null);
+      g.drawImage(this.lock.image, 0, 0, W, H, null);
       g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(0, 0, 0, 70), 0.0F, 420.0F, new Color(0, 0, 0, 0)));
       g.fillRect(0, 0, W, 420);
       g.setPaint(new GradientPaint(0.0F, H - 260.0F, new Color(0, 0, 0, 0), 0.0F, H, new Color(0, 0, 0, 80)));
@@ -898,7 +941,7 @@ public final class PhoneOS {
          g.setColor(Color.WHITE);
          g.fill(circle);
       } else {
-         this.frost(g, circle, new Color(30, 30, 40, 110));
+         this.frost(g, this.lock, circle, new Color(30, 30, 40, 110));
       }
 
       float cx = x + LOCK_BTN * 0.5F;
@@ -1015,7 +1058,7 @@ public final class PhoneOS {
       this.ensureWallpaper();
       float t = this.switcherT();
       boolean refreshed = false;
-      g.drawImage(this.wallpaperBlur, 0, 0, W, H, null);
+      g.drawImage(this.home.blur, 0, 0, W, H, null);
       g.setColor(new Color(0, 0, 0, (int)(110 * t)));
       g.fillRect(0, 0, W, H);
       float s = this.cardScale(t);
@@ -1436,6 +1479,7 @@ public final class PhoneOS {
    public synchronized int stateHash() {
       long now = System.nanoTime();
       int h = (this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode()) + this.fonts.revision() * 8191;
+      h = 31 * h + AppIcons.made() + Emoji.made() * 127;
       h = 31 * h + this.callScreen.stateHash() + dev.ossphone.comms.Comms.get().revision();
       h = 31 * h + Math.round(this.barOffset) + (this.landscapeActive() ? 101 : 0);
       boolean animating = this.animating();
@@ -1446,7 +1490,7 @@ public final class PhoneOS {
 
       if (this.open == null) {
          Device.World w = Device.get().world();
-         h = 31 * h + this.grid.size() + w.biome().hashCode() + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0) + this.wallpaperIndex;
+         h = 31 * h + this.grid.size() + w.biome().hashCode() + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0) + Long.hashCode(this.home.key) + Long.hashCode(this.lock.key) * 7;
       }
 
       // The clock in the status bar.

@@ -32,6 +32,7 @@
   // Video: our picture is drawn on a canvas (frames come from the game) and sent as the call's video track. Every
   // call carries the track; it is simply off until the camera is turned on, so no renegotiation is needed.
   let vcanvas = null;
+  let vsize = { w: 432, h: 768, rate: 900000 };
   let vctx = null;
   let vtrack = null;
   let camOn = false;
@@ -67,10 +68,13 @@
       if (type === 'peer-unavailable') {
         const m = /peer\s+(\S+)/i.exec(String(err.message));
         const who = m ? m[1] : null;
+        // The answer to an earlier try comes seconds late: it says nothing about one that has just begun.
+        const l = who && links.get(who);
+        if (l && (l.conn.open || performance.now() - l.at < 2500)) return;
         if (who) {
           drop(who);
-          if (callTo === who) { callTo = null; ended(who, 'offline'); }
           toGame({ t: 'unavailable', peer: who });
+          if (callTo === who) { callTo = null; ended(who, 'offline'); }
         }
         return;
       }
@@ -110,7 +114,7 @@
       if (keepOld) { try { conn.close(); } catch (e) {} return; }
       try { old.conn.close(); } catch (e) {}
     }
-    const link = { conn, outgoing, verified: false, pending: true };
+    const link = { conn, outgoing, verified: false, pending: true, at: performance.now() };
     links.set(id, link);
     conn.on('open', () => {
       if (links.get(id) !== link) return;
@@ -178,7 +182,7 @@
       const voice = s.track.kind === 'audio';
       p.encodings[0].priority = voice ? 'high' : 'low';
       p.encodings[0].networkPriority = voice ? 'high' : 'low';
-      if (!voice) p.encodings[0].maxBitrate = 900000;
+      if (!voice) p.encodings[0].maxBitrate = vsize.rate;
       s.setParameters(p).catch((e) => log('call quality: ' + e));
     }
   }
@@ -280,6 +284,348 @@
     setTimeout(() => { if (trialRec === rec && rec.state === 'recording') { keep = true; rec.stop(); } }, 4000);
   }
 
+  // ------------------------------------------------------------ voice messages
+
+  let note = null;          // being recorded: { stream, ac, rec, parts, levels, secs, timer }
+  let noteWanted = 0;
+  let heard = null;         // being played: { id, a, url, timer }
+
+  function noteDrop() {
+    noteWanted++;
+    if (!note) return;
+    const n = note;
+    note = null;
+    clearInterval(n.timer);
+    n.rec.onstop = null;
+    try { n.rec.stop(); } catch (e) {}
+    n.stream.getTracks().forEach((t) => t.stop());
+    n.ac.close().catch(() => {});
+  }
+
+  async function noteRecord(most) {
+    noteDrop();
+    noteStop();
+    const mine = noteWanted;
+    let stream;
+    try { stream = await openMic(); } catch (e) { log('voice message: ' + e); toGame({ t: 'note', s: 'nomic' }); return; }
+    if (mine !== noteWanted) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const ac = new AudioContext();
+    const look = ac.createAnalyser();
+    look.fftSize = 2048;
+    ac.createMediaStreamSource(stream).connect(look);
+    const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 });
+    const n = note = { stream, ac, rec, parts: [], levels: [], secs: 0 };
+    rec.ondataavailable = (e) => n.parts.push(e.data);
+    rec.start();
+    const x = new Float32Array(look.fftSize);
+    n.timer = setInterval(() => {
+      if (rec.state !== 'recording') return;
+      look.getFloatTimeDomainData(x);
+      let sum = 0;
+      for (const v of x) sum += v * v;
+      const v = Math.round(Math.max(0, Math.min(1, (10 * Math.log10(sum / x.length + 1e-10) + 55) / 45)) * 15);
+      n.levels.push(v);
+      n.secs = n.levels.length / 10;
+      toGame({ t: 'note', s: 'level', secs: n.secs, v: v.toString(16) });
+      // Full: it waits to be sent or thrown away.
+      if (n.secs >= most) { rec.pause(); stream.getTracks().forEach((t) => { t.enabled = false; }); }
+    }, 100);
+  }
+
+  function noteFinish(url) {
+    const n = note;
+    if (!n) return;
+    n.rec.onstop = async () => {
+      let wave = '';
+      const steps = Math.min(40, Math.max(1, n.levels.length));
+      for (let i = 0; i < steps; i++) {
+        const part = n.levels.slice(Math.floor(i * n.levels.length / steps), Math.max(1, Math.floor((i + 1) * n.levels.length / steps)));
+        wave += Math.max(0, ...part).toString(16);
+      }
+      try { await fetch(url, { method: 'POST', body: new Blob(n.parts) }); } catch (e) { log('voice message: ' + e); }
+      toGame({ t: 'note', s: 'done', secs: Math.max(1, n.secs), wave });
+    };
+    note = null;
+    noteWanted++;
+    clearInterval(n.timer);
+    n.rec.stop();
+    n.stream.getTracks().forEach((t) => t.stop());
+    n.ac.close().catch(() => {});
+  }
+
+  function noteStop() {
+    if (!heard) return;
+    const h = heard;
+    heard = null;
+    clearInterval(h.timer);
+    h.a.onended = h.a.onerror = null;
+    h.a.pause();
+    URL.revokeObjectURL(h.url);
+    toGame({ t: 'note', s: 'end', id: h.id });
+  }
+
+  async function notePlay(id, from) {
+    noteStop();
+    let url;
+    try { url = URL.createObjectURL(await (await fetch(from)).blob()); } catch (e) { toGame({ t: 'note', s: 'end', id }); return; }
+    noteStop();
+    const a = new Audio(url);
+    a.volume = cfg.volume == null ? 1 : cfg.volume;
+    const h = heard = { id, a, url };
+    a.onended = a.onerror = () => { if (heard === h) noteStop(); };
+    h.timer = setInterval(() => { if (!a.paused) toGame({ t: 'note', s: 'play', id, at: a.currentTime }); }, 100);
+    a.play().catch((e) => { log('voice message: ' + e); if (heard === h) noteStop(); });
+  }
+
+  // ------------------------------------------------------------ videos of the camera app
+
+  // An MP4 file, as small as one can be: one track of pictures (H.264), one of sound.
+  const bytes = (...parts) => {
+    const all = parts.map((p) => typeof p === 'string' ? Uint8Array.from(p, (c) => c.charCodeAt(0)) : p instanceof Uint8Array ? p : Uint8Array.from(p));
+    const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of all) { out.set(p, at); at += p.length; }
+    return out;
+  };
+  const u32 = (...v) => { const b = new Uint8Array(v.length * 4); const d = new DataView(b.buffer); v.forEach((x, i) => d.setUint32(i * 4, x)); return b; };
+  const u16 = (...v) => { const b = new Uint8Array(v.length * 2); const d = new DataView(b.buffer); v.forEach((x, i) => d.setUint16(i * 2, x)); return b; };
+  const box = (type, ...parts) => { const body = bytes(...parts); return bytes(u32(body.length + 8), type, body); };
+  const MATRIX = u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000);
+
+  /** track: { kind, scale, entry, samples: [{ data, dur, key }], w, h } */
+  function mp4(tracks) {
+    const secs = (t) => t.samples.reduce((n, x) => n + x.dur, 0) / t.scale;
+    const total = Math.round(Math.max(...tracks.map(secs)) * 1000);
+    const trak = (t, id, offsets) => {
+      const video = t.kind === 'vide';
+      const dur = t.samples.reduce((n, x) => n + x.dur, 0);
+      const runs = [];
+      for (const x of t.samples) {
+        const last = runs[runs.length - 1];
+        if (last && last[1] === x.dur) last[0]++; else runs.push([1, x.dur]);
+      }
+      const keys = t.samples.flatMap((x, i) => x.key ? [i + 1] : []);
+      return box('trak',
+        box('tkhd', u32(3, 0, 0, id, 0, Math.round(dur / t.scale * 1000), 0, 0), u16(0, 0, video ? 0 : 0x100, 0), MATRIX, u32((t.w || 0) << 16, (t.h || 0) << 16)),
+        box('mdia',
+          box('mdhd', u32(0, 0, 0, t.scale, dur), u16(0x55c4, 0)),
+          box('hdlr', u32(0, 0), t.kind, u32(0, 0, 0), video ? 'Video' : 'Sound', [0]),
+          box('minf',
+            video ? box('vmhd', u32(1, 0, 0)) : box('smhd', u32(0, 0)),
+            box('dinf', box('dref', u32(0, 1), box('url ', u32(1)))),
+            box('stbl',
+              box('stsd', u32(0, 1), t.entry),
+              box('stts', u32(0, runs.length), u32(...runs.flat())),
+              video ? box('stss', u32(0, keys.length), u32(...keys)) : [],
+              box('stsc', u32(0, 1, 1, 1, 1)),
+              box('stsz', u32(0, 0, t.samples.length), u32(...t.samples.map((x) => x.data.length))),
+              box('co64', u32(0, offsets.length), u32(...offsets.flatMap((o) => [Math.floor(o / 2 ** 32), o >>> 0])))))));
+    };
+    const ftyp = box('ftyp', 'isom', u32(0x200), 'isomiso2avc1mp41');
+    // Pictures and sound that belong together lie next to each other.
+    const order = tracks.flatMap((t, k) => { let at = 0; return t.samples.map((x, i) => { const o = { k, i, at: at / t.scale }; at += x.dur; return o; }); }).sort((a, b) => a.at - b.at || a.k - b.k);
+    const moov = (base) => {
+      const offsets = tracks.map((t) => new Array(t.samples.length));
+      let at = base;
+      for (const o of order) { offsets[o.k][o.i] = at; at += tracks[o.k].samples[o.i].data.length; }
+      return box('moov',
+        box('mvhd', u32(0, 0, 0, 1000, total, 0x10000), u16(0x100, 0), u32(0, 0), MATRIX, u32(0, 0, 0, 0, 0, 0, tracks.length + 1)),
+        ...tracks.map((t, k) => trak(t, k + 1, offsets[k])));
+    };
+    const size = order.reduce((n, o) => n + tracks[o.k].samples[o.i].data.length, 0);
+    const head = ftyp.length + moov(0).length + 16;
+    return new Blob([ftyp, moov(head), u32(1), 'mdat', u32(Math.floor((size + 16) / 2 ** 32), (size + 16) >>> 0), ...order.map((o) => tracks[o.k].samples[o.i].data)], { type: 'video/mp4' });
+  }
+
+  function videoEntry(w, h, config) {
+    return box('avc1', u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(w, h), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', config));
+  }
+
+  function soundEntry(opus, rate, config) {
+    const head = [u32(0), u16(0, 1), u32(0, 0), u16(2, 16, 0, 0), u32(rate * 65536 >>> 0)];
+    if (opus) {
+      // What the browser tells is the head of an Ogg file: the same facts, numbers the other way round.
+      const d = new DataView(config.buffer, config.byteOffset);
+      return box('Opus', ...head, box('dOps', [0, config[9]], u16(d.getUint16(10, true)), u32(d.getUint32(12, true)), u16(d.getUint16(16, true)), [0]));
+    }
+    const tag = (t, ...parts) => { const b = bytes(...parts); return bytes([t, 0x80, 0x80, 0x80, b.length], b); };
+    return box('mp4a', ...head, box('esds', u32(0), tag(3, u16(2), [0], tag(4, [0x40, 0x15, 0, 0, 0], u32(160000, 128000), tag(5, config)), tag(6, [2]))));
+  }
+
+  let film = null;          // { w, h, fps, enc, chunks, config, queue, waiting, error }
+
+  async function filmStart(w, h, fps, bitrate) {
+    filmDrop();
+    const f = film = { w, h, fps, chunks: [], config: null, waiting: 0, error: null, count: 0, queue: null };
+    f.queue = (async () => {
+      let config = null;
+      for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) {
+        const c = { codec, width: w, height: h, bitrate, framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } };
+        if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) { config = c; break; }
+      }
+      if (!config) throw new Error('no H.264 encoder');
+      f.enc = new VideoEncoder({
+        output: (chunk, meta) => {
+          if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+            const d = meta.decoderConfig.description;
+            f.config = f.config || new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+          }
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          f.chunks.push({ data, at: chunk.timestamp, key: chunk.type === 'key' });
+        },
+        error: (e) => { f.error = e; },
+      });
+      f.enc.configure(config);
+    })().catch((e) => { f.error = e; });
+  }
+
+  function filmFrame(b64, at) {
+    const f = film;
+    // Too slow for this computer: rather fewer pictures than a longer and longer queue.
+    if (!f || f.error || f.waiting > 8) return;
+    f.waiting++;
+    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    f.queue = f.queue.then(async () => {
+      if (f.error || !f.enc) return;
+      const img = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
+      const frame = new VideoFrame(img, { timestamp: at });
+      f.enc.encode(frame, { keyFrame: f.count++ % 48 === 0 });
+      frame.close();
+      img.close();
+    }).catch((e) => { f.error = e; }).finally(() => { f.waiting--; });
+  }
+
+  function filmDrop() {
+    const f = film;
+    film = null;
+    if (f && f.enc && f.enc.state !== 'closed') f.enc.close();
+  }
+
+  async function filmSound(url, rate) {
+    const pcm = new Int16Array(await (await fetch(url)).arrayBuffer());
+    const n = pcm.length / 2;
+    let opus = false;
+    let config = { codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: 2, bitrate: 128000 };
+    if (!(await AudioEncoder.isConfigSupported(config).catch(() => ({}))).supported) { opus = true; config = { ...config, codec: 'opus', sampleRate: 48000 }; }
+    let from = pcm;
+    let count = n;
+    if (opus) {
+      const ac = new OfflineAudioContext(2, Math.ceil(n * 48000 / rate), 48000);
+      const b = ac.createBuffer(2, n, rate);
+      for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = pcm[i * 2 + c] / 32768; }
+      const src = ac.createBufferSource();
+      src.buffer = b; src.connect(ac.destination); src.start();
+      const r = await ac.startRendering();
+      count = r.length;
+      from = new Int16Array(count * 2);
+      for (let c = 0; c < 2; c++) { const d = r.getChannelData(c); for (let i = 0; i < count; i++) from[i * 2 + c] = Math.max(-1, Math.min(1, d[i])) * 32767; }
+    }
+    const samples = [];
+    let about = null;
+    let error = null;
+    const enc = new AudioEncoder({
+      output: (chunk, meta) => {
+        if (meta && meta.decoderConfig && meta.decoderConfig.description && !about) {
+          const d = meta.decoderConfig.description;
+          about = new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+        }
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        samples.push({ data, dur: opus ? Math.round((chunk.duration || 20000) * 48 / 1000) : 1024, key: true });
+      },
+      error: (e) => { error = e; },
+    });
+    enc.configure(config);
+    const step = 4096;
+    for (let i = 0; i < count; i += step) {
+      const k = Math.min(step, count - i);
+      const a = new AudioData({ format: 's16', sampleRate: config.sampleRate, numberOfFrames: k, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / config.sampleRate), data: from.subarray(i * 2, (i + k) * 2) });
+      enc.encode(a);
+      a.close();
+    }
+    await enc.flush();
+    enc.close();
+    if (error || !samples.length || !about) throw error || new Error('no sound came out');
+    return { kind: 'soun', scale: config.sampleRate, samples, entry: soundEntry(opus, config.sampleRate, about) };
+  }
+
+  async function filmEnd(soundUrl, rate, to) {
+    const f = film;
+    film = null;
+    try {
+      if (!f) throw new Error('nothing was recorded');
+      await f.queue;
+      if (f.error) throw f.error;
+      await f.enc.flush();
+      f.enc.close();
+      if (f.error || !f.chunks.length || !f.config) throw f.error || new Error('no pictures came out');
+      const scale = 90000;
+      // The first picture stands from the very beginning, where the sound begins as well.
+      const at = f.chunks.map((c, i) => i ? Math.round(c.at * scale / 1e6) : 0);
+      const samples = f.chunks.map((c, i) => ({ data: c.data, key: c.key, dur: i + 1 < at.length ? Math.max(1, at[i + 1] - at[i]) : Math.round(scale / f.fps) }));
+      const tracks = [{ kind: 'vide', scale, samples, w: f.w, h: f.h, entry: videoEntry(f.w, f.h, f.config) }];
+      if (soundUrl) {
+        try { tracks.push(await filmSound(soundUrl, rate)); } catch (e) { log('video without sound: ' + e); }
+      }
+      const secs = samples.reduce((n, x) => n + x.dur, 0) / scale;
+      const r = await fetch(to, { method: 'POST', body: mp4(tracks) });
+      if (!r.ok) throw new Error('not taken: ' + r.status);
+      toGame({ t: 'film', s: 'done', secs });
+    } catch (e) {
+      toGame({ t: 'film', s: 'error', m: String(e) });
+    }
+  }
+
+  let clip = null;          // being played: { n, v, url, timer }
+
+  function clipStop() {
+    if (!clip) return;
+    const c = clip;
+    clip = null;
+    clearInterval(c.timer);
+    c.v.pause();
+    c.v.removeAttribute('src');
+    c.v.load();
+    URL.revokeObjectURL(c.url);
+  }
+
+  async function clipPlay(n, from, to) {
+    clipStop();
+    noteStop();
+    const url = URL.createObjectURL(await (await fetch(from)).blob());
+    clipStop();
+    const v = document.createElement('video');
+    const c = clip = { n, v, url };
+    const say = (s) => { if (clip === c) toGame({ t: 'clip', n, s, at: v.currentTime || 0, of: Number.isFinite(v.duration) ? v.duration : 0 }); };
+    v.playsInline = true;
+    v.volume = cfg.volume == null ? 1 : cfg.volume;
+    const canvas = document.createElement('canvas');
+    let shown = -1;
+    let told = 0;
+    let busy = false;
+    const show = () => {
+      if (clip !== c || busy || v.readyState < 2 || v.seeking || v.currentTime === shown) return;
+      if (!canvas.width || canvas.dataset.of !== v.videoWidth + 'x' + v.videoHeight) {
+        const k = Math.min(1, 942 / Math.max(v.videoWidth, v.videoHeight));
+        canvas.width = Math.round(v.videoWidth * k);
+        canvas.height = Math.round(v.videoHeight * k);
+        canvas.dataset.of = v.videoWidth + 'x' + v.videoHeight;
+      }
+      shown = v.currentTime;
+      busy = true;
+      canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((b) => fetch(to, { method: 'POST', body: b }).catch(() => {}).finally(() => { busy = false; }), 'image/jpeg', 0.85);
+      if (performance.now() - told > 200) { told = performance.now(); say('at'); }
+    };
+    v.onended = () => say('end');
+    v.onerror = () => say('error');
+    v.onloadeddata = () => say('at');
+    v.src = url;
+    c.timer = setInterval(show, 25);
+    v.play().catch((e) => { log('video: ' + e); });
+  }
+
   /** Another microphone (or other handling of it), in the middle of a call too. */
   async function changeMic() {
     if (local && !cfg.testTone) {
@@ -328,8 +674,8 @@
     const audio = await mic();
     if (!vcanvas) {
       vcanvas = document.createElement('canvas');
-      vcanvas.width = 432;
-      vcanvas.height = 768;
+      vcanvas.width = vsize.w;
+      vcanvas.height = vsize.h;
       vctx = vcanvas.getContext('2d');
     }
     if (!vtrack) {
@@ -395,14 +741,33 @@
     mc.on('close', () => { if (incoming === mc) { incoming = null; ended(id, 'missed'); } });
   }
 
+  /**
+   * The other side's voice. It has a player of its own: one that also has the picture waits for the first frame before
+   * it plays anything, so with the camera off nobody would hear a word.
+   */
+  function voice() {
+    let el = document.getElementById('voice');
+    if (!el) {
+      el = document.createElement('audio');
+      el.id = 'voice';
+      el.autoplay = true;
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
   function watch(mc, id) {
     call = mc;
     mc.on('stream', (remote) => {
       if (call !== mc) return;
       const el = document.getElementById('remote');
+      el.muted = true;
       el.srcObject = remote;
-      el.volume = cfg.volume == null ? 1 : cfg.volume;
       el.play().catch(() => {});
+      const v = voice();
+      v.srcObject = new MediaStream(remote.getAudioTracks());
+      v.volume = cfg.volume == null ? 1 : cfg.volume;
+      v.play().catch((e) => log('voice: ' + e));
       sound(null);
       if (mc.peerConnection) voiceFirst(mc.peerConnection);
       toGame({ t: 'callstate', s: 'active', peer: id });
@@ -426,6 +791,7 @@
     if (mc) { try { mc.close(); } catch (e) {} }
     const el = document.getElementById('remote');
     if (el) el.srcObject = null;
+    voice().srcObject = null;
     stopMic();
     sound(null);
     toGame({ t: 'callstate', s: 'ended', peer: id, reason });
@@ -492,6 +858,35 @@
     if (airPeer) { const p = airPeer; airPeer = null; try { p.destroy(); } catch (e) {} }
   }
 
+  // Found under a second name too (the id a server made up): whoever comes there is told the real one.
+  let alias = null;         // { id, note, peer, timer, wait }
+
+  function aliasStop() {
+    if (!alias) return;
+    const a = alias;
+    alias = null;
+    clearTimeout(a.timer);
+    if (a.peer) { try { a.peer.destroy(); } catch (e) {} }
+  }
+
+  function aliasConnect(a) {
+    const p = a.peer = new Peer(a.id, hostOptions({ iceServers: cfg.iceServers }));
+    p.on('open', () => { a.wait = 2000; });
+    p.on('connection', (conn) => {
+      conn.on('open', () => { conn.send(a.note); setTimeout(() => { try { conn.close(); } catch (e) {} }, 4000); });
+      conn.on('error', () => {});
+    });
+    const again = () => {
+      if (alias !== a || a.peer !== p) return;
+      a.peer = null;
+      try { p.destroy(); } catch (e) {}
+      a.timer = setTimeout(() => { if (alias === a) aliasConnect(a); }, a.wait);
+      a.wait = Math.min(60000, a.wait * 2);
+    };
+    p.on('disconnected', again);
+    p.on('error', (err) => { if (!err || err.type !== 'peer-unavailable') again(); });
+  }
+
   function airConnect() {
     const p = new Peer(airId, hostOptions(QUIET));
     airPeer = p;
@@ -536,6 +931,7 @@
     if (!m) return;
     moves.delete(xid);
     clearTimeout(m.timer);
+    clearInterval(m.beat);
     toGame({ t: 'air', s: 'moved', xid, ok, why: why || '' });
     // The last bytes still have to leave.
     setTimeout(() => { try { m.peer.destroy(); } catch (e) {} }, ok ? 1500 : 0);
@@ -565,7 +961,7 @@
         if (!b) return;
         parts.push(b);
         got += b.byteLength;
-        m.wait(20000, 'stalled');
+        m.wait(40000, 'stalled');
         if (got > size) { moveEnd(xid, false, 'size'); return; }
         toGame({ t: 'air', s: 'progress', xid, part: got / size });
         if (got === size) {
@@ -591,13 +987,23 @@
       const conn = m.peer.connect(id, { metadata: { key }, serialization: 'raw', reliable: true });
       conn.on('open', async () => {
         const dc = conn.dataChannel;
-        dc.bufferedAmountLowThreshold = 1 << 19;
-        for (let at = 0; at < data.byteLength && moves.has(xid); at += 16384) {
-          if (dc.bufferedAmount > 1 << 21) await new Promise((r) => { dc.addEventListener('bufferedamountlow', r, { once: true }); dc.addEventListener('close', r, { once: true }); });
+        dc.bufferedAmountLowThreshold = 1 << 17;
+        let at = 0;
+        let out = 0;
+        // Only what has really left counts: a slow line takes long, and that is not a stalled one.
+        m.wait(40000, 'stalled');
+        m.beat = setInterval(() => {
+          const now = at - dc.bufferedAmount;
+          if (now <= out) return;
+          out = now;
+          m.wait(40000, 'stalled');
+          toGame({ t: 'air', s: 'progress', xid, part: out / data.byteLength });
+        }, 400);
+        while (at < data.byteLength && moves.has(xid)) {
+          if (dc.bufferedAmount > 1 << 19) await new Promise((r) => { dc.addEventListener('bufferedamountlow', r, { once: true }); dc.addEventListener('close', r, { once: true }); });
           if (dc.readyState !== 'open') return;
           dc.send(data.slice(at, at + 16384));
-          m.wait(20000, 'stalled');
-          if ((at / 16384) % 8 === 0) toGame({ t: 'air', s: 'progress', xid, part: at / data.byteLength });
+          at = Math.min(data.byteLength, at + 16384);
         }
       });
       conn.on('data', (d) => {
@@ -615,7 +1021,19 @@
   window.pp = {
     airStart, airStop, airSay, airTake, airGive,
     airCancel(xid) { moveEnd(xid, false, 'cancelled'); },
+    alias(id, note) {
+      aliasStop();
+      if (id) { alias = { id, note, peer: null, timer: null, wait: 2000 }; aliasConnect(alias); }
+    },
+    /** Somebody is found under another name: the call that is being placed goes there. */
+    moved(from, to) {
+      if (callPeer === from) callPeer = to;
+      if (callTo === from) callTo = to;
+      drop(from);
+      open(to);
+    },
     start(c) {
+      aliasStop();
       cfg = c;
       hostIndex = 0;
       backoff = 2000;
@@ -663,6 +1081,12 @@
       ended(id, 'local');
     },
     camera(on) { setCam(on); },
+    /** The picture we send from now on; also in the middle of a call. */
+    quality(w, h, rate) {
+      vsize = { w, h, rate };
+      if (vcanvas && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; }
+      if (call && call.peerConnection) voiceFirst(call.peerConnection);
+    },
     /** A JPEG frame (base64) of the game's view, drawn into the outgoing video. */
     frame(b64) {
       if (!vctx || !camOn || frameBusy) return;
@@ -682,12 +1106,31 @@
       cfg.noise = noise;
       changeMic().catch((e) => log('microphone: ' + e));
     },
+    noteRecord, noteFinish, noteDrop, notePlay, noteStop,
+    filmStart, filmDrop, filmEnd, film: filmFrame, clipPlay, clipStop,
+    clipPause(on) { if (clip) { if (on) clip.v.pause(); else { if (clip.v.ended) clip.v.currentTime = 0; clip.v.play().catch(() => {}); } } },
+    clipSeek(at) { if (clip) clip.v.currentTime = at; },
+    notePause(on) { if (heard) { if (on) heard.a.pause(); else heard.a.play().catch(noteStop); } },
+    /** Paints one emoji with the computer's own font. */
+    emoji(e) {
+      const c = document.createElement('canvas');
+      c.width = 96;
+      c.height = 96;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      let px = 78;
+      const font = () => { g.font = px + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'; };
+      font();
+      let m = g.measureText(e);
+      const big = Math.max(m.actualBoundingBoxLeft + m.actualBoundingBoxRight, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
+      if (big > 0) { px = Math.min(110, px * 92 / big); font(); m = g.measureText(e); }
+      g.fillText(e, 48 - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, 48 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+      toGame({ t: 'emoji', e, png: c.toDataURL('image/png').split(',')[1] });
+    },
     tryMic(on) { trialOn = !!on; if (on) trialStart(); else trialEnd(); },
     hearMic() { trialHear(); },
     volume(v) {
       cfg.volume = v;
-      const el = document.getElementById('remote');
-      if (el) el.volume = v;
+      voice().volume = v;
     },
   };
 

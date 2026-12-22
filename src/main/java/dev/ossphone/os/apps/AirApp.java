@@ -10,6 +10,7 @@ import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
+import dev.ossphone.os.PhotoRoll;
 import dev.ossphone.os.Ui;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -17,8 +18,6 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.awt.geom.Ellipse2D;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +26,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /** Air: players with this phone within 100 blocks. Add them as friends, and share photos, notes, places and contacts. */
 public final class AirApp implements PhoneApp {
@@ -444,13 +442,9 @@ public final class AirApp implements PhoneApp {
       List<Row> out = new ArrayList<>();
       switch (kind) {
          case PHOTO -> {
-            try (Stream<Path> s = Files.list(Device.get().photoDir())) {
-               s.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*\\.(png|jpe?g)")).map(p -> new Object[]{p, p.toFile().lastModified()})
-                  .sorted((a, b) -> Long.compare((Long)b[1], (Long)a[1])).limit(60)
-                  .forEach(o -> out.add(new Row("", "", (Path)o[0], AirItem.photo((Path)o[0]))));
-            } catch (IOException | RuntimeException e) {
-               // No photos yet.
-            }
+            // First a tile that picks from the computer.
+            out.add(new Row("", "", null, null));
+            PhotoRoll.all().stream().limit(60).forEach(f -> out.add(new Row("", "", f, AirItem.photo(f))));
          }
          case NOTE -> NotesApp.texts().forEach(t -> {
             String[] lines = t.strip().split("\n", 2);
@@ -494,7 +488,9 @@ public final class AirApp implements PhoneApp {
             continue;
          }
 
-         if (photos) {
+         if (photos && r.photo == null) {
+            fromComputer(g, os, x, y, cell);
+         } else if (photos) {
             g.drawImage(this.thumb(r.photo), (int)x, (int)y, (int)Math.ceil(cell), (int)Math.ceil(cell), null);
          } else {
             this.symbol(g, this.picking, Ui.MARGIN + 24.0F, y + 38.0F, 42.0F);
@@ -508,6 +504,13 @@ public final class AirApp implements PhoneApp {
 
          float hitY = Math.max(y, listTop);
          this.hits.add(x, hitY, photos ? cell : PhoneOS.W, Math.min(y + h, listEnd) - hitY, () -> {
+            if (r.item == null) {
+               String to = this.person;
+               PhotoRoll.bring(added -> added.forEach(f -> air.send(to, AirItem.photo(f))));
+               this.picking = null;
+               return;
+            }
+
             air.send(this.person, r.item);
             this.picking = null;
             this.person = null;
@@ -518,6 +521,14 @@ public final class AirApp implements PhoneApp {
       if (this.rows.isEmpty()) {
          Ui.center(g, os.fonts.semibold(22.0F), Ui.LABEL, "Nothing here yet", PhoneOS.W * 0.5F, 520.0F);
       }
+   }
+
+   /** The tile that opens the computer's file picker. */
+   static void fromComputer(Graphics2D g, PhoneOS os, float x, float y, float cell) {
+      g.setColor(Ui.GROUPED_BG);
+      g.fillRect((int)x, (int)y, (int)Math.ceil(cell), (int)Math.ceil(cell));
+      Icons.PLUS.draw(g, x + cell * 0.5F, y + cell * 0.4F, 40.0F, Ui.BLUE);
+      Ui.center(g, os.fonts.semibold(16.0F), Ui.BLUE, "From computer", x + cell * 0.5F, y + cell * 0.76F);
    }
 
    // ------------------------------------------------------------ what others ask

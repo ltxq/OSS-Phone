@@ -26,17 +26,18 @@ import java.util.Map;
 public final class AppStoreApp implements PhoneApp {
    private static final String[] TABS = {"Today", "Games", "Apps", "Search"};
    private static final Icons.Glyph[] TAB_ICONS = {Icons.TODAY, Icons.ROCKET, Icons.LAYERS, Icons.MAGNIFIER};
-   private static final Map<String, String[]> INFO = Map.of(
-      "tiktok", new String[]{"Short videos, made for you", "Entertainment"},
-      "metube", new String[]{"Search and watch videos", "Entertainment"},
-      "browser", new String[]{"The web, right in your hand", "Utilities"},
-      "music", new String[]{"Your songs, and a remote", "Music"},
-      "weather", new String[]{"The sky above your world", "Weather"},
-      "air", new String[]{"Friends within 100 blocks", "Social"},
-      "rush", new String[]{"Run the rails as yourself", "Games"},
-      "maps", new String[]{"Remembers where you go", "Navigation"},
-      "notes", new String[]{"Write it down, keep it safe", "Productivity"},
-      "calculator", new String[]{"Quick sums, done right", "Utilities"}
+   private static final Map<String, String[]> INFO = Map.ofEntries(
+      Map.entry("tiktok", new String[]{"Short videos, made for you", "Entertainment"}),
+      Map.entry("metube", new String[]{"Search and watch videos", "Entertainment"}),
+      Map.entry("browser", new String[]{"The web, right in your hand", "Utilities"}),
+      Map.entry("music", new String[]{"Your songs, and a remote", "Music"}),
+      Map.entry("weather", new String[]{"The sky above your world", "Weather"}),
+      Map.entry("air", new String[]{"Friends within 100 blocks", "Social"}),
+      Map.entry("rush", new String[]{"Run the rails as yourself", "Games"}),
+      Map.entry("pool", new String[]{"Eight-ball with a friend", "Games"}),
+      Map.entry("maps", new String[]{"Remembers where you go", "Navigation"}),
+      Map.entry("notes", new String[]{"Write it down, keep it safe", "Productivity"}),
+      Map.entry("calculator", new String[]{"Quick sums, done right", "Utilities"})
    );
    /** Where the tab bar starts. */
    private static final float LIST_END = 958.0F;
@@ -140,7 +141,7 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    private static boolean game(PhoneOS.AppEntry e) {
-      return e.id.equals("rush");
+      return e.id.equals("rush") || e.id.equals("pool");
    }
 
    private void apps(Graphics2D g, PhoneOS os, String title, List<PhoneOS.AppEntry> apps, float top) {

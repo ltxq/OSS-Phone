@@ -54,8 +54,40 @@ public interface Device {
    /** A small live picture of what the player sees, or null. Called every frame while the camera is open. */
    BufferedImage viewfinder();
 
+   /** For the camera app: the same, sharp enough for this zoom and more often. */
+   default BufferedImage viewfinder(float zoom) {
+      return this.viewfinder();
+   }
+
+   /** How far away things in the viewfinder are, or null; called again and again while it is wanted. */
+   default dev.ossphone.camera.Lens.Depth depth() {
+      return null;
+   }
+
+   /** The flash: never, when it is dark, always. */
+   int FLASH_OFF = 0;
+   int FLASH_AUTO = 1;
+   int FLASH_ON = 2;
+
+   /** A photo to take. {@code look} changes the finished picture. */
+   record Shot(float zoom, int flash, boolean portrait, java.util.function.UnaryOperator<BufferedImage> look) {
+   }
+
    /** Takes a photo of the game (without the phone and HUD); done gets the saved file, or null. */
-   void takePhoto(float zoom, Consumer<Path> done);
+   void takePhoto(Shot shot, Consumer<Path> done);
+
+   /** Turns the view once along the horizon and puts the pictures together. */
+   default void takePanorama(java.util.function.UnaryOperator<BufferedImage> look, Consumer<Path> done) {
+      done.accept(null);
+   }
+
+   /** The next frame, as sharp as it is, without the phone (any thread). For many photos one after the other. */
+   default void snap(Consumer<BufferedImage> done) {
+   }
+
+   /** Every frame of the viewfinder goes there too, one after the other, at least so high; null: no more. */
+   default void film(java.util.function.ObjLongConsumer<BufferedImage> to, int height) {
+   }
 
    /** Width / height of the photos takePhoto saves (3:4 upright, wider when the phone is sideways). */
    default void photoAspect(float aspect) {

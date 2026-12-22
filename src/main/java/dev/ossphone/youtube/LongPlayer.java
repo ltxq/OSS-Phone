@@ -426,7 +426,7 @@ public final class LongPlayer {
          s.createContext(secret + "player.js", ex -> file(ex, "player.js", "text/javascript; charset=utf-8"));
          s.createContext(secret + "state", this::onState);
          s.createContext(secret + "frame", this::onFrame);
-         s.start();
+         dev.ossphone.comms.LocalHttp.start(s);
          this.server = s;
          this.frameNumber = 0L;
          return "http://127.0.0.1:" + s.getAddress().getPort() + secret + "player.html";

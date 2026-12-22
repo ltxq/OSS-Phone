@@ -45,6 +45,10 @@ public final class OssConfig {
    private java.util.Map<String, String> peopleTones;
    /** The front camera of a video call blurs what is behind the player. */
    private boolean blurBackground;
+   /** The newest first. */
+   private java.util.List<String> recentEmoji;
+   /** Video calls: 0 = low, 1 = medium, 2 = high (see comms/VideoQuality). */
+   private int callQuality = 2;
    /** How the phone is held, upright and sideways (see render/Hold); null = as it always was. */
    private float[] upright;
    private float[] sideways;
@@ -52,6 +56,11 @@ public final class OssConfig {
    /** A picture (from Photos or the computer) is the wallpaper; it is kept in {@link #customWallpaperFile()}. */
    private boolean customWallpaper;
    private long wallpaperStamp;
+   /** The lock screen has a wallpaper of its own (the three below); otherwise it shows the home screen's. */
+   private boolean ownLock;
+   private int lockWallpaper;
+   private boolean lockCustom;
+   private long lockStamp;
    /** App ids on the home screen; null means the default set (everything except TikTok). */
    private java.util.List<String> installed;
    /** Apps that come with the phone; the rest are installed from the App Store. */
@@ -260,6 +269,31 @@ public final class OssConfig {
       }
    }
 
+   public synchronized java.util.List<String> recentEmoji() {
+      return this.recentEmoji == null ? java.util.List.of() : java.util.List.copyOf(this.recentEmoji);
+   }
+
+   public synchronized void usedEmoji(String emoji) {
+      java.util.List<String> now = new java.util.ArrayList<>(this.recentEmoji());
+      if (!now.isEmpty() && now.get(0).equals(emoji)) {
+         return;
+      }
+
+      now.remove(emoji);
+      now.add(0, emoji);
+      this.recentEmoji = now.size() > 40 ? new java.util.ArrayList<>(now.subList(0, 40)) : now;
+      this.save();
+   }
+
+   public int callQuality() {
+      return Math.max(0, Math.min(2, this.callQuality));
+   }
+
+   public void setCallQuality(int quality) {
+      this.callQuality = Math.max(0, Math.min(2, quality));
+      this.save();
+   }
+
    public int tiktokQuality() {
       return Math.max(0, Math.min(2, this.tiktokQuality));
    }
@@ -287,35 +321,93 @@ public final class OssConfig {
       this.save();
    }
 
+   /** The painted wallpaper of the lock or the home screen. */
+   public int wallpaper(boolean lock) {
+      return Math.floorMod(lock && this.ownLock ? this.lockWallpaper : this.wallpaper, 3);
+   }
+
    public int wallpaper() {
-      return Math.floorMod(this.wallpaper, 3);
+      return this.wallpaper(false);
    }
 
-   public static Path customWallpaperFile() {
-      return FabricLoader.getInstance().getConfigDir().resolve("ossphone-wallpaper.png");
+   /** The file of a picture as wallpaper; the lock screen's own, or the home screen's (which the lock screen may share). */
+   public Path customWallpaperFile(boolean lock) {
+      return FabricLoader.getInstance().getConfigDir().resolve(lock && this.ownLock ? "ossphone-wallpaper-lock.png" : "ossphone-wallpaper.png");
    }
 
-   public boolean customWallpaper() {
-      return this.customWallpaper && java.nio.file.Files.exists(customWallpaperFile());
+   public boolean customWallpaper(boolean lock) {
+      return (lock && this.ownLock ? this.lockCustom : this.customWallpaper) && Files.exists(this.customWallpaperFile(lock));
    }
 
-   /** Changes whenever a new picture is set, so the phone reloads it. */
-   public long wallpaperStamp() {
-      return this.wallpaperStamp;
+   /** Different for every wallpaper there was, so the phone knows when to load it again. */
+   public long wallpaperKey(boolean lock) {
+      return this.customWallpaper(lock) ? -1L - (lock && this.ownLock ? this.lockStamp : this.wallpaperStamp) : this.wallpaper(lock);
    }
 
-   /** Any thread: makes a picture the wallpaper (cropped to the screen and saved). */
-   public synchronized void setCustomWallpaper(java.awt.image.BufferedImage picture) throws java.io.IOException {
+   /** From now on a change of the home screen leaves the lock screen as it is. */
+   private void splitLock() throws IOException {
+      if (this.ownLock) {
+         return;
+      }
+
+      boolean custom = this.customWallpaper(true);
+      Path home = this.customWallpaperFile(false);
+      this.ownLock = true;
+      this.lockWallpaper = this.wallpaper;
+      this.lockCustom = custom;
+      this.lockStamp = this.wallpaperStamp;
+      if (custom) {
+         try {
+            Files.copy(home, this.customWallpaperFile(true), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+         } catch (IOException e) {
+            this.ownLock = false;
+            throw e;
+         }
+      }
+   }
+
+   /** Any thread: makes a picture the wallpaper of one screen or both (cropped to the screen and saved). */
+   public synchronized void setCustomWallpaper(java.awt.image.BufferedImage picture, boolean lock, boolean home) throws IOException {
       java.awt.image.BufferedImage fitted = dev.ossphone.os.Wallpapers.fit(picture, 1024, 2184);
-      javax.imageio.ImageIO.write(fitted, "png", customWallpaperFile().toFile());
-      this.customWallpaper = true;
-      this.wallpaperStamp = System.currentTimeMillis();
+      long stamp = Math.max(System.currentTimeMillis(), Math.max(this.wallpaperStamp, this.lockStamp) + 1L);
+      if (lock && home) {
+         this.ownLock = false;
+      } else {
+         this.splitLock();
+      }
+
+      javax.imageio.ImageIO.write(fitted, "png", this.customWallpaperFile(!home).toFile());
+      if (home) {
+         this.customWallpaper = true;
+         this.wallpaperStamp = stamp;
+      } else {
+         this.lockCustom = true;
+         this.lockStamp = stamp;
+      }
+
       this.save();
    }
 
-   public void setWallpaper(int wallpaper) {
-      this.customWallpaper = false;
-      this.wallpaper = Math.floorMod(wallpaper, 3);
+   public synchronized void setWallpaper(int wallpaper, boolean lock, boolean home) {
+      if (lock && home) {
+         this.ownLock = false;
+      } else {
+         try {
+            this.splitLock();
+         } catch (IOException e) {
+            OssPhone.LOGGER.warn("Could not give the lock screen its own wallpaper", e);
+            return;
+         }
+      }
+
+      if (home) {
+         this.customWallpaper = false;
+         this.wallpaper = Math.floorMod(wallpaper, 3);
+      } else {
+         this.lockCustom = false;
+         this.lockWallpaper = Math.floorMod(wallpaper, 3);
+      }
+
       this.save();
    }
 
