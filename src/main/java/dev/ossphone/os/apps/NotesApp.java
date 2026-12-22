@@ -132,7 +132,7 @@ public final class NotesApp implements PhoneApp {
       all.sort((a, b) -> Long.compare(b.edited, a.edited));
       float y = 190.0F - this.scrollY;
       if (!all.isEmpty()) {
-         Ui.card(g, y, 84.0F * all.size(), Color.WHITE);
+         Ui.card(g, y, 84.0F * all.size(), Ui.CARD);
       }
 
       for (int i = 0; i < all.size(); i++) {
@@ -164,7 +164,7 @@ public final class NotesApp implements PhoneApp {
       }
 
       // Bottom bar.
-      g.setColor(new Color(247, 247, 247, 245));
+      g.setColor(Ui.BAR);
       g.fillRect(0, 976, PhoneOS.W, PhoneOS.H - 976);
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 976, PhoneOS.W, 1);
@@ -178,7 +178,7 @@ public final class NotesApp implements PhoneApp {
    }
 
    private void editor(Graphics2D g, PhoneOS os) {
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       Icons.CHEVRON_LEFT.draw(g, 26.0F, 96.0F, 26.0F, ACCENT);
       Ui.text(g, os.fonts.regular(22.0F), ACCENT, "Notes", 42.0F, 104.0F);

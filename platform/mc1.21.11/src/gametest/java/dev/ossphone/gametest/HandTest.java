@@ -121,7 +121,7 @@ public final class HandTest extends CallTest {
          this.unlock();
          this.app("settings");
          context.waitTicks(20);
-         this.tap(300.0F, 364.0F + 58.0F * 1.5F);
+         this.tap(300.0F, 678.0F + 58.0F * 0.5F);
          context.waitTicks(6);
          this.key(InputConstants.KEY_Z, 30);
          this.shot("hand_setting");

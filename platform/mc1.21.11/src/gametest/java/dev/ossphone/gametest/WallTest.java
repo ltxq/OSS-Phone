@@ -78,7 +78,7 @@ public final class WallTest extends CallTest {
          this.unlock();
          this.app("settings");
          this.key(InputConstants.KEY_Z, 30);
-         this.tap(256.0F, 364.0F + 58.0F * 3.5F);
+         this.tap(256.0F, 364.0F + 58.0F * 2.5F);
          context.waitTicks(15);
          this.shot("wall_page");
          // Lock Screen, then Graphite.

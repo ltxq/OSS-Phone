@@ -33,7 +33,7 @@ final class HoldPage {
    private static final float HIGH = (float)Math.tan(Math.toRadians(35.0));
    private static final float DEPTH = 0.68F;
    private static final Color LIMIT = new Color(255, 149, 0);
-   private static final Color TRACK = new Color(0xE3E3E8);
+   private static final Color TRACK = Ui.TRACK;
    private static final Color SKIN = new Color(0xB98A6A);
 
    /** Sideways of the hand (x, tilt, turn) counts towards the hand that holds it. */
@@ -122,13 +122,13 @@ final class HoldPage {
       String says = this.atLimit ? "That's as far as it goes" : (this.side ? "Drag the phone. Yours follows when it is sideways." : "Drag the phone. The real one moves along.");
       Ui.center(g, os.fonts.regular(16.0F), this.atLimit ? new Color(214, 108, 0) : Ui.SECONDARY, says, PhoneOS.W * 0.5F, 484.0F);
       this.presets(g, os, way);
-      Ui.card(g, SLIDER_Y - 10.0F, SLIDER_H * SLIDERS.length + 16.0F, Color.WHITE);
+      Ui.card(g, SLIDER_Y - 10.0F, SLIDER_H * SLIDERS.length + 16.0F, Ui.CARD);
       for (int i = 0; i < SLIDERS.length; i++) {
          this.slider(g, os, i, way);
       }
 
       boolean changed = !way.equals(Way.USUAL);
-      Ui.card(g, 924.0F, 58.0F, Color.WHITE);
+      Ui.card(g, 924.0F, 58.0F, Ui.CARD);
       Ui.center(g, os.fonts.regular(21.0F), changed ? Ui.RED : Ui.TERTIARY, this.side ? "Reset Sideways" : "Reset Upright", PhoneOS.W * 0.5F, 960.0F);
       if (changed) {
          this.hits.add(Ui.INSET, 924.0F, PhoneOS.W - Ui.INSET * 2.0F, 58.0F, () -> this.set(Way.USUAL, true));
@@ -138,7 +138,7 @@ final class HoldPage {
    private void tabs(Graphics2D g, PhoneOS os) {
       g.setColor(TRACK);
       g.fill(Ui.round(20.0F, 132.0F, 472.0F, 46.0F, 14.0F));
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.CHOSEN);
       g.fill(Ui.round(this.side ? 257.0F : 23.0F, 135.0F, 232.0F, 40.0F, 12.0F));
       Ui.center(g, os.fonts.semibold(19.0F), Ui.LABEL, "Upright", 139.0F, 162.0F);
       Ui.center(g, os.fonts.semibold(19.0F), Ui.LABEL, "Sideways", 373.0F, 162.0F);
@@ -339,7 +339,7 @@ final class HoldPage {
    private void presets(Graphics2D g, PhoneOS os, Way way) {
       for (Preset p : Preset.values()) {
          float x = 20.0F + p.ordinal() * 120.0F;
-         g.setColor(Color.WHITE);
+         g.setColor(Ui.CARD);
          g.fill(Ui.round(x, 500.0F, 112.0F, 86.0F, 16.0F));
          Rectangle2D.Float at = new Rectangle2D.Float(x + 16.0F, 509.0F, 80.0F, 45.0F);
          Graphics2D in = (Graphics2D)g.create();

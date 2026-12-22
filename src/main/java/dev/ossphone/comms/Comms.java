@@ -10,6 +10,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.ossphone.os.Device;
+import dev.ossphone.chess.Chess;
 import dev.ossphone.pool.Pool;
 import dev.ossphone.render.PhoneRenderer;
 import dev.ossphone.tiktok.web.WebEngine;
@@ -110,7 +111,8 @@ public final class Comms {
    private volatile JsonObject myProof;
    private final Air air = new Air(new AirHost());
    private boolean wasOut;
-   private final Pool pool = new Pool(new PoolLine());
+   private final Pool pool = new Pool(new GameLine("pool"));
+   private final Chess chess = new Chess(new GameLine("chess"));
    private boolean inWorld;
    private int airTicks;
    private long proofAt;
@@ -198,6 +200,9 @@ public final class Comms {
       }
 
       this.pool.tick();
+      this.chess.tick();
+      dev.ossphone.game.Quiet.tick(mc);
+      dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body()));
 
       if (this.airTicks % 100 == 0) {
          this.sessions.forEach(this::checkAccount);
@@ -903,6 +908,11 @@ public final class Comms {
                this.notifyChat(peer, "Reacted " + e + " to your message");
             }
          }
+         case "chess" -> {
+            if (s.verified) {
+               this.chess.onData(peer, d);
+            }
+         }
          case "pool" -> {
             if (s.verified) {
                this.pool.onData(peer, d);
@@ -1229,6 +1239,13 @@ public final class Comms {
       this.store.setStatus(to, m.id, CommsStore.SENT);
    }
 
+   /** The call that comes in now came during Do Not Disturb: it only shows on a phone that is out already. */
+   private volatile boolean hushed;
+
+   public boolean hushed() {
+      return this.hushed && this.call == CallState.RINGING;
+   }
+
    private void onIncoming(UUID peer) {
       this.call = CallState.RINGING;
       this.callPeer = peer;
@@ -1238,7 +1255,8 @@ public final class Comms {
       this.camOn = false;
       this.remoteCam = this.incomingVideo;
       this.callVideo = this.incomingVideo;
-      if (!dev.ossphone.game.ScreenAlerts.on()) {
+      this.hushed = dev.ossphone.game.Quiet.hushes(peer);
+      if (!this.hushed && !dev.ossphone.game.ScreenAlerts.on()) {
          // The phone comes up in the hand by itself, so that a call is not missed; the mouse stays with the game.
          Minecraft mc = Minecraft.getInstance();
          mc.execute(() -> {
@@ -1325,7 +1343,18 @@ public final class Comms {
       return this.pool;
    }
 
-   private final class PoolLine implements Pool.Line {
+   public Chess chess() {
+      return this.chess;
+   }
+
+   /** How a game reaches the friends' phones. */
+   private final class GameLine implements Pool.Line {
+      private final String app;
+
+      private GameLine(String app) {
+         this.app = app;
+      }
+
       @Override
       public void send(UUID to, JsonObject d) {
          Comms.this.sendData(to, d);
@@ -1353,12 +1382,12 @@ public final class Comms {
 
       @Override
       public void notify(String title, String body) {
-         Comms.this.notifyPhone("pool", title, body);
+         Comms.this.notifyPhone(this.app, title, body);
       }
 
       @Override
       public boolean watching() {
-         return PhoneRenderer.state().held() && PhoneRenderer.os().showing("pool");
+         return PhoneRenderer.state().held() && PhoneRenderer.os().showing(this.app);
       }
    }
 
@@ -1451,6 +1480,10 @@ public final class Comms {
 
    private void notifyPhone(String app, String title, String body) {
       try {
+         if (dev.ossphone.game.Quiet.holds(app, title, body)) {
+            return;
+         }
+
          if (dev.ossphone.game.ScreenAlerts.on()) {
             dev.ossphone.game.ScreenAlerts.show(title, body);
             dev.ossphone.os.Device.get().alert(app);

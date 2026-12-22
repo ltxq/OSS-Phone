@@ -43,7 +43,7 @@ public final class EmojiPanel {
    }
 
    public void render(Graphics2D g, PhoneOS os, Hits hits, float mx, float my, float top, Consumer<String> pick) {
-      g.setColor(new Color(238, 239, 243));
+      g.setColor(Ui.shade(0xFFEEEFF3, 0xFF1C1C1E));
       g.fillRect(0, (int)top, PhoneOS.W, PhoneOS.H - (int)top);
       // Nothing under the panel is hit through its gaps.
       hits.add(0.0F, top, PhoneOS.W, PhoneOS.H - top, () -> {
@@ -52,7 +52,7 @@ public final class EmojiPanel {
       Font small = os.fonts.regular(24.0F);
       for (int i = 0; i < TABS.length; i++) {
          if (i == this.tab) {
-            g.setColor(new Color(210, 212, 220));
+            g.setColor(Ui.shade(0xFFD2D4DC, 0xFF48484C));
             g.fill(Ui.round(i * tw + 5.0F, top + 6.0F, tw - 10.0F, 44.0F, 14.0F));
          }
 
@@ -81,7 +81,7 @@ public final class EmojiPanel {
          }
 
          if (mx >= x && mx < x + cell && my >= Math.max(y, listTop) && my < y + cell) {
-            g.setColor(new Color(218, 220, 228));
+            g.setColor(Ui.shade(0xFFDADCE4, 0xFF3A3A3E));
             g.fill(Ui.round(x + 2.0F, y + 2.0F, cell - 4.0F, cell - 4.0F, 14.0F));
          }
 

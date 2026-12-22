@@ -51,7 +51,7 @@ public final class ScreenAlerts {
       Comms comms = Comms.get();
       Comms.CallState state = comms.callState();
       UUID peer = comms.callPeer();
-      if (state != Comms.CallState.IDLE) {
+      if (state != Comms.CallState.IDLE && !comms.hushed()) {
          String name = peer == null || comms.store() == null ? "OSS Phone" : comms.store().name(peer);
          if (state == Comms.CallState.RINGING) {
             boolean keys = !OssPhone.answerKey.isUnbound();

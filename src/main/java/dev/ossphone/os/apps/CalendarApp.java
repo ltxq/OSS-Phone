@@ -26,7 +26,7 @@ public final class CalendarApp implements PhoneApp {
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       LocalDate today = LocalDate.now();
       Icons.CHEVRON_LEFT.draw(g, 26.0F, 96.0F, 26.0F, Ui.RED);
@@ -56,9 +56,9 @@ public final class CalendarApp implements PhoneApp {
          boolean isSelected = date.equals(this.selected);
          Color text = slot % 7 == 0 || slot % 7 == 6 ? Ui.SECONDARY : Ui.LABEL;
          if (isSelected) {
-            g.setColor(isToday ? Ui.RED : Color.BLACK);
+            g.setColor(isToday ? Ui.RED : Ui.LABEL);
             g.fill(new Ellipse2D.Float(cx - 24.0F, cy - 24.0F, 48.0F, 48.0F));
-            text = Color.WHITE;
+            text = isToday ? Color.WHITE : Ui.PAGE;
          } else if (isToday) {
             text = Ui.RED;
          }
@@ -82,7 +82,7 @@ public final class CalendarApp implements PhoneApp {
       }
 
       // Bottom bar: Today.
-      g.setColor(new Color(249, 249, 249));
+      g.setColor(Ui.BAR);
       g.fillRect(0, 980, PhoneOS.W, PhoneOS.H - 980);
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 980, PhoneOS.W, 1);

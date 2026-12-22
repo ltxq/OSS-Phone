@@ -75,11 +75,16 @@ public final class MapsApp implements PhoneApp {
          this.builtAt = now;
       }
 
-      g.setColor(new Color(222, 222, 214));
+      g.setColor(Ui.shade(0xFFDEDED6, 0xFF1E2024));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
       g.drawImage(this.image, 0, 0, PhoneOS.W, ROWS * CELL, null);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      if (Ui.dark()) {
+         g.setColor(new Color(8, 10, 18, 110));
+         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      }
+
       // The player: blue dot with a heading cone. Map up is north (-Z); yaw 0 faces south.
       float px = PhoneOS.W * 0.5F - (float)this.panX / scale * CELL;
       float py = ROWS * CELL * 0.5F - (float)this.panZ / scale * CELL;
@@ -100,10 +105,11 @@ public final class MapsApp implements PhoneApp {
       g.fill(new Ellipse2D.Float(px - 15.0F, py - 15.0F, 30.0F, 30.0F));
       g.setColor(Ui.BLUE);
       g.fill(new Ellipse2D.Float(px - 11.0F, py - 11.0F, 22.0F, 22.0F));
+      this.aim(g, os, cx, cz);
       this.pins(g, os, w, cx, cz, scale);
       // Map buttons, top right.
       float bx = PhoneOS.W - 74.0F;
-      g.setColor(new Color(250, 250, 250, 235));
+      g.setColor(Ui.BAR);
       g.fill(Ui.round(bx, 80.0F, 56.0F, 168.0F, 12.0F));
       g.setColor(Ui.SEPARATOR);
       g.fillRect((int)bx, 136, 56, 1);
@@ -120,17 +126,17 @@ public final class MapsApp implements PhoneApp {
       this.hits.add(bx, 136.0F, 56.0F, 56.0F, () -> this.zoom = Math.max(0, this.zoom - 1));
       this.hits.add(bx, 192.0F, 56.0F, 56.0F, () -> this.zoom = Math.min(SCALES.length - 1, this.zoom + 1));
       // Compass.
-      g.setColor(new Color(250, 250, 250, 235));
+      g.setColor(Ui.BAR);
       g.fill(new Ellipse2D.Float(bx + 4.0F, 262.0F, 48.0F, 48.0F));
       Ui.center(g, os.fonts.semibold(18.0F), Ui.RED, "N", bx + 28.0F, 293.0F);
       // Scale bar.
       int blocks = 100 * scale;
       float barW = (float)blocks / scale * CELL / 4.0F;
-      Ui.text(g, os.fonts.semibold(14.0F), Color.BLACK, blocks / 4 + " blocks", Ui.MARGIN, 96.0F);
-      g.setColor(Color.BLACK);
+      Ui.text(g, os.fonts.semibold(14.0F), Ui.LABEL, blocks / 4 + " blocks", Ui.MARGIN, 96.0F);
+      g.setColor(Ui.LABEL);
       g.fillRect((int)Ui.MARGIN, 104, (int)barW, 3);
       // Mark this place.
-      g.setColor(new Color(250, 250, 250, 235));
+      g.setColor(Ui.BAR);
       g.fill(new Ellipse2D.Float(bx + 4.0F, 322.0F, 48.0F, 48.0F));
       Icons.PIN.draw(g, bx + 28.0F, 346.0F, 26.0F, PIN);
       this.hits.add(bx, 318.0F, 56.0F, 56.0F, () -> this.mark(w));
@@ -142,9 +148,9 @@ public final class MapsApp implements PhoneApp {
       // Bottom sheet.
       g.setColor(new Color(0, 0, 0, 30));
       g.fill(Ui.round(0.0F, SHEET_Y - 2.0F, PhoneOS.W, PhoneOS.H - SHEET_Y + 40.0F, 24.0F));
-      g.setColor(new Color(247, 247, 247));
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(0.0F, SHEET_Y, PhoneOS.W, PhoneOS.H - SHEET_Y + 40.0F, 24.0F));
-      g.setColor(new Color(200, 200, 204));
+      g.setColor(Ui.HANDLE);
       g.fill(Ui.round(PhoneOS.W * 0.5F - 24.0F, SHEET_Y + 8.0F, 48.0F, 6.0F, 3.0F));
       // Presses on the sheet stay on the sheet.
       this.hits.add(0.0F, SHEET_Y, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - SHEET_Y, () -> {
@@ -165,6 +171,38 @@ public final class MapsApp implements PhoneApp {
    }
 
    // ------------------------------------------------------------ places
+
+   /** The cross in the middle: where a new pin goes. Around the player's dot while the map is not moved. */
+   private void aim(Graphics2D g, PhoneOS os, int cx, int cz) {
+      float x = PhoneOS.W * 0.5F;
+      float y = ROWS * CELL * 0.5F;
+      boolean moved = this.panX != 0 || this.panZ != 0;
+      float from = moved ? 7.0F : 21.0F;
+      float to = from + 17.0F;
+      Path2D.Float cross = new Path2D.Float();
+      for (int i = 0; i < 4; i++) {
+         int dx = i == 0 ? 1 : i == 1 ? -1 : 0;
+         int dy = i == 2 ? 1 : i == 3 ? -1 : 0;
+         cross.moveTo(x + dx * from, y + dy * from);
+         cross.lineTo(x + dx * to, y + dy * to);
+      }
+
+      // White edges: it has to show on grass, water and snow alike.
+      g.setColor(new Color(255, 255, 255, 235));
+      g.setStroke(new BasicStroke(8.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(cross);
+      g.setColor(PIN);
+      g.setStroke(new BasicStroke(3.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(cross);
+      if (moved && this.selected == null) {
+         Font f = os.fonts.semibold(15.0F);
+         String at = "X " + cx + "   Z " + cz;
+         float w = Ui.width(g, f, at) + 24.0F;
+         g.setColor(new Color(20, 20, 24, 190));
+         g.fill(Ui.round(x - w * 0.5F, y + 38.0F, w, 30.0F, 15.0F));
+         Ui.center(g, f, Color.WHITE, at, x, y + 58.5F);
+      }
+   }
 
    private void pins(Graphics2D g, PhoneOS os, Device.World w, int cx, int cz, int scale) {
       if (this.selected != null && !Places.all().contains(this.selected)) {
@@ -263,7 +301,7 @@ public final class MapsApp implements PhoneApp {
    }
 
    private void round(Graphics2D g, float cx, float cy, Icons.Glyph glyph, Color c, boolean turned, Runnable run) {
-      g.setColor(new Color(228, 228, 233));
+      g.setColor(Ui.BUTTON);
       g.fill(new Ellipse2D.Float(cx - 27.0F, cy - 27.0F, 54.0F, 54.0F));
       AffineTransform old = g.getTransform();
       if (turned) {
@@ -295,7 +333,7 @@ public final class MapsApp implements PhoneApp {
       float top = 150.0F;
       g.setColor(new Color(0, 0, 0, 90));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      g.setColor(new Color(247, 247, 247));
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(0.0F, top, PhoneOS.W, PhoneOS.H, 24.0F));
       this.hits.add(0.0F, 0.0F, PhoneOS.W, top, () -> this.listing = false);
       this.hits.add(0.0F, top, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - top, () -> {

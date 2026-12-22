@@ -95,7 +95,7 @@ final class PhoneSounds {
       String song = null;
       float loud = 0.0F;
       Comms comms = Comms.get();
-      if (comms.callState() == Comms.CallState.RINGING && cfg().soundMode() != OssConfig.SILENT) {
+      if (comms.callState() == Comms.CallState.RINGING && !comms.hushed() && cfg().soundMode() != OssConfig.SILENT) {
          this.preview = null;
          this.ringTick++;
          if (this.ringTick % 30 < 10) {

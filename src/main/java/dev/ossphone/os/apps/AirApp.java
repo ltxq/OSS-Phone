@@ -89,7 +89,7 @@ public final class AirApp implements PhoneApp {
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       Air air = air();
       this.rings(g);
@@ -142,7 +142,7 @@ public final class AirApp implements PhoneApp {
    }
 
    private void header(Graphics2D g, PhoneOS os, Air air, Air.Mode mode) {
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, 176);
       Ui.largeTitle(g, os, "Air", 162.0F, Ui.LABEL);
       Font f = os.fonts.semibold(17.0F);
@@ -285,7 +285,7 @@ public final class AirApp implements PhoneApp {
       }
 
       float y = 850.0F;
-      g.setColor(new Color(246, 246, 248));
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, 78.0F, 18.0F));
       this.symbol(g, m.kind, Ui.INSET + 40.0F, y + 39.0F, 44.0F);
       Font tf = os.fonts.semibold(18.0F);
@@ -330,9 +330,9 @@ public final class AirApp implements PhoneApp {
    private void panel(Graphics2D g, float top, Runnable outside) {
       g.setColor(new Color(0, 0, 0, 90));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      g.setColor(new Color(247, 247, 250));
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(0.0F, top, PhoneOS.W, PhoneOS.H - top + 40.0F, 26.0F));
-      g.setColor(new Color(200, 200, 204));
+      g.setColor(Ui.HANDLE);
       g.fill(Ui.round(PhoneOS.W * 0.5F - 24.0F, top + 9.0F, 48.0F, 6.0F, 3.0F));
       this.hits.add(0.0F, 0.0F, PhoneOS.W, top, outside);
       this.hits.add(0.0F, top, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - top, () -> {
@@ -346,7 +346,7 @@ public final class AirApp implements PhoneApp {
       String[][] all = {{"Off", "Nobody. Air rests."}, {"While Open", "Everyone nearby while Air is open; friends any time."}, {"Everyone", "Anyone within " + Air.RANGE + " blocks who has this phone."}};
       for (Air.Mode m : Air.Mode.values()) {
          float y = top + 80.0F + m.ordinal() * 84.0F;
-         g.setColor(Color.WHITE);
+         g.setColor(Ui.RAISED);
          g.fill(Ui.round(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, 74.0F, 14.0F));
          Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, all[m.ordinal()][0], Ui.INSET + 18.0F, y + 32.0F);
          Ui.text(g, os.fonts.regular(15.0F), Ui.SECONDARY, all[m.ordinal()][1], Ui.INSET + 18.0F, y + 56.0F);
@@ -396,13 +396,13 @@ public final class AirApp implements PhoneApp {
       float w = PhoneOS.W - Ui.MARGIN * 2.0F;
       if (s.friend()) {
          UUID id = s.id();
-         this.button(g, os, Ui.MARGIN, y, w * 0.5F - 6.0F, "Message", new Color(226, 238, 255), Ui.BLUE, () -> {
+         this.button(g, os, Ui.MARGIN, y, w * 0.5F - 6.0F, "Message", Ui.SOFT_BLUE, Ui.BLUE, () -> {
             MessagesApp.openThread(id);
             os.openApp("messages");
          });
-         this.button(g, os, Ui.MARGIN + w * 0.5F + 6.0F, y, w * 0.5F - 6.0F, "Call", new Color(226, 238, 255), Ui.BLUE, () -> Comms.get().call(id));
+         this.button(g, os, Ui.MARGIN + w * 0.5F + 6.0F, y, w * 0.5F - 6.0F, "Call", Ui.SOFT_BLUE, Ui.BLUE, () -> Comms.get().call(id));
       } else if (s.asked() == Air.Asked.WAITING) {
-         this.button(g, os, Ui.MARGIN, y, w, "Asked — waiting for them", new Color(228, 228, 233), Ui.GRAY, () -> {
+         this.button(g, os, Ui.MARGIN, y, w, "Asked — waiting for them", Ui.BUTTON, Ui.GRAY, () -> {
          });
       } else {
          this.button(g, os, Ui.MARGIN, y, w, s.asked() == Air.Asked.DECLINED ? "Declined — Ask Again" : "Add Friend", Ui.BLUE, Color.WHITE, () -> air.addFriend(who.air()));
@@ -414,7 +414,7 @@ public final class AirApp implements PhoneApp {
       for (AirItem.Kind k : AirItem.Kind.values()) {
          float x = Ui.MARGIN + k.ordinal() * (w + 12.0F) / 4.0F;
          float bw = (w + 12.0F) / 4.0F - 12.0F;
-         g.setColor(Color.WHITE);
+         g.setColor(Ui.RAISED);
          g.fill(Ui.round(x, y, bw, 112.0F, 16.0F));
          this.symbol(g, k, x + bw * 0.5F, y + 44.0F, 48.0F);
          Ui.center(g, os.fonts.regular(16.0F), Ui.LABEL, k.name().charAt(0) + k.name().substring(1).toLowerCase(Locale.ROOT), x + bw * 0.5F, y + 96.0F);
@@ -564,7 +564,7 @@ public final class AirApp implements PhoneApp {
       this.hits.add(0.0F, 0.0F, PhoneOS.W, PhoneOS.HOME_BAR_ZONE, () -> {
       });
       float y = 340.0F;
-      g.setColor(new Color(250, 250, 252));
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(46.0F, y, PhoneOS.W - 92.0F, h, 28.0F));
       PhoneCallApp.avatar(g, os, name, PhoneOS.W * 0.5F, y + 62.0F, 38.0F);
       Font nf = os.fonts.semibold(25.0F);
@@ -582,7 +582,7 @@ public final class AirApp implements PhoneApp {
    private void answers(Graphics2D g, PhoneOS os, float h, String yes, Runnable accept, Runnable decline) {
       float y = 340.0F + h - 68.0F;
       float w = (PhoneOS.W - 92.0F - 48.0F) * 0.5F;
-      this.button(g, os, 64.0F, y, w, "Decline", new Color(228, 228, 233), Ui.LABEL, decline);
+      this.button(g, os, 64.0F, y, w, "Decline", Ui.BUTTON, Ui.LABEL, decline);
       this.button(g, os, 76.0F + w, y, w, yes, Ui.BLUE, Color.WHITE, accept);
    }
 

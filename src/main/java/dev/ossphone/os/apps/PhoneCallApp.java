@@ -69,7 +69,7 @@ public final class PhoneCallApp implements PhoneApp {
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       CommsStore store = comms().store();
       if (store == null) {
@@ -183,7 +183,7 @@ public final class PhoneCallApp implements PhoneApp {
    }
 
    private void header(Graphics2D g, PhoneOS os, String title) {
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, (int)LIST_TOP - 10);
       Ui.largeTitle(g, os, title, 162.0F, Ui.LABEL);
       netLine(g, os, Ui.MARGIN + 2, 202.0F);

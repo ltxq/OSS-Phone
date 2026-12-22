@@ -27,12 +27,28 @@ public final class Ui {
    public static final Color INDIGO = new Color(88, 86, 214);
    public static final Color PINK = new Color(255, 45, 85);
    public static final Color GRAY = new Color(142, 142, 147);
-   public static final Color LABEL = new Color(0, 0, 0);
-   public static final Color SECONDARY = new Color(60, 60, 67, 153);
-   public static final Color TERTIARY = new Color(60, 60, 67, 76);
-   public static final Color SEPARATOR = new Color(60, 60, 67, 41);
-   public static final Color GROUPED_BG = new Color(242, 242, 247);
-   public static final Color FILL = new Color(118, 118, 128, 31);
+   public static final Color LABEL = shade(0xFF000000, 0xFFFFFFFF);
+   public static final Color SECONDARY = shade(0x993C3C43, 0x99EBEBF5);
+   public static final Color TERTIARY = shade(0x4C3C3C43, 0x4CEBEBF5);
+   public static final Color SEPARATOR = shade(0x293C3C43, 0x96545458);
+   public static final Color GROUPED_BG = shade(0xFFF2F2F7, 0xFF000000);
+   public static final Color FILL = shade(0x1F767680, 0x3D767680);
+   /** Behind a whole app, a card in a list, a sheet that comes up, and the bars at the top and bottom. */
+   public static final Color PAGE = shade(0xFFFFFFFF, 0xFF000000);
+   public static final Color CARD = shade(0xFFFFFFFF, 0xFF1C1C1E);
+   public static final Color SHEET = shade(0xFFF7F7FA, 0xFF1C1C1E);
+   public static final Color BAR = shade(0xF5F9F9F9, 0xF5161618);
+   /** On a sheet: cards, grey buttons, and the little handle. */
+   public static final Color RAISED = shade(0xFFFFFFFF, 0xFF2C2C2E);
+   public static final Color BUTTON = shade(0xFFE4E4E9, 0xFF3A3A3C);
+   public static final Color HANDLE = shade(0xFFC8C8CC, 0xFF5A5A5E);
+   /** What slides in a bar, and the chosen part of a row of choices. */
+   public static final Color TRACK = shade(0xFFE3E3E8, 0xFF3A3A3C);
+   public static final Color CHOSEN = shade(0xFFFFFFFF, 0xFF636366);
+   /** A light blue behind something blue. */
+   public static final Color SOFT_BLUE = shade(0xFFE2EEFF, 0xFF14304F);
+   /** Where a picture is still to come. */
+   public static final Color BLANK = shade(0xFFE8E8EC, 0xFF242426);
    public static final Color DARK_SECONDARY = new Color(235, 235, 245, 153);
    public static final Color DARK_CARD = new Color(28, 28, 30);
    public static final Color DARK_FILL = new Color(118, 118, 128, 61);
@@ -42,6 +58,46 @@ public final class Ui {
    public static final float ROW = 58.0F;
 
    private Ui() {
+   }
+
+   private static volatile boolean dark;
+
+   /** The apps are drawn dark now. */
+   public static boolean dark() {
+      return dark;
+   }
+
+   static void dark(boolean on) {
+      dark = on;
+   }
+
+   /** What the player chose: always one of them, or dark at night in the game. */
+   static boolean wantsDark() {
+      try {
+         int look = dev.ossphone.OssConfig.get().look();
+         return look == 1 || look == 2 && Device.get().world().night();
+      } catch (RuntimeException | LinkageError e) {
+         return false;
+      }
+   }
+
+   /** A color that is another one while the phone is dark (both as ARGB). */
+   public static Color shade(int light, int dark) {
+      return new Shade(light, dark);
+   }
+
+   private static final class Shade extends Color {
+      private final int night;
+
+      private Shade(int light, int night) {
+         super(light, true);
+         this.night = night;
+      }
+
+      @Override
+      public int getRGB() {
+         return dark ? this.night : super.getRGB();
+      }
    }
 
    /** Smooth letters and edges, for drawing outside the phone's own screen. */
@@ -255,7 +311,7 @@ public final class Ui {
 
    /** On/off switch, 66 x 40, top-left at (x, y). */
    public static void toggle(Graphics2D g, float x, float y, boolean on) {
-      g.setColor(on ? GREEN : new Color(120, 120, 128, 41));
+      g.setColor(on ? GREEN : new Color(120, 120, 128, dark ? 90 : 41));
       g.fill(round(x, y, 66.0F, 40.0F, 20.0F));
       g.setColor(new Color(0, 0, 0, 30));
       float kx = on ? x + 28.0F : x + 2.0F;
@@ -279,6 +335,7 @@ public final class Ui {
    /** Bottom tab bar with symbols and labels. */
    public static void tabBar(Graphics2D g, PhoneOS os, String[] labels, Icons.Glyph[] glyphs, int selected, Color accent, boolean dark) {
       float top = 958.0F;
+      dark |= Ui.dark;
       g.setColor(dark ? new Color(18, 18, 18, 245) : new Color(249, 249, 249, 245));
       g.fillRect(0, (int)top, PhoneOS.W, PhoneOS.H - (int)top);
       g.setColor(dark ? new Color(255, 255, 255, 30) : new Color(0, 0, 0, 40));

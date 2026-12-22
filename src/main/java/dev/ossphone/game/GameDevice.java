@@ -88,6 +88,11 @@ public final class GameDevice implements Device {
    }
 
    @Override
+   public boolean quiet() {
+      return Quiet.on();
+   }
+
+   @Override
    public float health() {
       return this.health;
    }

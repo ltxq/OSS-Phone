@@ -35,6 +35,7 @@ public final class AppStoreApp implements PhoneApp {
       Map.entry("air", new String[]{"Friends within 100 blocks", "Social"}),
       Map.entry("rush", new String[]{"Run the rails as yourself", "Games"}),
       Map.entry("pool", new String[]{"Eight-ball with a friend", "Games"}),
+      Map.entry("chess", new String[]{"Your move, or a friend's", "Games"}),
       Map.entry("maps", new String[]{"Remembers where you go", "Navigation"}),
       Map.entry("notes", new String[]{"Write it down, keep it safe", "Productivity"}),
       Map.entry("calculator", new String[]{"Quick sums, done right", "Utilities"})
@@ -56,7 +57,7 @@ public final class AppStoreApp implements PhoneApp {
       this.hits.clear();
       this.scrollMax = 0.0F;
       this.finishInstalls(os);
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       switch (this.tab) {
          case 1 -> this.apps(g, os, "Games", os.optionalApps().stream().filter(AppStoreApp::game).toList(), 186.0F);
@@ -141,7 +142,7 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    private static boolean game(PhoneOS.AppEntry e) {
-      return e.id.equals("rush") || e.id.equals("pool");
+      return e.id.equals("rush") || e.id.equals("pool") || e.id.equals("chess");
    }
 
    private void apps(Graphics2D g, PhoneOS os, String title, List<PhoneOS.AppEntry> apps, float top) {
@@ -219,14 +220,14 @@ public final class AppStoreApp implements PhoneApp {
          float cx = x + 42.0F;
          float cy = y + 18.0F;
          g.setStroke(new BasicStroke(3.0F));
-         g.setColor(onDark ? new Color(255, 255, 255, 80) : new Color(0, 0, 0, 30));
+         g.setColor(onDark ? new Color(255, 255, 255, 80) : Ui.FILL);
          g.draw(new Ellipse2D.Float(cx - 15.0F, cy - 15.0F, 30.0F, 30.0F));
          g.setColor(onDark ? Color.WHITE : Ui.BLUE);
          g.draw(new Arc2D.Float(cx - 15.0F, cy - 15.0F, 30.0F, 30.0F, 90.0F, -360.0F * t, Arc2D.OPEN));
          g.fill(Ui.round(cx - 5.0F, cy - 5.0F, 10.0F, 10.0F, 2.0F));
       } else {
          boolean have = os.installed(e.id);
-         g.setColor(onDark ? new Color(255, 255, 255, 60) : new Color(118, 118, 128, 30));
+         g.setColor(onDark ? new Color(255, 255, 255, 60) : Ui.FILL);
          g.fill(Ui.round(x, y, 84.0F, 36.0F, 18.0F));
          Ui.center(g, os.fonts.bold(18.0F), onDark ? Color.WHITE : Ui.BLUE, have ? "OPEN" : "GET", x + 42.0F, y + 25.0F);
          if (tappable) {

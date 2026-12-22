@@ -124,6 +124,7 @@ public final class PhoneOS {
       this.add("music", "Music", new dev.ossphone.os.apps.MusicApp(), true);
       this.add("rush", "Rush", new dev.ossphone.os.apps.RushApp(), true);
       this.add("pool", "Pool", new dev.ossphone.os.apps.PoolApp(), true);
+      this.add("chess", "Chess", new dev.ossphone.os.apps.ChessApp(), true);
       this.add("store", "Store", new AppStoreApp(), false);
       this.add("camera", "Camera", new CameraApp(), false);
       this.add("photos", "Photos", new PhotosApp(), false);
@@ -153,7 +154,7 @@ public final class PhoneOS {
       try {
          return OssConfig.get().installed(id);
       } catch (RuntimeException | LinkageError var2) {
-         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush") && !id.equals("pool");
+         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush") && !id.equals("pool") && !id.equals("chess");
       }
    }
 
@@ -197,6 +198,7 @@ public final class PhoneOS {
    // ------------------------------------------------------------------ drawing
 
    public synchronized void render(Graphics2D g, float mx, float my) {
+      Ui.dark(Ui.wantsDark());
       this.callScreen.update();
       if (this.callScreen.covering()) {
          g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -270,12 +272,12 @@ public final class PhoneOS {
             }
          }
 
-         boolean darkApp = shown != null && shown.app().darkStatusBar() && t > 0.5F;
+         boolean darkApp = shown != null && (Ui.dark() || shown.app().darkStatusBar()) && t > 0.5F;
          if (shown == null || !shown.app().drawsOwnStatusBar() || !fullApp) {
             this.drawStatusBar(g, shown == null || darkApp || t < 0.5F);
          }
 
-         this.drawHomeBar(g, shown != null && !shown.app().darkStatusBar() && t > 0.5F);
+         this.drawHomeBar(g, shown != null && !darkApp && t > 0.5F);
       }
 
       for (AppEntry e : this.all) {
@@ -433,7 +435,7 @@ public final class PhoneOS {
    private BufferedImage snapshot(AppEntry e, BufferedImage reuse, double scale) {
       BufferedImage img = this.newLayer(reuse, scale);
       Graphics2D g = layerGraphics(img, scale);
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, W, H);
       e.app().render(g, -1000.0F, -1000.0F, this);
       g.dispose();
@@ -463,7 +465,7 @@ public final class PhoneOS {
 
    /** The app window between its icon (t = 0) and full screen (t = 1), shrunk and moved by a home-bar drag. */
    private void drawAppWindow(Graphics2D g, AppEntry entry, float t, double scale) {
-      int hash = entry.app().stateHash() + this.fonts.revision() * 8191;
+      int hash = entry.app().stateHash() + this.fonts.revision() * 8191 + (Ui.dark() ? 77 : 0);
       if (this.appLayer == null || this.appLayerEntry != entry || this.appLayerHash != hash || this.appLayer.getWidth() != (int)Math.ceil(W * scale)) {
          this.appLayer = this.snapshot(entry, this.appLayer, scale);
          this.appLayerEntry = entry;
@@ -592,7 +594,7 @@ public final class PhoneOS {
          java.awt.geom.AffineTransform old = g.getTransform();
          g.setColor(new Color(0, 0, 0, 40));
          g.fill(Ui.round(x, y + 4.0F, w, BANNER_H, 28.0F));
-         g.setColor(new Color(246, 246, 248, 240));
+         g.setColor(Ui.shade(0xF0F6F6F8, 0xF0262629));
          g.fill(Ui.round(x, y, w, BANNER_H, 28.0F));
          AppEntry entry = this.all.stream().filter(e -> e.id.equals(note.app())).findFirst().orElse(null);
          g.translate(x + 16.0F, y + 22.0F);
@@ -637,9 +639,9 @@ public final class PhoneOS {
       Note note = this.banner;
       if (note != null && this.bannerOutAt == 0L && y >= top && y <= top + BANNER_H && x >= left && x <= left + w) {
          this.bannerOutAt = System.nanoTime();
-         if (note.app().equals("pool") && !this.installed("pool")) {
+         if ((note.app().equals("pool") || note.app().equals("chess")) && !this.installed(note.app())) {
             // A friend asks for a game: answering is getting it.
-            this.setInstalled("pool", true);
+            this.setInstalled(note.app(), true);
          }
 
          if (this.all.stream().anyMatch(e -> e.id.equals(note.app()) && (!e.optional || this.installed(e.id)))) {
@@ -664,6 +666,9 @@ public final class PhoneOS {
       String time = LocalDateTime.now().format(CLOCK);
       Ui.center(g, this.fonts.semibold(22.0F), fg, time, 88.0F, 46.0F);
       g.setColor(fg);
+      if (Device.get().quiet()) {
+         g.fill(Ui.crescent(141.0F, 38.0F, 8.5F));
+      }
 
       // Signal bars.
       for (int i = 0; i < 4; i++) {
@@ -1074,7 +1079,7 @@ public final class PhoneOS {
             g.setColor(new Color(0, 0, 0, 60));
             g.fill(Ui.round(x, y + 6.0F, cw, ch, 70.0F * s));
             BufferedImage snap = this.snaps.get(e);
-            int hash = e.app().stateHash() + this.fonts.revision() * 8191;
+            int hash = e.app().stateHash() + this.fonts.revision() * 8191 + (Ui.dark() ? 77 : 0);
             boolean stale = snap == null || snap.getWidth() != (int)Math.ceil(W * scale)
                || !Integer.valueOf(hash).equals(this.snapHash.get(e)) && System.nanoTime() - this.snapAt > 300_000_000L;
             if (stale && (snap == null || !refreshed)) {
@@ -1478,7 +1483,7 @@ public final class PhoneOS {
    /** Changes whenever the screen should be drawn again. */
    public synchronized int stateHash() {
       long now = System.nanoTime();
-      int h = (this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode()) + this.fonts.revision() * 8191;
+      int h = (this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode()) + this.fonts.revision() * 8191 + (Ui.wantsDark() ? 77 : 0) + (Device.get().quiet() ? 13 : 0);
       h = 31 * h + AppIcons.made() + Emoji.made() * 127;
       h = 31 * h + this.callScreen.stateHash() + dev.ossphone.comms.Comms.get().revision();
       h = 31 * h + Math.round(this.barOffset) + (this.landscapeActive() ? 101 : 0);

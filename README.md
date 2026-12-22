@@ -42,7 +42,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Air**: finds players within 100 blocks on the same server who have OSS Phone too: add them as friends, and share
   photos, notes, places on the map and contacts (not game items). The other player always has to accept
 - **Maps**: a live map that remembers where you have been, for each world and dimension, also while the phone is put
-  away. Pins mark places; `<minecraft>/ossphone/maps` holds it all
+  away. Pins mark places (the cross in the middle shows where a new one goes); `<minecraft>/ossphone/maps` holds it all
 - **Rush** (Minecart Rush; Store > Games): run down three lanes of rails as yourself, in your own skin, through a ravine,
   a mine, the Nether and the End, with a Warden on your heels: bump into something and it catches up. Magnet, jump boots, nether star, elytra and totem help on the way; the gold improves
   them in the game's shop. Arrow keys or mouse swipes, and Minecraft's own music (Pigstep in the Nether); music and sounds each have a volume bar. It pauses when
@@ -51,6 +51,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Pool** (Store > Games): eight-ball on a phone turned sideways, against the bot (Easy, Normal, Hard) or a friend from
   Contacts, whichever Minecraft version they play. Drag to aim, pull the bar on the left and let go to shoot; the white
   dot at the right is where the cue hits. A friend needs OSS Phone 0.7.0-beta.4 or newer; the game waits if one of you drops out
+- **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend
+  from Contacts, whichever Minecraft version they play. Tap or drag a piece; the dots show where it may go. A friend needs
+  OSS Phone 0.7.0-beta.6 or newer; the game waits if one of you drops out
 - **Weather**, **Clock**, **Calendar**, **Notes**, **Calculator**, **Settings**, and **Store**, where the
   optional apps are installed and removed
 
@@ -72,6 +75,10 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - Video calls: the front camera draws your own character into a separate picture, so the game view never turns
   around; once a call connects, the mouse and keys go back to the game and you can keep playing. The picture behind you is
   sharp; Settings ▸ Blur Selfie Background softens it.
+- Settings has a search field (English or Thai words, such as "ringtone" or "โหมดมืด").
+- Settings ▸ Appearance: light, dark, or automatic (dark at night in your world).
+- Settings ▸ Do Not Disturb: off, on, or only in fights (near a boss, or against another player). Calls do not ring, messages
+  stay silent and what came in shows afterwards; people you choose may still call. A moon in the status bar says it is on.
 - Settings ▸ Notifications: calls and messages show **on the phone** (it comes up by itself when someone calls and goes
   down again if they give up) or **on the screen** as a small card while the phone is put away. Keys to answer and to hang
   up can be set there too (or in Key Binds); they have none at first.
@@ -142,6 +149,11 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
 - `pool/`: the pool game: how balls move (`Table`), rules and turns (`Game`), the bot (`Bot`), its pictures (`Look`), and
   asking and playing friends (`Pool`, over the link of `comms/`). Both phones work out every shot themselves, so `Table`
   must give the same numbers on every computer; `platform/talk.sh` compares them between two versions
+- `chess/`: rules (`Board`), the bot (`Bot`), a game as it goes (`Match`), the pieces (`Pieces`), and asking and playing
+  friends (`Chess`). Each phone checks the other's moves by the rules; what gets lost on the way is sent again
+- Light and dark: colors that differ are made with `Ui.shade` (`Ui.PAGE`, `Ui.CARD`, `Ui.LABEL`...) and change by
+  themselves; use them instead of `Color.WHITE` for anything that is not white on purpose
+- `game/Quiet`: Do Not Disturb, and when a fight is on
 - `simulate.sh` opens the phone in a window without Minecraft (`sh simulate.sh rush` starts in the game)
 - `web/`: web pages for apps. `PhonePage` is one page: pictures of it, and taps, typing and commands for it. It runs in
   the system's browser engine (`SystemWeb`): WebKit on macOS (`MacWebKit`), WebView2 on Windows (`WindowsWebView`), in

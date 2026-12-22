@@ -53,6 +53,8 @@ public final class SettingsApp implements PhoneApp {
       g.setColor(PAGE_BG);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       switch (this.page) {
+         case "look" -> this.lookPage(g, os);
+         case "quiet" -> this.quietPage(g, os);
          case "color" -> this.colorPage(g, os);
          case "hand" -> this.handPage(g, os);
          case "position" -> {
@@ -75,51 +77,409 @@ public final class SettingsApp implements PhoneApp {
       }
    }
 
-   private void mainPage(Graphics2D g, PhoneOS os, float mx, float my) {
-      Ui.largeTitle(g, os, "Settings", 150.0F, Ui.LABEL);
-      Ui.search(g, os, Ui.INSET, 172.0F, PhoneOS.W - Ui.INSET * 2.0F, "Search", false, true);
-      // Account card.
-      Device.World w = Device.get().world();
-      Ui.card(g, 240.0F, 100.0F, Color.WHITE);
-      g.setPaint(new GradientPaint(0.0F, 254.0F, new Color(170, 174, 184), 0.0F, 326.0F, new Color(120, 124, 134)));
-      g.fill(new Ellipse2D.Float(Ui.INSET + 16.0F, 254.0F, 72.0F, 72.0F));
-      String initial = w.player().isEmpty() ? "?" : w.player().substring(0, 1).toUpperCase();
-      Ui.center(g, os.fonts.semibold(32.0F), Color.WHITE, initial, Ui.INSET + 52.0F, 302.0F);
-      Ui.text(g, os.fonts.semibold(24.0F), Ui.LABEL, w.player(), Ui.INSET + 104.0F, 284.0F);
-      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Minecraft Account", Ui.INSET + 104.0F, 310.0F);
-      Icons.CHEVRON_RIGHT.draw(g, PhoneOS.W - Ui.INSET - 22.0F, 290.0F, 20.0F, Ui.TERTIARY);
+   // ------------------------------------------------------------ first page and search
 
-      float y = 364.0F;
-      Ui.card(g, y, Ui.ROW * 6.0F, Color.WHITE);
-      String color = OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
-      String hand = new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
-      String wall = cfg().customWallpaper(false) ? "Photo" : Wallpapers.NAMES[cfg().wallpaper()];
-      this.navRow(g, os, y, Ui.ORANGE, Icons.PALETTE, "Phone Color", color, "color", true);
-      this.navRow(g, os, y + Ui.ROW, Ui.BLUE, Icons.HAND, "Hold Phone In", hand, "hand", true);
-      this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.RED, Icons.FLIP, "Phone Position", HoldPage.summary(), "position", true);
-      this.navRow(g, os, y + Ui.ROW * 3.0F, Ui.TEAL, Icons.WALLPAPER, "Wallpaper", wall, "wallpaper", true);
-      this.navRow(g, os, y + Ui.ROW * 4.0F, Ui.INDIGO, Icons.GRID, "App Icons", AppIcons.pack().label, "icons", true);
-      this.navRow(g, os, y + Ui.ROW * 5.0F, Ui.GREEN, Icons.LETTERS, "Font", FONT[safe(() -> cfg().font(), 0)], "font", false);
-      y += Ui.ROW * 6.0F + 36.0F;
-      Ui.card(g, y, Ui.ROW * 4.0F, Color.WHITE);
-      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "Video Quality", null, "quality", true);
-      float by = y + Ui.ROW;
-      Ui.row(g, os, by, Ui.TEAL, Icons.PERSON, "Blur Selfie Background", null, false, true, false);
-      Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, by + (Ui.ROW - 40.0F) * 0.5F, cfg().blurBackground());
-      this.hits.add(Ui.INSET, by, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setBlurBackground(!cfg().blurBackground()));
-      this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.RED, Icons.ALARM, "Notifications", ALERTS[cfg().alerts()], "alerts", true);
-      this.navRow(g, os, y + Ui.ROW * 3.0F, Ui.PINK, Icons.SPEAKER, "Sounds & Mic", SoundsPage.summary(), "sounds", false);
-      y += Ui.ROW * 4.0F + 36.0F;
-      Ui.card(g, y, Ui.ROW, Color.WHITE);
-      this.navRow(g, os, y, Ui.GRAY, Icons.INFO, "About", null, "about", false);
+   /** The rows of the first page, card by card. */
+   private static final String[][] CARDS = {{"look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "blur"}, {"about"}};
+   private static final String[] LOOK = {"Light", "Dark", "Automatic"};
+   private static final String[] QUIET = {"Off", "On", "In Fights"};
+   private float mainScroll;
+   private float mainMax;
+   private boolean searching;
+   private String typed = "";
+   private float pressX;
+   private float pressY;
+   private float lastY;
+   private boolean pressed;
+   private boolean moved;
+
+   private static String value(String page) {
+      return switch (page) {
+         case "look" -> LOOK[cfg().look()];
+         case "color" -> OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
+         case "hand" -> new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
+         case "position" -> HoldPage.summary();
+         case "wallpaper" -> cfg().customWallpaper(false) ? "Photo" : Wallpapers.NAMES[cfg().wallpaper()];
+         case "icons" -> AppIcons.pack().label;
+         case "font" -> FONT[safe(() -> cfg().font(), 0)];
+         case "quiet" -> QUIET[cfg().quiet()];
+         case "alerts" -> ALERTS[cfg().alerts()];
+         case "sounds" -> SoundsPage.summary();
+         default -> null;
+      };
    }
 
-   private void navRow(Graphics2D g, PhoneOS os, float y, Color icon, Icons.Glyph glyph, String title, String value, String target, boolean separator) {
-      Ui.row(g, os, y, icon, glyph, title, value, true, separator, false);
-      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> {
-         this.soundsPage.open();
-         this.page = target;
+   /** Something to find: its name, more words people look for, the page it is on and, for sounds, the page in there. */
+   private record Find(String title, String words, String page, String part) {
+   }
+
+   private static final Find[] FINDS = {
+      new Find("Appearance", "dark mode light night theme automatic \u0e42\u0e2b\u0e21\u0e14\u0e21\u0e37\u0e14 \u0e18\u0e35\u0e21 \u0e2a\u0e27\u0e48\u0e32\u0e07 \u0e01\u0e25\u0e32\u0e07\u0e04\u0e37\u0e19", "look", null),
+      new Find("Phone Color", "case frame colour \u0e2a\u0e35\u0e40\u0e04\u0e23\u0e37\u0e48\u0e2d\u0e07 \u0e2a\u0e35\u0e21\u0e37\u0e2d\u0e16\u0e37\u0e2d", "color", null),
+      new Find("Wallpaper", "background picture photo lock home screen \u0e27\u0e2d\u0e25\u0e40\u0e1b\u0e40\u0e1b\u0e2d\u0e23\u0e4c \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07 \u0e23\u0e39\u0e1b", "wallpaper", null),
+      new Find("App Icons", "glass craft neon pack \u0e44\u0e2d\u0e04\u0e2d\u0e19", "icons", null),
+      new Find("Font", "letters text minecraft \u0e1f\u0e2d\u0e19\u0e15\u0e4c \u0e15\u0e31\u0e27\u0e2d\u0e31\u0e01\u0e29\u0e23", "font", null),
+      new Find("Hold Phone In", "hand left right \u0e21\u0e37\u0e2d \u0e16\u0e37\u0e2d", "hand", null),
+      new Find("Who Sees My Phone", "friends everyone nobody privacy others \u0e04\u0e19\u0e2d\u0e37\u0e48\u0e19\u0e40\u0e2b\u0e47\u0e19 \u0e04\u0e27\u0e32\u0e21\u0e40\u0e1b\u0e47\u0e19\u0e2a\u0e48\u0e27\u0e19\u0e15\u0e31\u0e27", "hand", null),
+      new Find("Phone Position", "tilt lean size move sideways upright \u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07 \u0e40\u0e2d\u0e35\u0e22\u0e07 \u0e02\u0e19\u0e32\u0e14", "position", null),
+      new Find("Do Not Disturb", "silence focus quiet dnd fight boss pvp \u0e2b\u0e49\u0e32\u0e21\u0e23\u0e1a\u0e01\u0e27\u0e19 \u0e40\u0e07\u0e35\u0e22\u0e1a", "quiet", null),
+      new Find("People Who May Call", "allow contacts do not disturb \u0e2d\u0e19\u0e38\u0e0d\u0e32\u0e15 \u0e42\u0e17\u0e23", "quiet", null),
+      new Find("Notifications", "alerts banner messages on screen \u0e41\u0e08\u0e49\u0e07\u0e40\u0e15\u0e37\u0e2d\u0e19", "alerts", null),
+      new Find("Answer Key", "call keyboard button accept \u0e1b\u0e38\u0e48\u0e21 \u0e23\u0e31\u0e1a\u0e2a\u0e32\u0e22", "alerts", null),
+      new Find("Hang Up Key", "call keyboard button decline end \u0e1b\u0e38\u0e48\u0e21 \u0e27\u0e32\u0e07\u0e2a\u0e32\u0e22", "alerts", null),
+      new Find("Sounds & Mic", "volume loud ring vibrate silent \u0e40\u0e2a\u0e35\u0e22\u0e07 \u0e2a\u0e31\u0e48\u0e19", "sounds", "main"),
+      new Find("Ringtone", "call sound music disc \u0e40\u0e2a\u0e35\u0e22\u0e07\u0e40\u0e23\u0e35\u0e22\u0e01\u0e40\u0e02\u0e49\u0e32", "sounds", "ring"),
+      new Find("Message Sound", "tone chat \u0e40\u0e2a\u0e35\u0e22\u0e07\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21", "sounds", "message"),
+      new Find("Other Alerts", "tone sound notification \u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e08\u0e49\u0e07\u0e40\u0e15\u0e37\u0e2d\u0e19", "sounds", "alert"),
+      new Find("Tap Sound", "touch click \u0e40\u0e2a\u0e35\u0e22\u0e07\u0e01\u0e14", "sounds", "tap"),
+      new Find("Ringtones for People", "contacts own tone \u0e40\u0e2a\u0e35\u0e22\u0e07\u0e40\u0e23\u0e35\u0e22\u0e01\u0e40\u0e02\u0e49\u0e32\u0e41\u0e15\u0e48\u0e25\u0e30\u0e04\u0e19", "sounds", "people"),
+      new Find("Microphone", "mic voice noise reduce hear yourself \u0e44\u0e21\u0e04\u0e4c \u0e44\u0e21\u0e42\u0e04\u0e23\u0e42\u0e1f\u0e19", "sounds", "mic"),
+      new Find("Video Quality", "calls toktok low medium high \u0e04\u0e38\u0e13\u0e20\u0e32\u0e1e\u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d \u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d\u0e04\u0e2d\u0e25", "quality", null),
+      new Find("Blur Selfie Background", "camera call \u0e40\u0e1a\u0e25\u0e2d \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07", "blur", null),
+      new Find("About", "version software owner name \u0e40\u0e01\u0e35\u0e48\u0e22\u0e27\u0e01\u0e31\u0e1a \u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e0a\u0e31\u0e19", "about", null)
+   };
+
+   /** What fits the words typed, best first. */
+   private static java.util.List<Find> find(String typed) {
+      String[] words = typed.strip().toLowerCase(java.util.Locale.ROOT).split("\\s+");
+      java.util.List<Find> out = new java.util.ArrayList<>();
+      for (Find f : FINDS) {
+         String all = (f.title + " " + f.words).toLowerCase(java.util.Locale.ROOT);
+         if (java.util.Arrays.stream(words).allMatch(all::contains)) {
+            out.add(f);
+         }
+      }
+
+      out.sort(java.util.Comparator.comparingInt(f -> {
+         String title = f.title.toLowerCase(java.util.Locale.ROOT);
+         return title.startsWith(words[0]) ? 0 : title.contains(words[0]) ? 1 : 2;
+      }));
+      return out;
+   }
+
+   private static Color color(String page) {
+      return switch (page) {
+         case "color" -> Ui.ORANGE;
+         case "hand" -> Ui.BLUE;
+         case "position", "alerts" -> Ui.RED;
+         case "wallpaper", "blur" -> Ui.TEAL;
+         case "look", "icons", "quiet" -> Ui.INDIGO;
+         case "font" -> Ui.GREEN;
+         case "quality", "sounds" -> Ui.PINK;
+         default -> Ui.GRAY;
+      };
+   }
+
+   private static Icons.Glyph glyph(String page) {
+      return switch (page) {
+         case "look" -> HALF;
+         case "color" -> Icons.PALETTE;
+         case "hand" -> Icons.HAND;
+         case "position" -> Icons.FLIP;
+         case "wallpaper" -> Icons.WALLPAPER;
+         case "icons" -> Icons.GRID;
+         case "font" -> Icons.LETTERS;
+         case "quiet" -> MOON;
+         case "alerts" -> Icons.ALARM;
+         case "sounds" -> Icons.SPEAKER;
+         case "quality" -> Icons.VIDEO;
+         case "blur" -> Icons.PERSON;
+         default -> Icons.INFO;
+      };
+   }
+
+   private static final Icons.Glyph MOON = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      java.awt.geom.Area a = new java.awt.geom.Area(new Ellipse2D.Float(cx - size * 0.46F, cy - size * 0.46F, size * 0.92F, size * 0.92F));
+      a.subtract(new java.awt.geom.Area(new Ellipse2D.Float(cx - size * 0.12F, cy - size * 0.56F, size * 0.8F, size * 0.8F)));
+      g.fill(a);
+   };
+   private static final Icons.Glyph HALF = (g, cx, cy, size, c) -> {
+      float r = size * 0.44F;
+      g.setColor(c);
+      g.setStroke(new BasicStroke(size * 0.1F));
+      g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2.0F, r * 2.0F));
+      g.fill(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2.0F, r * 2.0F, -90.0F, 180.0F, java.awt.geom.Arc2D.PIE));
+   };
+
+   private void mainPage(Graphics2D g, PhoneOS os, float mx, float my) {
+      if (this.searching) {
+         this.searchPage(g, os);
+         return;
+      }
+
+      this.mainScroll = Math.max(0.0F, Math.min(this.mainMax, this.mainScroll));
+      float y = -this.mainScroll;
+      Ui.largeTitle(g, os, "Settings", y + 150.0F, Ui.LABEL);
+      Ui.search(g, os, Ui.INSET, y + 172.0F, PhoneOS.W - Ui.INSET * 2.0F, "Search", false, false);
+      this.hits.add(Ui.INSET, y + 166.0F, PhoneOS.W - Ui.INSET * 2.0F, 58.0F, () -> {
+         this.searching = true;
+         this.typed = "";
       });
+      // Account card.
+      Device.World w = Device.get().world();
+      y += 240.0F;
+      Ui.card(g, y, 100.0F, Ui.CARD);
+      g.setPaint(new GradientPaint(0.0F, y + 14.0F, new Color(170, 174, 184), 0.0F, y + 86.0F, new Color(120, 124, 134)));
+      g.fill(new Ellipse2D.Float(Ui.INSET + 16.0F, y + 14.0F, 72.0F, 72.0F));
+      String initial = w.player().isEmpty() ? "?" : w.player().substring(0, 1).toUpperCase();
+      Ui.center(g, os.fonts.semibold(32.0F), Color.WHITE, initial, Ui.INSET + 52.0F, y + 62.0F);
+      Ui.text(g, os.fonts.semibold(24.0F), Ui.LABEL, w.player(), Ui.INSET + 104.0F, y + 44.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Minecraft Account", Ui.INSET + 104.0F, y + 70.0F);
+      y += 124.0F;
+      for (String[] card : CARDS) {
+         Ui.card(g, y, Ui.ROW * card.length, Ui.CARD);
+         for (int i = 0; i < card.length; i++) {
+            this.entry(g, os, y, card[i], title(card[i]), value(card[i]), null, i < card.length - 1);
+            y += Ui.ROW;
+         }
+
+         y += 24.0F;
+      }
+
+      this.mainMax = Math.max(0.0F, y + this.mainScroll + 40.0F - PhoneOS.H);
+      // The status bar stays readable over what is scrolled under it.
+      if (this.mainScroll > 0.0F) {
+         g.setPaint(new GradientPaint(0.0F, 62.0F, PAGE_BG, 0.0F, 84.0F, Ui.alpha(PAGE_BG, 0)));
+         g.fillRect(0, 0, PhoneOS.W, 84);
+      }
+   }
+
+   private static String title(String page) {
+      for (Find f : FINDS) {
+         if (f.page.equals(page)) {
+            return f.title;
+         }
+      }
+
+      return page;
+   }
+
+   /** One row, on the first page or found; the switch for the blur works right there. */
+   private void entry(Graphics2D g, PhoneOS os, float y, String page, String title, String value, String part, boolean line) {
+      if (page.equals("blur")) {
+         Ui.row(g, os, y, color(page), glyph(page), title, null, false, line, false);
+         Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, cfg().blurBackground());
+         this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setBlurBackground(!cfg().blurBackground()));
+         return;
+      }
+
+      Ui.row(g, os, y, color(page), glyph(page), title, value, true, line, false);
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> this.go(page, part));
+   }
+
+   private void go(String page, String part) {
+      this.soundsPage.open(part == null ? "main" : part);
+      this.page = page;
+   }
+
+   private static final float FOUND_Y = 158.0F;
+
+   private void searchPage(Graphics2D g, PhoneOS os) {
+      float w = PhoneOS.W - Ui.INSET * 2.0F - 88.0F;
+      float y = 84.0F;
+      if (this.typed.isBlank()) {
+         Ui.center(g, os.fonts.regular(19.0F), Ui.SECONDARY, "Type what you want to change.", PhoneOS.W * 0.5F, 220.0F);
+      } else {
+         java.util.List<Find> found = find(this.typed);
+         if (found.isEmpty()) {
+            Ui.center(g, os.fonts.semibold(23.0F), Ui.LABEL, "No Results", PhoneOS.W * 0.5F, 230.0F);
+            Ui.center(g, os.fonts.thai(18.0F), Ui.SECONDARY, "Nothing in Settings fits \u201c" + Ui.fit(g, os.fonts.thai(18.0F), this.typed.strip(), 180.0F) + "\u201d.", PhoneOS.W * 0.5F, 262.0F);
+         } else {
+            int n = Math.min(14, found.size());
+            Ui.card(g, FOUND_Y, Ui.ROW * n, Ui.CARD);
+            for (int i = 0; i < n; i++) {
+               Find f = found.get(i);
+               String in = title(f.page);
+               this.entry(g, os, FOUND_Y + i * Ui.ROW, f.page, f.title, f.title.equals(in) ? null : in, f.part, i < n - 1);
+            }
+         }
+      }
+
+      g.setColor(Ui.FILL);
+      g.fill(Ui.round(Ui.INSET, y, w, 46.0F, 12.0F));
+      Icons.MAGNIFIER.draw(g, Ui.INSET + 24.0F, y + 23.0F, 20.0F, Ui.SECONDARY);
+      java.awt.Font f = os.fonts.thai(22.0F);
+      float tx = Ui.INSET + 44.0F;
+      // The end of a long line is what is being typed.
+      String shown = this.typed;
+      while (Ui.width(g, f, shown) > w - 64.0F) {
+         shown = shown.substring(shown.offsetByCodePoints(0, 1));
+      }
+
+      if (shown.isEmpty()) {
+         Ui.text(g, f, Ui.SECONDARY, "Search", tx, y + 31.0F);
+      } else {
+         Ui.text(g, f, Ui.LABEL, shown, tx, y + 31.0F);
+      }
+
+      if (System.currentTimeMillis() / 530L % 2L == 0L) {
+         g.setColor(Ui.BLUE);
+         g.fillRect((int)(tx + (shown.isEmpty() ? -3.0F : Ui.width(g, f, shown) + 1.0F)), (int)y + 11, 2, 25);
+      }
+
+      Ui.right(g, os.fonts.regular(21.0F), Ui.BLUE, "Cancel", PhoneOS.W - Ui.INSET, y + 31.0F);
+      this.hits.add(PhoneOS.W - 112.0F, y - 8.0F, 112.0F, 62.0F, this::stopSearch);
+   }
+
+   private void stopSearch() {
+      this.searching = false;
+      this.typed = "";
+   }
+
+   private boolean typing() {
+      return this.searching && this.page.equals("main") && this.crop == null;
+   }
+
+   @Override
+   public boolean wantsText() {
+      return this.typing();
+   }
+
+   @Override
+   public boolean typed(String text, PhoneOS os) {
+      if (!this.typing()) {
+         return false;
+      }
+
+      if (this.typed.length() < 40) {
+         this.typed += text;
+      }
+
+      this.hits.bump();
+      return true;
+   }
+
+   @Override
+   public boolean key(int key, PhoneOS os) {
+      if (!this.typing()) {
+         return false;
+      } else if (key == dev.ossphone.os.Keys.BACKSPACE) {
+         if (!this.typed.isEmpty()) {
+            this.typed = this.typed.substring(0, this.typed.offsetByCodePoints(this.typed.length(), -1));
+         }
+      } else if (dev.ossphone.os.Keys.enter(key)) {
+         java.util.List<Find> found = this.typed.isBlank() ? java.util.List.of() : find(this.typed);
+         if (!found.isEmpty() && !found.get(0).page.equals("blur")) {
+            this.go(found.get(0).page, found.get(0).part);
+         }
+      } else {
+         return false;
+      }
+
+      this.hits.bump();
+      return true;
+   }
+
+   // ------------------------------------------------------------ light and dark
+
+   private void lookPage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "Appearance");
+      int look = cfg().look();
+      Ui.card(g, 146.0F, 392.0F, Ui.CARD);
+      for (int i = 0; i < 2; i++) {
+         float x = PhoneOS.W * 0.5F + (i == 0 ? -168.0F : 30.0F);
+         this.sample(g, os, x, 172.0F, i == 1);
+         Ui.center(g, os.fonts.regular(20.0F), Ui.LABEL, LOOK[i], x + 69.0F, 466.0F);
+         float cx = x + 69.0F;
+         boolean on = look == i;
+         g.setStroke(new BasicStroke(2.0F));
+         g.setColor(on ? Ui.BLUE : Ui.TERTIARY);
+         Ellipse2D ring = new Ellipse2D.Float(cx - 14.0F, 482.0F, 28.0F, 28.0F);
+         g.draw(ring);
+         if (on) {
+            g.fill(ring);
+            g.setColor(Color.WHITE);
+            g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            Path2D.Float p = new Path2D.Float();
+            p.moveTo(cx - 6.0F, 496.5F);
+            p.lineTo(cx - 1.5F, 501.0F);
+            p.lineTo(cx + 6.5F, 491.0F);
+            g.draw(p);
+         }
+
+         int which = i;
+         this.hits.add(x - 20.0F, 156.0F, 178.0F, 370.0F, () -> cfg().setLook(which));
+      }
+
+      float y = 562.0F;
+      Ui.card(g, y, Ui.ROW, Ui.CARD);
+      Ui.row(g, os, y, null, null, "Automatic", null, false, false, false);
+      Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, look == 2);
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setLook(look == 2 ? (Ui.dark() ? 1 : 0) : 2));
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Light by day, dark at night in your world.", Ui.INSET + 18.0F, y + Ui.ROW + 32.0F);
+   }
+
+   /** A small phone with a list on it, as the apps look then. */
+   private void sample(Graphics2D g, PhoneOS os, float x, float y, boolean dark) {
+      Shape box = Ui.round(x, y, 138.0F, 262.0F, 22.0F);
+      g.setColor(dark ? Color.BLACK : new Color(242, 242, 247));
+      g.fill(box);
+      Color ink = dark ? Color.WHITE : Color.BLACK;
+      Ui.text(g, os.fonts.bold(17.0F), ink, "Messages", x + 14.0F, y + 46.0F);
+      Color card = dark ? new Color(44, 44, 46) : Color.WHITE;
+      Color[] dots = {Ui.BLUE, Ui.GREEN, Ui.ORANGE, Ui.PINK};
+      for (int i = 0; i < 4; i++) {
+         float ry = y + 60.0F + i * 46.0F;
+         g.setColor(card);
+         g.fill(Ui.round(x + 10.0F, ry, 118.0F, 38.0F, 10.0F));
+         g.setColor(dots[i]);
+         g.fill(new Ellipse2D.Float(x + 18.0F, ry + 9.0F, 20.0F, 20.0F));
+         g.setColor(Ui.alpha(ink, 200));
+         g.fill(Ui.round(x + 46.0F, ry + 10.0F, 46.0F + i * 7 % 13, 6.0F, 3.0F));
+         g.setColor(Ui.alpha(ink, 80));
+         g.fill(Ui.round(x + 46.0F, ry + 22.0F, 70.0F - i * 11 % 17, 6.0F, 3.0F));
+      }
+
+      g.setColor(Ui.SEPARATOR);
+      g.setStroke(new BasicStroke(1.5F));
+      g.draw(box);
+   }
+
+   // ------------------------------------------------------------ do not disturb
+
+   private static final int CALLERS = 7;
+   private int firstCaller;
+
+   private static java.util.List<dev.ossphone.comms.CommsStore.Contact> contacts() {
+      dev.ossphone.comms.CommsStore store = dev.ossphone.comms.Comms.get().store();
+      return store == null ? java.util.List.of() : store.contacts();
+   }
+
+   private void quietPage(Graphics2D g, PhoneOS os) {
+      int mode = cfg().quiet();
+      this.choicePage(g, os, "Do Not Disturb", new String[]{"Off", "On", "Only in Fights"}, mode, i -> cfg().setQuiet(i));
+      float y = 160.0F + Ui.ROW * 3.0F + 32.0F;
+      String[] about = mode == 2 ? new String[]{"Turns on by itself near a boss and while you fight", "another player, and off soon after."}
+         : new String[]{"Calls don't ring and messages stay silent. What", "came in shows once it is off again."};
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, about[0], Ui.INSET + 18.0F, y);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, about[1], Ui.INSET + 18.0F, y + 24.0F);
+      y += 74.0F;
+      Ui.caption(g, os, "People who may call anyway", y, false);
+      y += 14.0F;
+      java.util.List<dev.ossphone.comms.CommsStore.Contact> people = contacts();
+      if (people.isEmpty()) {
+         Ui.card(g, y, Ui.ROW, Ui.CARD);
+         Ui.text(g, os.fonts.regular(20.0F), Ui.SECONDARY, "People you add in Contacts show here.", Ui.INSET + 18.0F, y + 36.0F);
+         return;
+      }
+
+      this.firstCaller = Math.max(0, Math.min(this.firstCaller, people.size() - CALLERS));
+      int n = Math.min(CALLERS, people.size());
+      Ui.card(g, y, Ui.ROW * n, Ui.CARD);
+      for (int i = 0; i < n; i++) {
+         dev.ossphone.comms.CommsStore.Contact c = people.get(this.firstCaller + i);
+         java.util.UUID id = java.util.UUID.fromString(c.uuid);
+         boolean may = cfg().mayCall(id);
+         float ry = y + i * Ui.ROW;
+         Ui.row(g, os, ry, Ui.GRAY, Icons.PERSON, Ui.fit(g, os.fonts.regular(22.0F), c.name, 280.0F), null, false, i < n - 1, false);
+         Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, ry + (Ui.ROW - 40.0F) * 0.5F, may);
+         this.hits.add(Ui.INSET, ry, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setMayCall(id, !may));
+      }
+
+      if (people.size() > n) {
+         Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Scroll for more", PhoneOS.W * 0.5F, y + Ui.ROW * n + 28.0F);
+      }
    }
 
    private void header(Graphics2D g, PhoneOS os, String title) {
@@ -153,7 +513,7 @@ public final class SettingsApp implements PhoneApp {
       g.fill(new Ellipse2D.Float(px + 27.0F, py + 27.0F, 12.0F, 12.0F));
       g.fill(new Ellipse2D.Float(px + 59.0F, py + 59.0F, 12.0F, 12.0F));
       Ui.center(g, os.fonts.semibold(24.0F), Ui.LABEL, OssConfig.COLOR_NAMES[selected], PhoneOS.W * 0.5F, 560.0F);
-      Ui.card(g, 600.0F, 110.0F, Color.WHITE);
+      Ui.card(g, 600.0F, 110.0F, Ui.CARD);
       int n = OssConfig.COLOR_NAMES.length;
       float step = (PhoneOS.W - Ui.INSET * 2.0F) / n;
 
@@ -186,7 +546,7 @@ public final class SettingsApp implements PhoneApp {
    private float levels(Graphics2D g, PhoneOS os, float y, String title, int selected, java.util.function.IntConsumer pick) {
       Ui.caption(g, os, title, y, false);
       y += 14.0F;
-      Ui.card(g, y, Ui.ROW * QUALITY.length, Color.WHITE);
+      Ui.card(g, y, Ui.ROW * QUALITY.length, Ui.CARD);
       for (int i = 0; i < QUALITY.length; i++) {
          float ry = y + i * Ui.ROW;
          Ui.row(g, os, ry, null, null, QUALITY[i], null, false, i < QUALITY.length - 1, false);
@@ -207,7 +567,7 @@ public final class SettingsApp implements PhoneApp {
    }
 
    private void choices(Graphics2D g, PhoneOS os, float y, String[] options, int selected, java.util.function.IntConsumer pick) {
-      Ui.card(g, y, Ui.ROW * options.length, Color.WHITE);
+      Ui.card(g, y, Ui.ROW * options.length, Ui.CARD);
 
       for (int i = 0; i < options.length; i++) {
          float ry = y + i * Ui.ROW;
@@ -246,7 +606,7 @@ public final class SettingsApp implements PhoneApp {
       y += 66.0F;
       Ui.caption(g, os, "Keys for calls", y, false);
       y += 14.0F;
-      Ui.card(g, y, Ui.ROW * 2.0F, Color.WHITE);
+      Ui.card(g, y, Ui.ROW * 2.0F, Ui.CARD);
       this.keyRow(g, os, y, Ui.GREEN, Icons.HANDSET, "Answer", "answer", true);
       this.keyRow(g, os, y + Ui.ROW, Ui.RED, Icons.HANDSET_DOWN, "Hang Up", "hangup", false);
       boolean asked = Device.get().askedCallKey() != null;
@@ -276,7 +636,7 @@ public final class SettingsApp implements PhoneApp {
       AppIcons.Pack chosen = AppIcons.pack();
       for (AppIcons.Pack pack : AppIcons.Pack.values()) {
          float y = 146.0F + pack.ordinal() * (h + 18.0F);
-         Ui.card(g, y, h, Color.WHITE);
+         Ui.card(g, y, h, Ui.CARD);
          for (int i = 0; i < SAMPLES.length; i++) {
             AppIcons.draw(g, pack, SAMPLES[i], Ui.INSET + 18.0F + i % 5 * (size + gap), y + 20.0F + i / 5 * (size + 16.0F), size);
          }
@@ -300,7 +660,7 @@ public final class SettingsApp implements PhoneApp {
       for (int i = 0; i < 2; i++) {
          float y = 146.0F + i * (h + 18.0F);
          int which = i;
-         Ui.card(g, y, h, Color.WHITE);
+         Ui.card(g, y, h, Ui.CARD);
          PhoneOS.Fonts system = os.fonts.system();
          java.awt.Font big = i == 0 ? system.bold(34.0F) : os.fonts.sample(true, 34.0F);
          java.awt.Font small = i == 0 ? system.regular(20.0F) : os.fonts.sample(false, 20.0F);
@@ -376,7 +736,7 @@ public final class SettingsApp implements PhoneApp {
    private void screen(Graphics2D g, PhoneOS os, boolean lock, float x, float y) {
       Shape box = Ui.round(x, y, SMALL_W, SMALL_H, 22.0F);
       Shape old = g.getClip();
-      g.setColor(new Color(229, 229, 234));
+      g.setColor(Ui.BLANK);
       g.fill(box);
       g.clip(box);
       BufferedImage img = this.small(lock);
@@ -423,7 +783,7 @@ public final class SettingsApp implements PhoneApp {
       for (int i = 0; i < 3; i++) {
          float x = Ui.INSET + i * sw;
          if (i == this.wallFor) {
-            g.setColor(Color.WHITE);
+            g.setColor(Ui.CHOSEN);
             g.fill(Ui.round(x + 3.0F, sy + 3.0F, sw - 6.0F, 40.0F, 12.0F));
          }
 
@@ -457,7 +817,7 @@ public final class SettingsApp implements PhoneApp {
          } else if (mine != null && alike) {
             g.drawImage(mine, (int)x, (int)y, (int)tw, (int)th, null);
          } else {
-            g.setColor(new Color(229, 229, 234));
+            g.setColor(Ui.BLANK);
             g.fill(box);
             Icons.PLUS.draw(g, x + tw * 0.5F, y + th * 0.5F, 26.0F, Ui.SECONDARY);
          }
@@ -481,7 +841,7 @@ public final class SettingsApp implements PhoneApp {
       }
 
       float ry = y + th + 58.0F;
-      Ui.card(g, ry, Ui.ROW * 2.0F, Color.WHITE);
+      Ui.card(g, ry, Ui.ROW * 2.0F, Ui.CARD);
       Ui.row(g, os, ry, Ui.BLUE, Icons.PHOTO, "Choose from Photos", "", true, true, false);
       Ui.row(g, os, ry + Ui.ROW, Ui.TEAL, Icons.WALLPAPER, "Choose from Computer", "", true, false, false);
       this.hits.add(0.0F, ry, PhoneOS.W, Ui.ROW, () -> os.openApp("photos"));
@@ -522,7 +882,7 @@ public final class SettingsApp implements PhoneApp {
          {"Apps", String.valueOf(os.optionalApps().stream().filter(e -> os.installed(e.id)).count() + 7)}
       };
       float y = 160.0F;
-      Ui.card(g, y, Ui.ROW * rows.length, Color.WHITE);
+      Ui.card(g, y, Ui.ROW * rows.length, Ui.CARD);
 
       for (int i = 0; i < rows.length; i++) {
          Ui.row(g, os, y + i * Ui.ROW, null, null, rows[i][0], rows[i][1], false, i < rows.length - 1, false);
@@ -546,6 +906,16 @@ public final class SettingsApp implements PhoneApp {
          return true;
       }
 
+      if (this.page.equals("main") && !this.searching) {
+         // It may be the start of a pull: rows open when the finger is lifted.
+         this.pressed = true;
+         this.moved = false;
+         this.pressX = x;
+         this.pressY = y;
+         this.lastY = y;
+         return true;
+      }
+
       this.hits.press(x, y);
       return false;
    }
@@ -555,6 +925,14 @@ public final class SettingsApp implements PhoneApp {
       WallpaperCrop crop = this.crop;
       if (crop != null) {
          crop.drag(x, y);
+      } else if (this.pressed) {
+         this.moved |= Math.hypot(x - this.pressX, y - this.pressY) > 9.0;
+         if (this.moved) {
+            this.mainScroll += this.lastY - y;
+            this.hits.bump();
+         }
+
+         this.lastY = y;
       } else if (this.page.equals("sounds")) {
          this.soundsPage.drag(x);
       } else {
@@ -569,6 +947,12 @@ public final class SettingsApp implements PhoneApp {
          crop.scroll(x, y, amount);
       } else if (this.page.equals("sounds")) {
          this.soundsPage.scroll(amount);
+      } else if (this.page.equals("main") && !this.searching) {
+         this.mainScroll -= (float)amount * 60.0F;
+         this.hits.bump();
+      } else if (this.page.equals("quiet")) {
+         this.firstCaller = Math.max(0, this.firstCaller - (int)Math.signum(amount));
+         this.hits.bump();
       }
    }
 
@@ -579,6 +963,15 @@ public final class SettingsApp implements PhoneApp {
          crop.release();
       }
 
+      if (this.pressed) {
+         this.pressed = false;
+         if (!this.moved) {
+            this.hits.press(this.pressX, this.pressY);
+         }
+
+         return;
+      }
+
       this.holdPage.release();
       this.soundsPage.release();
    }
@@ -586,6 +979,7 @@ public final class SettingsApp implements PhoneApp {
    @Override
    public void closed() {
       this.crop = null;
+      this.pressed = false;
       this.holdPage.release();
       this.soundsPage.closed();
       Device.get().askCallKey(null);
@@ -608,6 +1002,10 @@ public final class SettingsApp implements PhoneApp {
          this.page = "main";
          this.hits.bump();
          return true;
+      } else if (this.searching) {
+         this.stopSearch();
+         this.hits.bump();
+         return true;
       } else {
          return false;
       }
@@ -616,6 +1014,8 @@ public final class SettingsApp implements PhoneApp {
    @Override
    public void opened(PhoneOS os) {
       this.page = "main";
+      this.mainScroll = 0.0F;
+      this.stopSearch();
    }
 
    @Override
@@ -626,6 +1026,6 @@ public final class SettingsApp implements PhoneApp {
    @Override
    public int stateHash() {
       WallpaperCrop crop = this.crop;
-      return (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0);
+      return (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0) + (this.typing() ? (int)(System.currentTimeMillis() / 530L) : 0) + (this.page.equals("quiet") ? contacts().size() * 17 : 0);
    }
 }

@@ -166,7 +166,7 @@ public final class PhotosApp implements PhoneApp {
    }
 
    private void library(Graphics2D g, PhoneOS os) {
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       float top = 170.0F - this.scrollY;
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
@@ -183,7 +183,7 @@ public final class PhotosApp implements PhoneApp {
          if (t != null) {
             g.drawImage(t, (int)x, (int)y, (int)Math.ceil(CELL), (int)Math.ceil(CELL), null);
          } else {
-            g.setColor(new Color(232, 232, 236));
+            g.setColor(Ui.BLANK);
             g.fillRect((int)x, (int)y, (int)Math.ceil(CELL), (int)Math.ceil(CELL));
          }
 
@@ -199,9 +199,9 @@ public final class PhotosApp implements PhoneApp {
       }
 
       // Title over a soft white fade.
-      g.setPaint(new GradientPaint(0.0F, 120.0F, new Color(255, 255, 255, 250), 0.0F, 175.0F, new Color(255, 255, 255, 0)));
+      g.setPaint(new GradientPaint(0.0F, 120.0F, Ui.PAGE, 0.0F, 175.0F, Ui.alpha(Ui.PAGE, 0)));
       g.fillRect(0, 0, PhoneOS.W, 175);
-      g.setColor(new Color(255, 255, 255, 250));
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, 120);
       Ui.text(g, os.fonts.bold(40.0F), Ui.LABEL, "Library", Ui.MARGIN, 128.0F);
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, this.note != null ? this.note : this.files.size() + " Items", Ui.MARGIN, 154.0F);

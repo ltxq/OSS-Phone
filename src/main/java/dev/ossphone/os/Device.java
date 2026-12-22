@@ -163,6 +163,11 @@ public interface Device {
    default void hear(Tones.Tone tone, float volume) {
    }
 
+   /** Do Not Disturb is on now. */
+   default boolean quiet() {
+      return false;
+   }
+
    /** The player's health, to notice when something hurts them. */
    default float health() {
       return 20.0F;

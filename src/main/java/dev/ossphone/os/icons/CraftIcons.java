@@ -44,6 +44,7 @@ final class CraftIcons {
       look("music", 0xA83E5C, "item/music_disc_pigstep");
       look("rush", 0x6A4FA3, "item/minecart");
       look("pool", 0x2F74C4, null);
+      look("chess", 0x7A5638, null);
       look("store", 0xD9DCE4, "item/emerald");
       look("camera", 0x55606E, "item/spyglass");
       look("photos", 0xD6B25A, null);
@@ -415,6 +416,23 @@ final class CraftIcons {
                   "ggggggggddgg",
                   "gdggddgggggg");
                this.around(0x2E1C10);
+            }
+            case "chess" -> {
+               this.rows(3, 1, Map.of('x', 0xF3E9D6, 'l', 0xFFFFFF, 's', 0xC9B795, 'e', 0x2A1D14),
+                  "...x......",
+                  "...xxx....",
+                  "..xxxxxx..",
+                  ".lxexxxxs.",
+                  "lxxxxxxxs.",
+                  "xxxxxxxxxs",
+                  "xx..xxxxxs",
+                  "...xxxxxxs",
+                  "..xxxxxxxs",
+                  "..xxxxxxs.");
+               this.box(4, 11, 9, 1, 0xC9B795);
+               this.box(3, 12, 11, 2, 0xF3E9D6);
+               this.box(3, 13, 11, 1, 0xC9B795);
+               this.around(0x24170E);
             }
             case "pool" -> {
                this.disc(8.0, 8.0, 6.6, 0x191A20);

@@ -93,6 +93,11 @@ final class SoundsPage {
       this.go("main");
    }
 
+   /** Right to one of its pages. */
+   void open(String page) {
+      this.go(page);
+   }
+
    private void go(String page) {
       this.page = page;
       this.first = 0;
@@ -115,9 +120,9 @@ final class SoundsPage {
       int mode = cfg().soundMode();
       float w = PhoneOS.W - Ui.INSET * 2.0F;
       float part = (w - 8.0F) / 3.0F;
-      g.setColor(new Color(0xE3E3E8));
+      g.setColor(Ui.TRACK);
       g.fill(Ui.round(Ui.INSET, TOP, w, 48.0F, 14.0F));
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.CHOSEN);
       g.fill(Ui.round(Ui.INSET + 4.0F + part * mode, TOP + 4.0F, part, 40.0F, 11.0F));
       for (int i = 0; i < 3; i++) {
          int which = i;
@@ -131,7 +136,7 @@ final class SoundsPage {
       String about = mode == OssConfig.RING ? "Calls ring and messages make a sound." : mode == OssConfig.VIBRATE ? "The phone shakes in your hand and buzzes softly." : "No sound and no shaking.";
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, about, Ui.INSET + 18.0F, TOP + 76.0F);
 
-      Ui.card(g, LOUD_Y - 10.0F, LOUD_H * 3.0F + 10.0F, Color.WHITE);
+      Ui.card(g, LOUD_Y - 10.0F, LOUD_H * 3.0F + 10.0F, Ui.CARD);
       boolean on = mode == OssConfig.RING;
       for (int i = 0; i < 3; i++) {
          float y = LOUD_Y + i * LOUD_H;
@@ -139,7 +144,7 @@ final class SoundsPage {
          Ui.text(g, os.fonts.regular(20.0F), on ? Ui.LABEL : Ui.TERTIARY, LOUD_NAMES[i], TRACK_X - 6.0F, y + 22.0F);
          Ui.right(g, os.fonts.regular(19.0F), on ? Ui.SECONDARY : Ui.TERTIARY, loud == 0 ? "Off" : loud * 10 + "%", PhoneOS.W - TRACK_X + 6.0F, y + 22.0F);
          float knob = TRACK_X + TRACK_W * loud / 10.0F;
-         g.setColor(new Color(0xE3E3E8));
+         g.setColor(Ui.TRACK);
          g.fill(Ui.round(TRACK_X, y + 41.0F, TRACK_W, 6.0F, 6.0F));
          g.setColor(on ? Ui.BLUE : Ui.TERTIARY);
          g.fill(Ui.round(TRACK_X, y + 41.0F, knob - TRACK_X, 6.0F, 6.0F));
@@ -150,7 +155,7 @@ final class SoundsPage {
       }
 
       float y = LOUD_Y + LOUD_H * 3.0F + 30.0F;
-      Ui.card(g, y, Ui.ROW * 5.0F, Color.WHITE);
+      Ui.card(g, y, Ui.ROW * 5.0F, Ui.CARD);
       this.row(g, os, y, Ui.GREEN, Icons.HANDSET, "Ringtone", cfg().tone("ring").label(), "ring", true);
       int own = 0;
       for (CommsStore.Contact c : people()) {
@@ -162,7 +167,7 @@ final class SoundsPage {
       this.row(g, os, y + Ui.ROW * 3.0F, Ui.RED, Icons.ALARM, "Other Alerts", cfg().tone("alert").label(), "alert", true);
       this.row(g, os, y + Ui.ROW * 4.0F, Ui.GRAY, Icons.HAND, "Taps", cfg().tone("tap").label(), "tap", false);
       y += Ui.ROW * 5.0F + 30.0F;
-      Ui.card(g, y, Ui.ROW, Color.WHITE);
+      Ui.card(g, y, Ui.ROW, Ui.CARD);
       String mic = Comms.get().mic();
       this.row(g, os, y, Ui.INDIGO, Icons.MIC, "Microphone", mic.isEmpty() ? "Automatic" : fit(g, os, mic, 200.0F), "mic", false);
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "The sounds are those of your own Minecraft.", Ui.INSET + 18.0F, y + Ui.ROW + 32.0F);
@@ -176,7 +181,7 @@ final class SoundsPage {
    private void tones(Graphics2D g, PhoneOS os, List<Tones.Tone> tones, String chosen, String usual, String loud) {
       int extra = usual == null ? 0 : 1;
       int n = tones.size() + extra;
-      Ui.card(g, LIST_Y, Ui.ROW * n, Color.WHITE);
+      Ui.card(g, LIST_Y, Ui.ROW * n, Ui.CARD);
       for (int i = 0; i < n; i++) {
          float y = LIST_Y + i * Ui.ROW;
          Tones.Tone tone = i < extra ? null : tones.get(i - extra);
@@ -229,14 +234,14 @@ final class SoundsPage {
       // How loud it is now.
       float y = TOP;
       float level = comms.micLevel();
-      Ui.card(g, y, 156.0F, Color.WHITE);
+      Ui.card(g, y, 156.0F, Ui.CARD);
       Ui.text(g, os.fonts.regular(20.0F), Ui.LABEL, "Say something", TRACK_X - 6.0F, y + 34.0F);
       Ui.right(g, os.fonts.regular(17.0F), level < 0.0F ? Ui.RED : Ui.SECONDARY, level < 0.0F ? "No microphone" : level > 0.92F ? "Too loud" : level > 0.4F ? "Good" : "Quiet", PhoneOS.W - TRACK_X + 6.0F, y + 34.0F);
       int bars = 24;
       float step = TRACK_W / bars;
       for (int i = 0; i < bars; i++) {
          boolean lit = level > (i + 0.5F) / bars;
-         g.setColor(!lit ? new Color(0xE3E3E8) : i >= bars * 0.92F ? Ui.RED : i >= bars * 0.4F ? Ui.GREEN : Ui.ORANGE);
+         g.setColor(!lit ? Ui.TRACK : i >= bars * 0.92F ? Ui.RED : i >= bars * 0.4F ? Ui.GREEN : Ui.ORANGE);
          g.fill(Ui.round(TRACK_X + i * step, y + 50.0F, step - 5.0F, 20.0F, 5.0F));
       }
 
@@ -256,7 +261,7 @@ final class SoundsPage {
       String chosen = comms.mic();
       this.first = Math.max(0, Math.min(this.first, mics.size() - MIC_ROWS));
       int n = Math.min(MIC_ROWS, mics.size());
-      Ui.card(g, y, Ui.ROW * (n + 1), Color.WHITE);
+      Ui.card(g, y, Ui.ROW * (n + 1), Ui.CARD);
       this.micRow(g, os, y, "Automatic", chosen.isEmpty() || !mics.contains(chosen), "", n > 0);
       for (int i = 0; i < n; i++) {
          String name = mics.get(this.first + i);
@@ -266,7 +271,7 @@ final class SoundsPage {
       y += Ui.ROW * (n + 1) + 30.0F;
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "In use: " + fit(g, os, comms.micUsed().isEmpty() ? "…" : comms.micUsed(), 330.0F), Ui.INSET + 18.0F, y);
       y += 28.0F;
-      Ui.card(g, y, Ui.ROW, Color.WHITE);
+      Ui.card(g, y, Ui.ROW, Ui.CARD);
       Ui.row(g, os, y, null, null, "Reduce Noise", null, false, false, false);
       Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, comms.quietNoise());
       this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> this.useMic(comms.mic(), !comms.quietNoise()));
@@ -297,7 +302,7 @@ final class SoundsPage {
 
       this.first = Math.max(0, Math.min(this.first, people.size() - LIST_ROWS));
       int n = Math.min(LIST_ROWS, people.size());
-      Ui.card(g, LIST_Y, Ui.ROW * n, Color.WHITE);
+      Ui.card(g, LIST_Y, Ui.ROW * n, Ui.CARD);
       for (int i = 0; i < n; i++) {
          CommsStore.Contact c = people.get(this.first + i);
          UUID id = UUID.fromString(c.uuid);

@@ -62,8 +62,11 @@ public class CallTest extends PhoneTest {
       this.app("settings");
       this.key(InputConstants.KEY_Z, 30);
       this.shot("settings_main");
-      float second = 364.0F + 58.0F * 6.0F + 36.0F;
-      this.tap(256.0F, second + 58.0F * 0.5F);
+      // The rows below the edge: the page is pulled up as far as it goes.
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().scroll(256.0F, 600.0F, -20.0));
+      this.ctx.waitTicks(5);
+      float sounds = 934.0F - 186.0F;
+      this.tap(256.0F, 1016.0F - 186.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("settings_video");
       this.tap(256.0F, 194.0F + 58.0F * 0.5F);
@@ -73,7 +76,7 @@ public class CallTest extends PhoneTest {
       this.ctx.waitTicks(5);
       this.check("and to High", this.ctx.computeOnClient(mc -> OssConfig.get().callQuality()) == 2);
       this.key(InputConstants.KEY_ESCAPE, 20);
-      this.tap(256.0F, second + 58.0F * 2.5F);
+      this.tap(256.0F, sounds - 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("settings_alerts");
       this.tap(256.0F, 160.0F + 58.0F * 1.5F);
@@ -95,7 +98,7 @@ public class CallTest extends PhoneTest {
       this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
       this.ctx.waitTicks(20);
       this.app("settings");
-      this.tap(256.0F, second + 58.0F * 3.5F);
+      this.tap(256.0F, 934.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("sounds_main");
       this.heard.clear();
@@ -264,7 +267,7 @@ public class CallTest extends PhoneTest {
       this.unlock();
       this.app("settings");
       this.key(InputConstants.KEY_Z, 30);
-      this.tap(256.0F, 364.0F + 58.0F * 6.0F + 36.0F + 58.0F * 3.5F);
+      this.tap(256.0F, 934.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("sounds_with_mic");
       this.check("the microphone rests while its page is closed", !(Boolean)field(Comms.class, Comms.get(), "micOpen"));

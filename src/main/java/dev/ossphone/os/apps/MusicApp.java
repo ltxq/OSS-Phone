@@ -74,7 +74,7 @@ public final class MusicApp implements PhoneApp {
       }
 
       this.big = false;
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       if (this.tab == 0) {
          this.list(g, os, music);
@@ -136,7 +136,7 @@ public final class MusicApp implements PhoneApp {
 
    private void song(Graphics2D g, PhoneOS os, MusicPlayer music, MusicPlayer.Song s, float y) {
       boolean now = s == music.current();
-      g.setColor(now ? ACCENT : new Color(236, 236, 240));
+      g.setColor(now ? ACCENT : Ui.BLANK);
       g.fill(Ui.round(Ui.MARGIN, y + 10.0F, 54.0F, 54.0F, 10.0F));
       if (now && music.playing()) {
          bars(g, Ui.MARGIN + 27.0F, y + 37.0F);
@@ -177,7 +177,7 @@ public final class MusicApp implements PhoneApp {
    private void mini(Graphics2D g, PhoneOS os, MusicPlayer music, MusicPlayer.Song s, float y) {
       g.setColor(new Color(0, 0, 0, 22));
       g.fill(Ui.round(10.0F, y + 3.0F, PhoneOS.W - 20.0F, MINI_H, 18.0F));
-      g.setColor(new Color(246, 246, 249));
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(10.0F, y, PhoneOS.W - 20.0F, MINI_H, 18.0F));
       this.cover(g, music, 22.0F, y + 11.0F, 54.0F, 10.0F);
       Font f = os.fonts.thai(20.0F);
@@ -329,7 +329,7 @@ public final class MusicApp implements PhoneApp {
    private void round(Graphics2D g, float cx, float cy, float r, MediaRemote.Command c) {
       boolean lit = this.flash == c && System.nanoTime() - this.flashNanos < 180_000_000L;
       boolean main = c == MediaRemote.Command.TOGGLE;
-      g.setColor(main ? lit ? ACCENT.darker() : ACCENT : lit ? new Color(215, 215, 222) : new Color(242, 242, 246));
+      g.setColor(main ? lit ? ACCENT.darker() : ACCENT : lit ? Ui.HANDLE : Ui.FILL);
       g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2.0F, r * 2.0F));
       this.hits.add(cx - r, cy - r, r * 2.0F, r * 2.0F, () -> {
          this.flash = c;

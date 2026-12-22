@@ -57,6 +57,7 @@ final class GlassIcons {
          }
          case "rush" -> this.rush();
          case "pool" -> this.pool();
+         case "chess" -> this.chess();
          case "store" -> this.store();
          case "camera" -> this.camera();
          case "photos" -> this.photos();
@@ -350,6 +351,16 @@ final class GlassIcons {
          this.fill(disc(x, 77.0, 7.4), 0x2B2E40);
          this.fill(disc(x, 77.0, 3.0), 0xC4C9DC);
       }
+   }
+
+   private void chess() {
+      this.tile(0xC89562, 0x6B4326);
+      this.deep = c(0x3A2212);
+      // Four squares of a board behind the knight.
+      this.fill(box(50.0, 0.0, 50.0, 50.0, 0.0), 0xFFFFFF, 34);
+      this.fill(box(0.0, 50.0, 50.0, 50.0, 0.0), 0xFFFFFF, 34);
+      Area knight = new Area(dev.ossphone.chess.Pieces.shape(dev.ossphone.chess.Board.KNIGHT));
+      this.lift(knight.createTransformedArea(new java.awt.geom.AffineTransform(0.84, 0.0, 0.0, 0.84, 8.5, 7.5)), c(0xFFFDF6), c(0xE2CFAE), 160, 90);
    }
 
    private void pool() {

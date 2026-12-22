@@ -35,6 +35,12 @@ public final class OssConfig {
    public static final int VIBRATE = 1;
    public static final int SILENT = 2;
    private int soundMode = RING;
+   /** The apps' colors: 0 = light, 1 = dark, 2 = dark at night in the game. */
+   private int look = 0;
+   /** Do Not Disturb: 0 = off, 1 = on, 2 = during fights (game/Quiet). */
+   private int quiet = 0;
+   /** Who may call all the same, by account id. */
+   private java.util.List<String> quietCallers;
    /** 0 to 10; and the ids of the tones (see os/Tones), null = the usual one. */
    private int ringLoud = 8;
    private int alertLoud = 7;
@@ -223,6 +229,41 @@ public final class OssConfig {
          this.peopleTones.remove(who.toString());
       } else {
          this.peopleTones.put(who.toString(), id);
+      }
+
+      this.save();
+   }
+
+   public int look() {
+      return this.look >= 0 && this.look <= 2 ? this.look : 0;
+   }
+
+   public void setLook(int look) {
+      this.look = look;
+      this.save();
+   }
+
+   public int quiet() {
+      return this.quiet >= 0 && this.quiet <= 2 ? this.quiet : 0;
+   }
+
+   public void setQuiet(int quiet) {
+      this.quiet = quiet;
+      this.save();
+   }
+
+   public synchronized boolean mayCall(java.util.UUID who) {
+      return who != null && this.quietCallers != null && this.quietCallers.contains(who.toString());
+   }
+
+   public synchronized void setMayCall(java.util.UUID who, boolean may) {
+      if (this.quietCallers == null) {
+         this.quietCallers = new java.util.ArrayList<>();
+      }
+
+      this.quietCallers.remove(who.toString());
+      if (may) {
+         this.quietCallers.add(who.toString());
       }
 
       this.save();

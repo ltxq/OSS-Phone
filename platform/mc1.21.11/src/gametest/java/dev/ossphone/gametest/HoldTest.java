@@ -37,7 +37,7 @@ public final class HoldTest extends PhoneTest {
          // The page itself, with the real mouse, while the real phone moves along.
          this.set(2, false, Way.USUAL);
          this.app("settings");
-         this.tap(256.0F, 364.0F + 58.0F * 2.5F);
+         this.tap(256.0F, 678.0F + 58.0F * 1.5F);
          context.waitTicks(10);
          this.pull(256.0F, 657.0F, 400.0F, 657.0F, "page_dragging");
          float tilt = context.computeOnClient(mc -> OssConfig.get().way(false).tilt());

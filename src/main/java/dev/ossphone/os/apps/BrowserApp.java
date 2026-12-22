@@ -24,8 +24,8 @@ import java.util.List;
 
 /** Web pages: an address and search field, bookmarks, and a start page. Pages run out of sight (PhonePage). */
 public final class BrowserApp implements PhoneApp {
-   private static final Color BAR = new Color(247, 247, 250);
-   private static final Color FAINT = new Color(60, 60, 67, 90);
+   private static final Color BAR = Ui.SHEET;
+   private static final Color FAINT = Ui.TERTIARY;
    private static final float BAR_Y = 72.0F;
    /** Where the page starts and ends upright. */
    private static final int PAGE_Y = 128;
@@ -136,7 +136,7 @@ public final class BrowserApp implements PhoneApp {
 
    private void page(Graphics2D g, PhoneOS os, PhonePage page, int top, int w, int bottom) {
       BufferedImage frame = page.frame();
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, top, w, bottom - top);
       float cx = w * 0.5F;
       float cy = (top + bottom) * 0.5F;
@@ -233,7 +233,7 @@ public final class BrowserApp implements PhoneApp {
 
    /** The line under the bar, blue as far as the page is loaded. */
    private void line(Graphics2D g, PhonePage page, int y, int w) {
-      g.setColor(new Color(0, 0, 0, 40));
+      g.setColor(Ui.SEPARATOR);
       g.fillRect(0, y, w, 1);
       if (page.loading() && page.failed() == null) {
          g.setColor(Ui.BLUE);
@@ -335,7 +335,7 @@ public final class BrowserApp implements PhoneApp {
    private void tools(Graphics2D g, PhoneOS os, PhoneBrowser browser, PhonePage page) {
       g.setColor(BAR);
       g.fillRect(0, PAGE_END, PhoneOS.W, PhoneOS.H - PAGE_END);
-      g.setColor(new Color(0, 0, 0, 40));
+      g.setColor(Ui.SEPARATOR);
       g.fillRect(0, PAGE_END, PhoneOS.W, 1);
       float cy = PAGE_END + 36.0F;
       float step = PhoneOS.W / 5.0F;
@@ -421,7 +421,7 @@ public final class BrowserApp implements PhoneApp {
    }
 
    private void row(Graphics2D g, PhoneOS os, float y, String label, Color c, Runnable action) {
-      Ui.card(g, y, 60.0F, Color.WHITE);
+      Ui.card(g, y, 60.0F, Ui.CARD);
       Font f = os.fonts.regular(20.0F);
       Ui.center(g, f, c, Ui.fit(g, f, label, 420.0F), PhoneOS.W * 0.5F, y + 37.0F);
       this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, 60.0F, action);
@@ -478,7 +478,7 @@ public final class BrowserApp implements PhoneApp {
       this.sheetScroll = Math.max(0.0F, Math.min(max, this.sheetScroll));
       g.setColor(new Color(0, 0, 0, 90));
       g.fillRect(0, 0, w + 1, h + 1);
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(0.0F, this.sheetY, w + 1, sh + 40.0F, 24.0F));
       Shape clip = g.getClip();
       g.clipRect(0, (int)this.sheetY + 12, w + 1, h);

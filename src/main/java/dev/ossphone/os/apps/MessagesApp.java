@@ -44,7 +44,7 @@ import javax.imageio.ImageIO;
  */
 public final class MessagesApp implements PhoneApp {
    private static final Color ACCENT = Ui.BLUE;
-   private static final Color THEIRS = new Color(233, 233, 235);
+   private static final Color THEIRS = Ui.shade(0xFFE9E9EB, 0xFF2C2C2E);
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
    private static final float ROW = 88.0F;
@@ -145,7 +145,7 @@ public final class MessagesApp implements PhoneApp {
          this.enter(p);
       }
 
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       CommsStore store = comms().store();
       if (store == null) {
@@ -209,7 +209,7 @@ public final class MessagesApp implements PhoneApp {
          Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Click the pencil to start a chat.", PhoneOS.W * 0.5F, 502.0F);
       }
 
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, 210);
       Ui.largeTitle(g, os, "Messages", 162.0F, Ui.LABEL);
       PhoneCallApp.netLine(g, os, Ui.MARGIN + 2, 200.0F);
@@ -372,7 +372,7 @@ public final class MessagesApp implements PhoneApp {
          g.fill(p);
       }
 
-      Color rest = m.mine ? new Color(255, 255, 255, 120) : new Color(0, 0, 0, 60);
+      Color rest = m.mine ? new Color(255, 255, 255, 120) : Ui.TERTIARY;
       wave(g, m.photo.wave == null ? "" : m.photo.wave, x + 64, cy, w - 64 - 58, played / m.photo.secs, ink, played > 0 ? rest : (m.mine ? new Color(255, 255, 255, 220) : new Color(0, 0, 0, 110)));
       Ui.right(g, os.fonts.regular(15.0F), m.mine ? Color.WHITE : Ui.SECONDARY, time(played > 0 ? played : m.photo.secs), x + w - 14, cy + 5);
       float top = Math.max(y, 151);
@@ -480,9 +480,9 @@ public final class MessagesApp implements PhoneApp {
       float w = Ui.width(g, f, both) + 16;
       float x = m.mine ? bx + 10 : bx + bw - w - 10;
       float y = by + bh - 12;
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.PAGE);
       g.fill(Ui.round(x - 2, y - 2, w + 4, 34, 17));
-      g.setColor(m.myMark != null ? new Color(214, 232, 255) : THEIRS);
+      g.setColor(m.myMark != null ? Ui.SOFT_BLUE : THEIRS);
       g.fill(Ui.round(x, y, w, 30, 15));
       Ui.text(g, f, Ui.LABEL, both, x + 8, y + 21);
    }
@@ -505,7 +505,7 @@ public final class MessagesApp implements PhoneApp {
       float y = Math.max(162, this.markY - 76);
       g.setColor(new Color(0, 0, 0, 40));
       g.fill(Ui.round(x - 1, y + 3, w + 2, 66, 33));
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.RAISED);
       g.fill(Ui.round(x, y, w, 64, 32));
       Font f = os.fonts.regular(34.0F);
       for (int i = 0; i < MARKS.length; i++) {
@@ -513,7 +513,7 @@ public final class MessagesApp implements PhoneApp {
          String e = MARKS[i];
          boolean over = this.mouseX >= ex && this.mouseX < ex + cell && this.mouseY >= y && this.mouseY < y + 64;
          if (e.equals(m.myMark) || over) {
-            g.setColor(e.equals(m.myMark) ? new Color(190, 219, 255) : THEIRS);
+            g.setColor(e.equals(m.myMark) ? Ui.SOFT_BLUE : THEIRS);
             g.fill(new Ellipse2D.Float(ex + 2, y + 6, 52, 52));
          }
 
@@ -528,7 +528,7 @@ public final class MessagesApp implements PhoneApp {
          float cy = y + 74;
          g.setColor(new Color(0, 0, 0, 40));
          g.fill(Ui.round(x - 1, cy + 2, 122, 46, 15));
-         g.setColor(Color.WHITE);
+         g.setColor(Ui.RAISED);
          g.fill(Ui.round(x, cy, 120, 44, 14));
          Ui.center(g, os.fonts.regular(19.0F), Ui.LABEL, "Copy", x + 60, cy + 29);
          this.hits.add(x, cy, 120, 44, () -> {
@@ -586,7 +586,7 @@ public final class MessagesApp implements PhoneApp {
       g.setColor(new Color(0, 0, 0, 90));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       float top = 400.0F;
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.SHEET);
       g.fill(Ui.round(0, top, PhoneOS.W, PhoneOS.H - top + 40, 30));
       this.hits.add(0, top, PhoneOS.W, PhoneOS.H - top, () -> {
       });
@@ -738,7 +738,7 @@ public final class MessagesApp implements PhoneApp {
       }
 
       // Header.
-      g.setColor(new Color(249, 249, 249));
+      g.setColor(Ui.BAR);
       g.fillRect(0, 0, PhoneOS.W, 150);
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 150, PhoneOS.W, 1);
@@ -766,7 +766,7 @@ public final class MessagesApp implements PhoneApp {
          Ui.center(g, os.fonts.semibold(15.0F), Ui.RED, this.note, PhoneOS.W / 2.0F, 176);
       }
 
-      g.setColor(new Color(249, 249, 249));
+      g.setColor(Ui.BAR);
       g.fillRect(0, (int)this.bar, PhoneOS.W, (int)(PhoneOS.HOME_BAR_ZONE - this.bar));
       if (comms().recordingNote()) {
          this.recording(g, os);
@@ -796,7 +796,7 @@ public final class MessagesApp implements PhoneApp {
       this.hits.add(0, this.bar, 76, 72, () -> comms().dropNote());
       float left = Ui.MARGIN + 48;
       float w = PhoneOS.W - left - Ui.MARGIN - 56;
-      g.setColor(new Color(255, 235, 234));
+      g.setColor(Ui.shade(0xFFFFEBEA, 0xFF3A1715));
       g.fill(Ui.round(left, this.bar + 10, w, 52, 26));
       float secs = comms().noteSecs();
       if ((int)(secs * 2) % 2 == 0) {
@@ -842,9 +842,9 @@ public final class MessagesApp implements PhoneApp {
          List<Path> all = PhotoRoll.all();
          this.choosing = all.subList(0, Math.min(60, all.size()));
       });
-      g.setColor(Color.WHITE);
+      g.setColor(Ui.RAISED);
       g.fill(Ui.round(left, this.bar + 10, fw, 52, 26));
-      g.setColor(new Color(0, 0, 0, 40));
+      g.setColor(Ui.SEPARATOR);
       g.setStroke(new java.awt.BasicStroke(1.5F));
       g.draw(Ui.round(left, this.bar + 10, fw, 52, 26));
       String shown = tail(g, f, this.draft.replace('\n', ' '), fw - 84);
