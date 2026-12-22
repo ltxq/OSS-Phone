@@ -6,6 +6,9 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.ossphone.tiktok.web.PlainBrowser;
+import dev.ossphone.web.PageOptions;
+import dev.ossphone.web.SystemWeb;
+import dev.ossphone.web.WebHost;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.ByteArrayInputStream;
@@ -32,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * Plays full videos with YouTube's own embedded player (assets/ossphone/youtube/player.html). YouTube stops a video
  * after a minute in the hidden browser, so that page runs in one of three other places, the first that works here:
  * <ul>
- * <li>the browser engine that is part of Windows and macOS, in a window out of sight (SystemPlayer);
+ * <li>the browser engine that is part of Windows and macOS, in a window out of sight (SystemWeb);
  * <li>an embedded Chromium without a window (EmbedMain), fetched once when the player agrees (EmbedFiles);
  * <li>an ordinary browser window behind the game, which needs no download. The page there asks the user once to share
  * its tab, crops it to the video and sends the pictures.
@@ -42,6 +45,9 @@ public final class LongPlayer {
    public enum Phase { OFFER, DOWNLOADING, UNPACKING, CLOSED, STARTING, ASKING, LOADING, SHOWING, NOT_ALLOWED, ERROR }
 
    private static final Logger LOGGER = LoggerFactory.getLogger("ossphone-metube");
+   private static final int WIDTH = 910;
+   private static final int HEIGHT = 512;
+   private static final int FPS = 30;
    private static final Pattern RAW = Pattern.compile("n=(\\d{1,12})&w=(\\d{1,4})&h=(\\d{1,4})");
    private static final int MAX_BODY = 4 * 1024 * 1024;
    private static final int PLAYING = 1;
@@ -60,7 +66,11 @@ public final class LongPlayer {
    private ExecutorService workers;
    private PlainBrowser window;
    private final EmbedFiles files;
-   private final SystemPlayer system;
+   /** Where the system's engine keeps its log. */
+   private final Path systemDir;
+   /** YouTube did not play in the system's engine; tried again the next time the game runs. */
+   private static volatile boolean systemFailed;
+   private WebHost host;
    private Process embedded;
    private boolean onSystem;
    /** When the player process started or got its video, whichever is later. */
@@ -77,6 +87,9 @@ public final class LongPlayer {
    private boolean closed;
    private JsonArray commands = new JsonArray();
    private String id = "";
+   /** A short: the picture is upright, and it starts again at its end. */
+   private volatile boolean upright;
+   private boolean hostUpright;
    private boolean resumeWhenShown;
    private long frameNumber;
    // Told by the page.
@@ -90,18 +103,20 @@ public final class LongPlayer {
    private volatile BufferedImage frame;
    private volatile int revision;
 
-   LongPlayer(Supplier<Path> browserPath, Path profile, EmbedFiles files, SystemPlayer system) {
+   LongPlayer(Supplier<Path> browserPath, Path profile, EmbedFiles files, Path systemDir) {
       this.browserPath = browserPath;
       this.profile = profile;
       this.files = files;
-      this.system = system;
+      this.systemDir = systemDir;
    }
 
    // ------------------------------------------------------------------ actions
 
    /** Plays a video; opens the window when there is none. */
-   void play(String videoId, double start) {
+   void play(String videoId, double start, boolean isShort) {
       synchronized (this.lock) {
+         this.upright = isShort;
+         this.shape();
          this.id = videoId;
          this.frame = null;
          this.error = 0;
@@ -119,18 +134,36 @@ public final class LongPlayer {
       this.revision++;
    }
 
+   /** Turns the page of the system's engine for what plays. */
+   private void shape() {
+      if (this.host != null && this.hostUpright != this.upright) {
+         this.hostUpright = this.upright;
+         JsonObject o = new JsonObject();
+         o.addProperty("c", "size");
+         o.addProperty("w", this.upright ? HEIGHT : WIDTH);
+         o.addProperty("h", this.upright ? WIDTH : HEIGHT);
+         o.addProperty("scale", 1.0);
+         this.host.send(o);
+      }
+   }
+
    /** Opens the window again after it was closed, at the same place in the video. */
    public void reopen() {
-      this.play(this.id, this.time);
+      this.play(this.id, this.time, this.upright);
    }
 
    /** No window-less player yet, and the player has not chosen the window either. */
    private boolean mustAsk() {
-      return !useWindow && !this.system.usable() && this.files.supported() && !this.files.installed();
+      return !useWindow && !systemUsable() && this.files.supported() && !this.files.installed();
+   }
+
+   private static boolean systemUsable() {
+      return !systemFailed && SystemWeb.usable();
    }
 
    private boolean alive() {
-      return this.window != null && this.window.alive() || this.embedded != null && this.embedded.isAlive();
+      return this.window != null && this.window.alive() || this.host != null && this.host.alive()
+         || this.embedded != null && this.embedded.isAlive();
    }
 
    /** Agreed to the download; the video starts by itself when it is done. */
@@ -179,15 +212,15 @@ public final class LongPlayer {
       Thread.ofPlatform().daemon(true).name("ossphone-metube-player").start(() -> {
          PlainBrowser opened = null;
          Process process = null;
-         boolean system = !useWindow && this.system.usable();
+         WebHost page = null;
+         boolean system = !useWindow && systemUsable();
          try {
             Path browser = this.browserPath.get();
             if (system) {
-               String page = this.serve();
-               process = this.system.open(page + "?embed", page.replace("player.html", "frame"));
+               page = SystemWeb.open(this.systemDir, new PageOptions(this.serve() + "?embed", WIDTH, HEIGHT, 1.0, FPS, "", "", ""), new Pictures());
             } else if (!useWindow && this.files.installed()) {
-               String page = this.serve();
-               process = this.files.open(page + "?embed", page.replace("player.html", "frame"));
+               String url = this.serve();
+               process = this.files.open(url + "?embed", url.replace("player.html", "frame"));
             } else if (browser != null) {
                opened = PlainBrowser.open(browser, this.profile, this.serve(), 880, 700);
             }
@@ -199,12 +232,15 @@ public final class LongPlayer {
             this.opening = false;
             if (this.closed) {
                // The app was closed while this started.
-               end(opened, process);
+               end(opened, page, process);
                return;
             }
 
-            this.failed = opened == null && process == null;
+            this.failed = opened == null && page == null && process == null;
             this.window = opened;
+            this.host = page;
+            this.hostUpright = false;
+            this.shape();
             this.embedded = process;
             this.onSystem = system;
             this.since = System.nanoTime();
@@ -219,9 +255,9 @@ public final class LongPlayer {
       String why = null;
       if (this.opening || this.closed || !this.onSystem) {
          return;
-      } else if (this.embedded == null) {
+      } else if (this.host == null) {
          why = "it did not start";
-      } else if (this.frame == null && !this.embedded.isAlive()) {
+      } else if (this.frame == null && !this.host.alive()) {
          why = "it ended, see player.log";
       } else if (this.error == HTML5_ERROR) {
          why = "YouTube stopped the video";
@@ -236,9 +272,10 @@ public final class LongPlayer {
       }
 
       if (why != null) {
-         SystemPlayer.giveUp(why);
-         end(null, this.embedded);
-         this.embedded = null;
+         LOGGER.warn("MeTube: the system's browser engine does not play here ({})", why);
+         systemFailed = true;
+         end(null, this.host, null);
+         this.host = null;
          this.onSystem = false;
          this.reopen();
       }
@@ -248,9 +285,13 @@ public final class LongPlayer {
       this.setPlaying(!this.playing());
    }
 
-   private static void end(PlainBrowser window, Process process) {
+   private static void end(PlainBrowser window, WebHost host, Process process) {
       if (window != null) {
          window.close();
+      }
+
+      if (host != null) {
+         host.close();
       }
 
       if (process != null) {
@@ -326,8 +367,9 @@ public final class LongPlayer {
    void close() {
       synchronized (this.lock) {
          this.closed = true;
-         end(this.window, this.embedded);
+         end(this.window, this.host, this.embedded);
          this.window = null;
+         this.host = null;
          this.embedded = null;
 
          if (this.server != null) {
@@ -438,6 +480,12 @@ public final class LongPlayer {
                if (this.playingId.equals(this.id)) {
                   this.time = s.get("t").getAsDouble();
                   this.duration = s.get("d").getAsDouble();
+                  if (this.upright && this.state == ENDED && this.wantsPlay) {
+                     this.command("seek", 0.0);
+                     this.command("play");
+                     this.state = BUFFERING;
+                     this.time = 0.0;
+                  }
                }
             }
          }
@@ -484,6 +532,26 @@ public final class LongPlayer {
       BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
       ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(((DataBufferInt)image.getRaster().getDataBuffer()).getData());
       return image;
+   }
+
+   /** What the page process of the system's engine sends. */
+   private final class Pictures implements WebHost.Listener {
+      private long number;
+
+      @Override
+      public void picture(BufferedImage image) {
+         if (image.getHeight() > image.getWidth() != LongPlayer.this.upright) {
+            // From before it turned.
+            return;
+         }
+
+         LongPlayer.this.show(image, ++this.number);
+      }
+
+      @Override
+      public void event(JsonObject event) {
+         // The page itself tells its state (onState).
+      }
    }
 
    private void show(BufferedImage image, long n) {

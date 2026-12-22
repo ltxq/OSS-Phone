@@ -12,7 +12,7 @@ public final class TikTokPhoneApp implements PhoneApp {
 
    private TikTokRenderer renderer(PhoneOS os) {
       if (this.renderer == null) {
-         this.renderer = new TikTokRenderer(os.fonts.thai(12.0F), os.fonts.thaiBold(12.0F));
+         this.renderer = new TikTokRenderer(os.fonts.system().thai(12.0F), os.fonts.system().thaiBold(12.0F));
       }
 
       return this.renderer;

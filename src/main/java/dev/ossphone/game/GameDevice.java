@@ -22,9 +22,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.material.MapColor;
 
 /** The phone's view of the running game: weather, the ground for Maps, and the camera. */
 public final class GameDevice implements Device {
@@ -42,6 +39,74 @@ public final class GameDevice implements Device {
       return Minecraft.getInstance();
    }
 
+   private final GameLooks looks = new GameLooks();
+   private volatile float health = 20.0F;
+
+   @Override
+   public Skin skin() {
+      return this.looks.skin();
+   }
+
+   @Override
+   public BufferedImage texture(String name) {
+      return this.looks.texture(name);
+   }
+
+   @Override
+   public byte[] file(String name) {
+      try (java.io.InputStream in = mc().getResourceManager().open(net.minecraft.resources.Identifier.withDefaultNamespace(name))) {
+         return in.readAllBytes();
+      } catch (java.io.IOException | RuntimeException e) {
+         return null;
+      }
+   }
+
+   @Override
+   public void sound(String name, float volume, float pitch) {
+      Minecraft mc = mc();
+      mc.execute(() -> mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+         net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.Identifier.withDefaultNamespace(name)), pitch, volume)));
+   }
+
+   private final PhoneSounds sounds = new PhoneSounds(this::sound);
+
+   @Override
+   public void alert(String app) {
+      this.sounds.alert(app);
+   }
+
+   @Override
+   public void tapped() {
+      this.sounds.tap();
+   }
+
+   @Override
+   public void hear(dev.ossphone.os.Tones.Tone tone, float volume) {
+      this.sounds.preview(tone, volume);
+   }
+
+   /** 0 to 1: how much the phone shakes in the hand now. */
+   public float shaking() {
+      return this.sounds.shaking();
+   }
+
+   private final GameMusic music = new GameMusic();
+
+   @Override
+   public void music(String name, float volume) {
+      this.music.want(name, volume);
+   }
+
+   @Override
+   public float health() {
+      return this.health;
+   }
+
+   @Override
+   public boolean usingPhone() {
+      return dev.ossphone.mc.Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen;
+   }
+
    private volatile World world = new World("Clear", 20, "Nowhere", "Menu", 6000L, 0L, 0, 0, 0, 0.0F, "Player");
 
    /** The phone draws on its own thread, so world facts are read on the game thread (each tick) and kept here. */
@@ -57,6 +122,7 @@ public final class GameDevice implements Device {
       if (level == null || mc.player == null) {
          return new World("Clear", 20, "Nowhere", "Menu", 6000L, 0L, 0, 0, 0, 0.0F, player);
       } else {
+         this.health = mc.player.getHealth() + mc.player.getAbsorptionAmount();
          BlockPos pos = mc.player.blockPosition();
          net.minecraft.core.Holder<Biome> holder = level.getBiome(pos);
          Biome biome = holder.value();
@@ -101,66 +167,74 @@ public final class GameDevice implements Device {
       int[] out = new int[cols * rows];
 
       try {
-         return this.readMap(out, cx, cz, cols, rows, scale);
+         this.readMap(out, cx, cz, cols, rows, scale);
       } catch (RuntimeException var8) {
          // Chunks can change while the map is read from the phone's thread; try again next refresh.
-         return out;
       }
+
+      // Everything the game no longer has loaded comes from the saved map.
+      this.recorder().atlas.fill(out, cx, cz, cols, rows, scale, PALETTE);
+      return out;
    }
 
    private int[] readMap(int[] out, int cx, int cz, int cols, int rows, int scale) {
       ClientLevel level = mc().level;
       if (level == null) {
          return out;
-      } else {
-         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-         int[] heights = new int[cols];
+      }
 
-         for (int r = -1; r < rows; r++) {
-            int z = cz + (r - rows / 2) * scale;
-
-            for (int c = 0; c < cols; c++) {
-               int x = cx + (c - cols / 2) * scale;
-               if (!level.hasChunk(x >> 4, z >> 4)) {
-                  heights[c] = Integer.MIN_VALUE;
-                  if (r >= 0) {
-                     out[r * cols + c] = 0;
-                  }
-               } else {
-                  int h = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-                  int north = heights[c];
-                  heights[c] = h;
-                  if (r >= 0) {
-                     out[r * cols + c] = color(level, pos, x, h, z, north);
-                  }
-               }
+      Ground ground = new Ground(level, this.world.y());
+      int[] heights = new int[cols];
+      for (int r = -1; r < rows; r++) {
+         int z = cz + (r - rows / 2) * scale;
+         for (int c = 0; c < cols; c++) {
+            byte color = ground.color(cx + (c - cols / 2) * scale, z, r < 0 ? Integer.MIN_VALUE : heights[c]);
+            heights[c] = ground.height;
+            if (r >= 0) {
+               out[r * cols + c] = PALETTE[color & 0xFF];
             }
          }
-
-         return out;
       }
+
+      return out;
    }
 
-   private static int color(ClientLevel level, BlockPos.MutableBlockPos pos, int x, int h, int z, int north) {
-      int y = h - 1;
-      pos.set(x, y, z);
-      BlockState state = level.getBlockState(pos);
-      MapColor color = state.getMapColor(level, pos);
-      if (color == MapColor.WATER) {
-         // Deeper water is darker, as on paper maps.
-         int depth = 0;
+   private static final int[] PALETTE = Ground.palette();
+   private MapRecorder recorder;
 
-         while (depth < 12 && level.getBlockState(pos.set(x, y - depth - 1, z)).getMapColor(level, pos) == MapColor.WATER) {
-            depth++;
-         }
+   /** Made when first needed: the data folder is known only once the game runs. */
+   private synchronized MapRecorder recorder() {
+      if (this.recorder == null) {
+         this.recorder = new MapRecorder(new dev.ossphone.maps.Atlas(this.dataDir().resolve("maps")));
+      }
 
-         MapColor.Brightness b = depth > 7 ? MapColor.Brightness.LOW : (depth > 2 ? MapColor.Brightness.NORMAL : MapColor.Brightness.HIGH);
-         return color.calculateARGBColor(b) | 0xFF000000;
-      } else if (color == MapColor.NONE) {
-         return 0xFF000000;
-      } else {
-         MapColor.Brightness b = north == Integer.MIN_VALUE || north == h ? MapColor.Brightness.NORMAL : (h > north ? MapColor.Brightness.HIGH : MapColor.Brightness.LOW);
-         return color.calculateARGBColor(b) | 0xFF000000;
+      return this.recorder;
+   }
+
+   @Override
+   public int mapRevision() {
+      return this.recorder().atlas.revision();
+   }
+
+   @Override
+   public String worldName() {
+      return this.recorder().world();
+   }
+
+   @Override
+   public long mapBytes() {
+      return this.recorder().atlas.bytes();
+   }
+
+   @Override
+   public void forgetMap() {
+      mc().execute(this.recorder()::forget);
+   }
+
+   /** When the game closes. */
+   public synchronized void closeMap() {
+      if (this.recorder != null) {
+         this.recorder.atlas.close();
       }
    }
 
@@ -200,12 +274,12 @@ public final class GameDevice implements Device {
                   px = image.getPixels();
                }
 
-               // Shrink off the render thread: about 360 pixels tall is plenty for the viewfinder.
+               // Shrink off the render thread: 720 pixels tall is as sharp as the phone's screen shows it.
                Thread.ofVirtual().start(() -> {
                   try {
                      BufferedImage all = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
                      all.setRGB(0, 0, w, h, px, 0, w);
-                     int th = Math.min(h, 360);
+                     int th = Math.min(h, 720);
                      int tw = Math.max(1, Math.round((float)w * th / h));
                      BufferedImage small = new BufferedImage(tw, th, BufferedImage.TYPE_INT_RGB);
                      Graphics2D g = small.createGraphics();
@@ -230,6 +304,7 @@ public final class GameDevice implements Device {
    }
 
    private boolean viewErrorLogged;
+   private boolean mapErrorLogged;
 
    private static BufferedImage toImage(NativeImage image, float zoom, boolean crop) {
       try (image) {
@@ -294,6 +369,50 @@ public final class GameDevice implements Device {
    private net.minecraft.client.CameraType cameraBeforeSelfie;
 
    @Override
+   public String callKey(String what) {
+      net.minecraft.client.KeyMapping key = what.equals("answer") ? OssPhone.answerKey : OssPhone.hangUpKey;
+      return key.isUnbound() ? null : ScreenAlerts.keyName(key);
+   }
+
+   private volatile String asked;
+
+   @Override
+   public void askCallKey(String what) {
+      this.asked = what;
+   }
+
+   @Override
+   public String askedCallKey() {
+      return this.asked;
+   }
+
+   /** True if this key was the one waited for; it is not used for anything else then. */
+   public boolean takeKey(net.minecraft.client.input.KeyEvent event) {
+      String what = this.asked;
+      if (what == null) {
+         return false;
+      }
+
+      this.asked = null;
+      net.minecraft.client.KeyMapping key = what.equals("answer") ? OssPhone.answerKey : OssPhone.hangUpKey;
+      key.setKey(event.key() == dev.ossphone.os.Keys.ESCAPE ? com.mojang.blaze3d.platform.InputConstants.UNKNOWN : com.mojang.blaze3d.platform.InputConstants.getKey(event));
+      net.minecraft.client.KeyMapping.resetMapping();
+      mc().options.save();
+      return true;
+   }
+
+   @Override
+   public float viewAspect() {
+      com.mojang.blaze3d.platform.Window w = mc().getWindow();
+      return w.getHeight() <= 0 ? 16.0F / 9.0F : (float)w.getWidth() / w.getHeight();
+   }
+
+   @Override
+   public void steadyMouse(boolean on) {
+      PhoneRenderer.steadyMouse(on);
+   }
+
+   @Override
    public void requestSelfie() {
       this.selfieRequested = System.currentTimeMillis();
    }
@@ -305,7 +424,12 @@ public final class GameDevice implements Device {
 
    @Override
    public void pickImage(Consumer<Path> done) {
-      Mc.pickImage(done);
+      Mc.pickFiles("Images", new String[]{"png", "jpg", "jpeg", "bmp", "gif"}, false, files -> done.accept(files.get(0)));
+   }
+
+   @Override
+   public void pickFiles(String label, String[] kinds, Consumer<java.util.List<Path>> done) {
+      Mc.pickFiles(label, kinds, true, done);
    }
 
    @Override
@@ -336,9 +460,20 @@ public final class GameDevice implements Device {
 
    public void tick(Minecraft mc) {
       this.updateSelfie(mc);
+      this.music.tick(mc);
+      this.sounds.tick(mc);
       try {
          this.world = this.readWorld();
       } catch (RuntimeException var3) {
+      }
+
+      try {
+         this.recorder().tick(mc);
+      } catch (RuntimeException e) {
+         if (!this.mapErrorLogged) {
+            this.mapErrorLogged = true;
+            OssPhone.LOGGER.warn("OSS Phone: could not record the map", e);
+         }
       }
 
       if (this.photoStage == 1) {

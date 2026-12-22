@@ -1,4 +1,4 @@
-// Runs in every page of the hidden browser of the MeTube app (dev.ossphone.youtube.MeTube).
+// Runs in every page of the MeTube app (dev.ossphone.youtube.MeTube), after phone.js.
 (() => {
   if (window.top !== window || window.__metube) return;
   window.__metube = true;
@@ -15,6 +15,11 @@
     return;
   }
   if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
+
+  // In the system's browser engine YouTube's mobile site shows everything but does not play. There every video, Shorts
+  // too, plays in the phone's own player, and the page is told that it may not start one by itself.
+  const all = !!(window.webkit && window.webkit.messageHandlers || window.chrome && window.chrome.webview);
+  if (all) HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('Not allowed', 'NotAllowedError'));
 
   // The phone has its own bar on top. "mt-wide" is the sideways screen: only the player, over everything.
   const css = `
@@ -40,9 +45,9 @@
 
   // YouTube's own full screen button turns the phone.
   const full = () => { send({ k: 'fullscreen' }); return Promise.resolve(); };
-  Element.prototype.requestFullscreen = full;
-  Element.prototype.webkitRequestFullscreen = full;
-  HTMLVideoElement.prototype.webkitEnterFullscreen = full;
+  for (const [of, name] of [[Element, 'requestFullscreen'], [Element, 'webkitRequestFullscreen'], [HTMLVideoElement, 'webkitEnterFullscreen']]) {
+    Object.defineProperty(of.prototype, name, { value: full, configurable: true });
+  }
 
   // YouTube's own search box: typing happens in the phone's field.
   const searchBox = e => {
@@ -70,9 +75,14 @@
     const x = innerWidth / 2;
     let y = innerHeight * (down ? 0.8 : 0.2);
     const touch = type => {
-      const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y, pageX: x, pageY: y });
+      const at = { identifier: 1, target: el, clientX: x, clientY: y, pageX: x, pageY: y, screenX: x, screenY: y };
+      const own = typeof TouchEvent === 'function' && typeof Touch === 'function';
+      const t = own ? new Touch(at) : at;
       const on = type === 'touchend' ? [] : [t];
-      el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: on, targetTouches: on, changedTouches: [t] }));
+      const lists = { touches: on, targetTouches: on, changedTouches: [t] };
+      const options = { bubbles: true, cancelable: true, composed: true };
+      // WebKit on a Mac has no touch events to make: an ordinary one with the same fields does.
+      el.dispatchEvent(own ? new TouchEvent(type, { ...options, ...lists }) : Object.assign(new Event(type, options), lists));
     };
     touch('touchstart');
     let left = 12;
@@ -98,12 +108,12 @@
     const player = document.querySelector('#player-container-id #movie_player');
     const video = player && player.querySelector('video');
     // YouTube ends a video after a minute in this browser: longer ones play in the phone's player window instead.
-    if (watch && id && video && longId !== id && player.getDuration) {
+    if (!all && watch && id && video && longId !== id && player.getDuration) {
       const data = player.getVideoData && player.getVideoData();
       if (data && data.video_id === id && (player.getDuration() > 55 || data.isLive)) longId = id;
     }
-    const long = watch && id !== '' && longId === id;
-    if (long && !video?.paused) video?.pause();
+    const long = id !== '' && (all || watch && longId === id);
+    if (long && !all && !video?.paused) video?.pause();
     // Videos start without sound in a browser nobody has clicked in. Once per video, so muting by hand stays.
     if (id && video && !long && heard !== id && (!watch || video.duration > 0) && !video.paused && video.readyState > 2) {
       heard = id;
@@ -115,6 +125,8 @@
     const state = {
       k: 'state', watch, shorts, id, long,
       start: watch ? parseInt(new URLSearchParams(location.search).get('t')) || 0 : 0, home: location.pathname === '/',
+      // Signed in? Not known before the page has told.
+      user: window.ytcfg && ytcfg.get ? !!ytcfg.get('LOGGED_IN') : null,
       wide: document.documentElement.classList.contains('mt-wide'),
       // Every few seconds is enough to come back to the same place.
       t: watch && video ? Math.floor(video.currentTime / 3) * 3 : 0

@@ -14,6 +14,12 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **J**: keep holding the phone and play; press again to use it
 - **Z**: bring the phone to the middle of the screen, bigger; press again to put it back
 - **Esc**: back inside an app, or go home; at the home screen it puts the phone away
+- Your keys for walking, jumping, sneaking and sprinting keep moving you while you use the phone (not while you type on
+  it); hold the mouse button beside the phone and move the mouse to look around
+- Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
+  with limits, and the hand stays on the phone wherever it goes.
+- A shield in the hand with the phone is strapped to that arm and still blocks; anything else (a totem, a torch, a sword)
+  is held together with the phone and looks out from behind it, never over the screen.
 - Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home
 
 ## Apps
@@ -21,8 +27,28 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Contacts**: add players by their Minecraft name, or with one tap from the players on your server
 - **Messages**: chat; messages are kept on your computer and delivered when both players are online
 - **Camera** and **Photos**: take pictures of the world or selfies
-- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge), **MeTube** (YouTube: search, full videos, full screen sideways), **Weather**, **Maps**, **Clock**, **Calendar**, **Notes**,
-  **Calculator**, **Store** (install/remove optional apps), **Settings**
+- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge)
+- **MeTube**: YouTube: search, Shorts, full videos, full screen sideways
+- **Browser**: the web: search, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
+  removed on its start page. Sites get no camera, microphone or location, and files can't be downloaded
+- **Music**: your own song files (MP3, M4A, FLAC, WAV and more), which go on while the phone is put away; and a remote
+  (play/pause, next, previous, volume) for whatever else plays on the computer. Pick songs in the app, or put them
+  in `<minecraft>/ossphone/music`
+- **Air**: finds players within 100 blocks on the same server who have OSS Phone too: add them as friends, and share
+  photos, notes, places on the map and contacts (not game items). The other player always has to accept
+- **Maps**: a live map that remembers where you have been, for each world and dimension, also while the phone is put
+  away. Pins mark places; `<minecraft>/ossphone/maps` holds it all
+- **Rush** (Minecart Rush; Store > Games): run down three lanes of rails as yourself, in your own skin, through a ravine,
+  a mine, the Nether and the End, with a Warden on your heels: bump into something and it catches up. Magnet, jump boots, nether star, elytra and totem help on the way; the gold improves
+  them in the game's shop. Arrow keys or mouse swipes, and Minecraft's own music (Pigstep in the Nether); music and sounds each have a volume bar. It pauses when
+  you put the phone away or something hurts you.
+  Gold is only the game's own: it has nothing to do with items in your world
+- **Weather**, **Clock**, **Calendar**, **Notes**, **Calculator**, **Settings**, and **Store**, where the
+  optional apps are installed and removed
+
+MeTube, Browser and Music use the browser engine that is part of Windows (WebView2) and macOS (WebKit), so there is
+nothing to download. Where that is missing (Linux, or WebView2 was removed) they use an installed Chrome or Edge, or
+offer to download Chrome. TokTok, calls and signing in to YouTube always need Chrome or Edge.
 
 ### Calls and chat
 - Peer-to-peer WebRTC through a hidden headless Chrome/Edge page, using the free public PeerJS server
@@ -30,11 +56,33 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - Each player has an Ed25519 key (`<minecraft>/ossphone/comms/identity.json`). Contacts are trusted on first
   use; if a contact's key changes, the phone warns you and stops talking to them until you trust the new key.
   Each contact page shows a safety code you can compare.
+- A phone also proves whose Minecraft account it belongs to, with the certificate Mojang gives the game for signing
+  chat. Such contacts show a blue badge, and only the account's owner can take over the contact with a new phone.
+  Cracked (offline) accounts have no certificate: they can be contacts, but show as "Offline account" or "Not
+  verified", since anybody can use their name. Phone > Network > Verified Accounts Only turns away strangers without one.
 - Video calls: the front camera draws your own character into a separate picture, so the game view never turns
-  around; once a call connects, the mouse and keys go back to the game and you can keep playing.
+  around; once a call connects, the mouse and keys go back to the game and you can keep playing. The picture behind you is
+  sharp; Settings ▸ Blur Selfie Background softens it.
+- Settings ▸ Notifications: calls and messages show **on the phone** (it comes up by itself when someone calls and goes
+  down again if they give up) or **on the screen** as a small card while the phone is put away. Keys to answer and to hang
+  up can be set there too (or in Key Binds); they have none at first.
+- Settings ▸ Sounds: ring, vibrate or silent; a ringtone (music discs, note blocks, a goat horn, a cat...), one of their own
+  for some people, and sounds for messages, other alerts and taps, each with its volume. They are the game's own sounds.
+- Settings ▸ Sounds & Mic ▸ Microphone: choose the microphone, see how loud you are and hear yourself as friends do. On
+  Automatic it is the computer's usual one, but not a Bluetooth headset's if the computer has its own (using a headset's
+  microphone turns everything it plays into telephone sound).
 - Some networks need a TURN server; add your own in Phone > Network.
 - `assets/ossphone/comms/tester.html` is a second "player" in a browser, for testing calls without a second
   Minecraft account.
+
+### Air
+- Nothing is needed on the Minecraft server and it is not asked for anything: each game looks at the players it sees
+  itself. Servers that send players only up to a shorter distance make the range shorter.
+- Phones say hello with small signed notes that ride on PeerJS connection requests and hold no network address. The two
+  computers connect directly (and so see each other's IP address) only to move something both players agreed to, or
+  for calls and chat.
+- "While Open" (default): strangers see you only while Air is open, friends any time. "Everyone" and "Off" are the other
+  two. Invisible players and spectators are never shown, and Air tells no distance or direction.
 
 ## Build
 Works with Minecraft 26.3, 26.2 and 1.21.11. Needs JDK 25 (the 1.21.11 jar targets Java 21). On a new computer (Windows, macOS or Linux) run
@@ -50,8 +98,7 @@ Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. F
 
 The jars (`ossphone-<version>+mc26.3.jar`, `+mc26.2.jar`, `+mc1.21.11.jar`) are written to `build/`.
 1.21.11 is obfuscated, so it is built with Loom in `platform/mc1.21.11` (Mojang names, remapped on build).
-In this first 1.21.11 version the phone body is drawn the slower per-frame way and video calls send the
-game view instead of the front camera. Set `JDK` to your JDK's `bin` folder if it is not at
+On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your JDK's `bin` folder if it is not at
 `C:/Program Files/Java/jdk-25/bin`.
 
 ## Code
@@ -66,19 +113,31 @@ game view instead of the front camera. Set `JDK` to your JDK's `bin` folder if i
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls
 - `comms/`: calls and chat (identity, contacts store, local web page host); page code in
   `assets/ossphone/comms`
-- `youtube/`: MeTube. Searching, short clips and Shorts use YouTube's mobile site in the same hidden browser (page
-  script `assets/ossphone/youtube/page.js`). YouTube stops videos there after a minute, so longer ones play in YouTube's
-  embedded player (`LongPlayer`, `player.html`), in the first of these that works on the computer:
-  1. the system's own browser engine, nothing to download (`SystemPlayer`): WebKit on macOS (`MacWebKit`), WebView2 on
-     Windows (`WindowsWebView`), in a window beyond the edge of the screen;
-  2. if that is missing (WebView2 was removed, Linux) or gives no picture, the phone offers a download: an embeddable
-     Chromium (`EmbedMain`, JCEF) from Maven Central, once, 146-175 MB (`EmbedFiles`; about 340 MB on disk) into the
-     `MeTubeEngine` folder next to MeTube's data; delete that folder to remove it;
+- `air/`: Air: finding phones close by, friend requests, sharing (`Air`), and putting away what arrives (`AirInbox`);
+  its network half is in `comms.js`. `comms/AccountProof` and `game/MojangAccount`: proof of the Minecraft account
+- `maps/`: the remembered map (`Atlas`) and pins (`Places`); `game/MapRecorder` and `game/Ground` read the world
+- `rush/`: the running game: rules (`Run`), a small 3D painter in plain Java (`Raster`), the places
+  (`Place`, drawn by `Track`), what can be picked up (`Power`) and the body made from the player's skin (`Runner`). Pictures
+  and sounds are the game's own, none are in the jar; `game/GameLooks` reads the skin and block pictures from the game
+- `simulate.sh` opens the phone in a window without Minecraft (`sh simulate.sh rush` starts in the game)
+- `web/`: web pages for apps. `PhonePage` is one page: pictures of it, and taps, typing and commands for it. It runs in
+  the system's browser engine (`SystemWeb`): WebKit on macOS (`MacWebKit`), WebView2 on Windows (`WindowsWebView`), in
+  a process of its own with a window beyond the edge of the screen; or, where that does not work, in the hidden
+  Chrome/Edge of `tiktok/web`. `PageKeeper` lets a page rest and closes it when its app is not used. `phone.js` runs
+  in every page. What the engine says is in `system/player.log` in the app's data folder.
+  `-Dossphone.nosystemweb=true` skips the system's engine
+- `music/`: the Music app's player (a page nobody sees, `music/player.js`), song tags, and `MediaRemote`
+- `youtube/`: MeTube. It shows YouTube's mobile site in a `PhonePage` (page script `youtube/page.js`). That site does
+  not play in the system's engine, and stops after a minute in the hidden Chrome, so videos play in YouTube's embedded
+  player (`LongPlayer`, `player.html`), in the first of these that works on the computer:
+  1. the system's own browser engine, nothing to download;
+  2. if that is missing or gives no picture, the phone offers a download: an embeddable Chromium (`EmbedMain`, JCEF)
+     from Maven Central, once, 146-175 MB (`EmbedFiles`; about 340 MB on disk) into the `MeTubeEngine` folder next to
+     MeTube's data; delete that folder to remove it;
   3. or, without the download, an ordinary Chrome window behind the game: press its red button and "Share this tab"
      once, and keep the window open, not minimized.
 
-  1 and 2 are processes of their own that send their pictures to the game; what they say is in `player.log` in
-  `MeTubeSystem` or `MeTubeEngine`. `-Dossphone.metube.nosystem=true` skips 1
+  Google does not let people sign in inside such an engine, so with an account MeTube uses the hidden Chrome/Edge
 - `tiktok/`: the TokTok short-video feed; `tiktok/web` and the page scripts come from Doomscroll (MIT)
 
 ## License
@@ -93,5 +152,7 @@ Third-party parts keep their own licenses:
   the logo was removed, it was recoloured and scaled to 146.7 x 71.5 x 7.8 mm. `tools/glb2phone.py` does the
   conversion.
 
-All app icons are drawn in code; no official logos are used. Not affiliated with Mojang, Microsoft, Apple or
+There are three sets of app icons (Settings ▸ App Icons): Glass, Craft and Neon. They are drawn in code; no official logos are used. The
+items in Craft come from the Minecraft you run, in the look of your resource pack. The Minecraft font (Settings ▸ Font) is made
+from the running game's letters too; none of it comes with the mod. Not affiliated with Mojang, Microsoft, Apple or
 ByteDance. Minecraft is a trademark of Mojang.

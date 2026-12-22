@@ -10,8 +10,18 @@ public final class Keys {
    public static int KEYPAD_ENTER = 88;
    public static int SPACE = 44;
    public static int ESCAPE = 41;
+   public static int LEFT = 80;
+   public static int RIGHT = 79;
+   public static int UP = 82;
+   public static int DOWN = 81;
 
    private Keys() {
+   }
+
+   /** The key's name on web pages, or null for one that pages do not get. */
+   public static String name(int key) {
+      return enter(key) ? "Enter" : key == BACKSPACE ? "Backspace" : key == LEFT ? "ArrowLeft" : key == RIGHT ? "ArrowRight"
+         : key == UP ? "ArrowUp" : key == DOWN ? "ArrowDown" : null;
    }
 
    public static boolean enter(int key) {

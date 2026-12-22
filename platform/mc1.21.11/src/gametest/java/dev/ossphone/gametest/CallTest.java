@@ -1,0 +1,309 @@
+package dev.ossphone.gametest;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.ossphone.OssConfig;
+import dev.ossphone.OssPhone;
+import dev.ossphone.comms.Comms;
+import dev.ossphone.comms.LocalHttp;
+import dev.ossphone.os.PhoneOS;
+import dev.ossphone.render.PhoneRenderer;
+import dev.ossphone.tiktok.web.WebEngine;
+import dev.ossphone.tiktok.web.WebPage;
+import java.lang.reflect.Field;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.KeyMapping;
+
+/** Real calls from a second (pretended) player: where they show, how they ring, and the keys for them. */
+public final class CallTest extends PhoneTest {
+   private final List<String> heard = new CopyOnWriteArrayList<>();
+   private final UUID other = UUID.randomUUID();
+   private WebPage tester;
+
+   @Override
+   public void runTest(ClientGameTestContext context) {
+      this.ctx = context;
+      context.getInput().resizeWindow(1280, 720);
+      try (TestSingleplayerContext world = context.worldBuilder().create()) {
+         world.getClientWorld().waitForChunksRender();
+         world.getServer().runCommand("time set noon");
+         this.look(20.0F, 5.0F);
+         context.runOnClient(mc -> mc.getSoundManager().addListener((sound, events, range) -> this.heard.add(sound.getIdentifier().getPath())));
+
+         this.key(InputConstants.KEY_Y, 40);
+         context.runOnClient(mc -> PhoneRenderer.os().goHome());
+         this.unlock();
+
+         // What people type on the server stays off the phone.
+         world.getServer().runCommand("say hello everyone");
+         world.getServer().runCommand("tellraw @a \"<Alex> hello\"");
+         context.waitTicks(20);
+         this.check("server chat stays off the phone", context.computeOnClient(mc -> field(PhoneOS.class, PhoneRenderer.os(), "banner") == null));
+         this.shot("server_chat");
+         this.pages();
+         this.key(InputConstants.KEY_Y, 30);
+         this.check("the phone is put away", context.computeOnClient(mc -> !PhoneRenderer.state().held()));
+         this.calls();
+         context.runOnClient(mc -> {
+            OssConfig.get().setAlerts(0);
+            OssConfig.get().setSoundMode(OssConfig.RING);
+            if (PhoneRenderer.state().held()) {
+               PhoneRenderer.state().putAway();
+            }
+         });
+      }
+   }
+
+   private void pages() {
+      this.app("settings");
+      this.key(InputConstants.KEY_Z, 30);
+      this.shot("settings_main");
+      float second = 364.0F + 58.0F * 6.0F + 36.0F;
+      this.tap(256.0F, second + 58.0F * 2.5F);
+      this.ctx.waitTicks(10);
+      this.shot("settings_alerts");
+      this.tap(256.0F, 160.0F + 58.0F * 1.5F);
+      this.ctx.waitTicks(10);
+      this.check("tapping On Screen chooses it", this.ctx.computeOnClient(mc -> OssConfig.get().alerts() == 1));
+      this.shot("settings_alerts_screen");
+      this.tap(256.0F, 160.0F + 116.0F + 32.0F + 66.0F + 14.0F + 30.0F);
+      this.ctx.waitTicks(5);
+      this.shot("key_asked");
+      this.check("answer and hang up have no key at first", this.ctx.computeOnClient(mc -> OssPhone.answerKey.isUnbound() && OssPhone.hangUpKey.isUnbound()));
+      this.key(InputConstants.KEY_Y, 10);
+      this.check("the key is taken, and does nothing else", this.ctx.computeOnClient(mc -> OssPhone.answerKey.matches(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_Y, 0, 0)) && PhoneRenderer.state().held()));
+      this.shot("key_set");
+      this.tap(256.0F, 160.0F + 116.0F + 32.0F + 66.0F + 14.0F + 30.0F);
+      this.ctx.waitTicks(5);
+      this.key(InputConstants.KEY_ESCAPE, 10);
+      this.check("Escape takes the key away", this.ctx.computeOnClient(mc -> OssPhone.answerKey.isUnbound() && PhoneRenderer.state().held()));
+      this.ctx.runOnClient(mc -> OssConfig.get().setAlerts(0));
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
+      this.ctx.waitTicks(20);
+      this.app("settings");
+      this.tap(256.0F, second + 58.0F * 3.5F);
+      this.ctx.waitTicks(10);
+      this.shot("sounds_main");
+      this.heard.clear();
+      this.tap(45.0F + (512.0F - 90.0F) * 0.4F, 266.0F + 44.0F);
+      this.ctx.waitTicks(20);
+      this.check("the ringtone bar is set to 40% and is heard " + this.heard, this.ctx.computeOnClient(mc -> OssConfig.get().loud("ring")) == 4 && this.heard.contains("block.note_block.bell"));
+      this.ctx.runOnClient(mc -> OssConfig.get().setLoud("ring", 8, true));
+      float list = 266.0F + 74.0F * 3.0F + 30.0F;
+      this.tap(256.0F, list + 29.0F);
+      this.ctx.waitTicks(10);
+      this.heard.clear();
+      this.tap(256.0F, 160.0F + 58.0F * 3.5F);
+      this.ctx.waitTicks(25);
+      this.shot("sounds_ringtone");
+      this.check("choosing Cat plays the disc " + this.heard, this.heard.contains("music_disc.cat") && this.ctx.computeOnClient(mc -> OssConfig.get().tone("ring").id()).equals("cat"));
+      this.key(InputConstants.KEY_ESCAPE, 20);
+      this.tap(256.0F, list + 58.0F * 4.5F);
+      this.ctx.waitTicks(10);
+      this.tap(256.0F, 160.0F + 58.0F * 2.5F);
+      this.ctx.waitTicks(10);
+      this.shot("sounds_taps");
+      this.heard.clear();
+      this.tap(500.0F, 1000.0F);
+      this.ctx.waitTicks(5);
+      this.check("a tap clicks now " + this.heard, this.heard.contains("block.wooden_button.click_on"));
+      this.ctx.runOnClient(mc -> {
+         OssConfig.get().setTone("tap", "none");
+         OssConfig.get().setTone("ring", "classic");
+      });
+      this.key(InputConstants.KEY_ESCAPE, 20);
+      this.key(InputConstants.KEY_Z, 30);
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
+   }
+
+   private void calls() {
+      this.check("the phone is online", this.wait(400, () -> Comms.get().net() == Comms.Net.ONLINE));
+      this.microphone();
+      this.ctx.runOnClient(mc -> {
+         WebEngine engine = (WebEngine)field(Comms.class, Comms.get(), "engine");
+         LocalHttp http = (LocalHttp)field(Comms.class, Comms.get(), "http");
+         UUID me = (UUID)field(Comms.class, Comms.get(), "me");
+         this.tester = engine.createPage(new WebPage.Options("tester", 700, 900, 1.0, WebPage.Format.JPEG, 10, "", http.url("tester.html")));
+         this.tester.setFrameRate(1);
+         this.tester.eval("window.__dsSend=undefined;setTimeout(()=>{$('me').value='" + this.other + "';$('them').value='" + me + "';$('name').value='Alex';$('tone').checked=true;$('start').click();},1500)");
+      });
+      this.check("the second player is online", this.wait(400, () -> this.js("$('status').textContent").startsWith("online")));
+      this.js("$('connect').click()");
+      boolean linked = this.wait(300, () -> this.js("$('log').textContent").contains("VERIFIED"));
+      this.check("they are linked", linked);
+      if (!linked) {
+         OssPhone.LOGGER.info("[PHONETEST] tester: {} {}", this.js("$('status').textContent"), this.js("$('log').textContent"));
+         return;
+      }
+
+      this.ctx.waitTicks(20);
+
+      // On the phone: it comes up by itself, and goes down again when they give up.
+      this.ring(false);
+      this.check("the phone comes up for a call", this.wait(60, () -> PhoneRenderer.state().held()));
+      this.ctx.waitTicks(20);
+      this.check("the game keeps the mouse", this.ctx.computeOnClient(mc -> mc.screen == null));
+      this.check("it rings " + this.heard, this.heard.contains("block.note_block.bell"));
+      this.shot("call_on_phone");
+      this.check("the key's own name shows whatever the layout", this.ctx.computeOnClient(mc -> dev.ossphone.game.ScreenAlerts.keyName(OssPhone.openKey)).equals("Y"));
+      this.js("$('hangup').click()");
+      this.check("the call ends", this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE));
+      this.ctx.waitTicks(20);
+      this.check("the phone goes down again", this.ctx.computeOnClient(mc -> !PhoneRenderer.state().held()));
+      this.shot("after_missed_call");
+
+      // On the game's screen, before any key is set.
+      this.ctx.runOnClient(mc -> {
+         OssConfig.get().setAlerts(1);
+         OssConfig.get().setRingtone(this.other, "cat");
+      });
+      this.ring(false);
+      this.ctx.waitTicks(40);
+      this.check("the phone stays away", this.ctx.computeOnClient(mc -> !PhoneRenderer.state().held()));
+      this.check("this person has a tone of their own " + this.heard, this.heard.contains("music_disc.cat") && !this.heard.contains("block.note_block.bell"));
+      this.shot("call_on_screen_no_keys");
+      this.bind(OssPhone.answerKey, InputConstants.KEY_G);
+      this.bind(OssPhone.hangUpKey, InputConstants.KEY_H);
+      this.ctx.waitTicks(5);
+      this.shot("call_on_screen_keys");
+      this.key(InputConstants.KEY_G, 5);
+      this.check("the answer key answers", this.wait(200, () -> Comms.get().callState() == Comms.CallState.ACTIVE));
+      this.ctx.waitTicks(30);
+      this.shot("in_call_on_screen");
+      this.check("they hear that it was answered: " + this.js("$('callstate').textContent"), this.js("$('callstate').textContent").startsWith("active"));
+      this.key(InputConstants.KEY_H, 5);
+      this.check("the hang-up key ends it", this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE));
+      this.ctx.waitTicks(20);
+
+      // Declining.
+      this.ring(false);
+      this.key(InputConstants.KEY_H, 5);
+      this.check("the hang-up key declines", this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE));
+      this.ctx.waitTicks(20);
+
+      // A message.
+      this.heard.clear();
+      this.js("$('msg').value='Meet me at the village';$('send').click()");
+      this.ctx.waitTicks(40);
+      this.check("a message chimes " + this.heard, this.heard.contains("block.note_block.chime"));
+      this.shot("message_on_screen");
+
+      // Quiet ways.
+      this.ctx.runOnClient(mc -> {
+         OssConfig.get().setAlerts(0);
+         OssConfig.get().setSoundMode(OssConfig.VIBRATE);
+      });
+      this.ring(true);
+      boolean shook = this.wait(60, () -> OssPhone.DEVICE.shaking() > 0.0F);
+      this.ctx.waitTicks(30);
+      this.check("it shakes and only buzzes " + this.heard, shook && this.heard.contains("block.note_block.didgeridoo") && !this.heard.contains("music_disc.cat"));
+      this.shot("video_call_vibrate");
+      // The keys work with the phone's screen open too.
+      this.key(InputConstants.KEY_J, 20);
+      this.key(InputConstants.KEY_G, 5);
+      this.check("the answer key answers a video call", this.wait(200, () -> Comms.get().callState() == Comms.CallState.ACTIVE));
+      this.check("the camera is on", this.ctx.computeOnClient(mc -> Comms.get().cameraOn()));
+      this.check("they get a picture", this.wait(300, () -> !this.js("$('remote').videoWidth").equals("0")));
+      this.ctx.waitTicks(60);
+      this.shot("video_call_front");
+      this.look(120.0F, 10.0F);
+      this.ctx.runOnClient(mc -> Comms.get().flipCamera());
+      this.ctx.waitTicks(60);
+      this.shot("video_call_back");
+      this.key(InputConstants.KEY_H, 5);
+      this.check("the hang-up key ends the video call", this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE));
+      this.ctx.runOnClient(mc -> {
+         OssConfig.get().setSoundMode(OssConfig.SILENT);
+         mc.setScreen(null);
+         PhoneRenderer.state().putAway();
+      });
+      this.ctx.waitTicks(30);
+      this.ring(false);
+      this.ctx.waitTicks(40);
+      this.check("silent is silent " + this.heard, this.heard.stream().noneMatch(s -> s.contains("note_block") || s.contains("music_disc")) && OssPhone.DEVICE.shaking() == 0.0F);
+      this.js("$('hangup').click()");
+      this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE);
+      this.bind(OssPhone.answerKey, InputConstants.UNKNOWN.getValue());
+      this.bind(OssPhone.hangUpKey, InputConstants.UNKNOWN.getValue());
+      this.ctx.runOnClient(mc -> this.tester.close());
+   }
+
+   private void microphone() {
+      this.key(InputConstants.KEY_Y, 40);
+      this.unlock();
+      this.app("settings");
+      this.key(InputConstants.KEY_Z, 30);
+      this.tap(256.0F, 364.0F + 58.0F * 6.0F + 36.0F + 58.0F * 3.5F);
+      this.ctx.waitTicks(10);
+      this.shot("sounds_with_mic");
+      this.check("the microphone rests while its page is closed", !(Boolean)field(Comms.class, Comms.get(), "micOpen"));
+      this.tap(256.0F, 266.0F + 74.0F * 3.0F + 30.0F + 58.0F * 5.0F + 30.0F + 29.0F);
+      this.check("the microphones are known", this.wait(100, () -> !Comms.get().mics().isEmpty()));
+      OssPhone.LOGGER.info("[PHONETEST] {} microphones", Comms.get().mics().size());
+      this.ctx.waitTicks(20);
+      this.shot("mic_page");
+      this.tap(256.0F, 146.0F + 156.0F + 40.0F + 14.0F + 58.0F * 1.5F);
+      this.ctx.waitTicks(30);
+      this.check("choosing one uses it", Comms.get().mic().equals(Comms.get().mics().get(0)) && Comms.get().micUsed().equals(Comms.get().mic()));
+      this.shot("mic_chosen");
+      this.ctx.runOnClient(mc -> Comms.get().setMic("", true));
+      this.key(InputConstants.KEY_Z, 30);
+      this.ctx.runOnClient(mc -> {
+         mc.setScreen(null);
+         PhoneRenderer.state().putAway();
+      });
+      this.ctx.waitTicks(40);
+      this.check("putting the phone away lets go of the microphone", !(Boolean)field(Comms.class, Comms.get(), "micOpen"));
+      this.key(InputConstants.KEY_Y, 40);
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
+      this.key(InputConstants.KEY_Y, 30);
+   }
+
+   private void ring(boolean video) {
+      this.ctx.waitTicks(20);
+      this.heard.clear();
+      this.js("$('" + (video ? "vcall" : "call") + "').click()");
+      this.check("a call comes in", this.wait(300, () -> Comms.get().callState() == Comms.CallState.RINGING));
+   }
+
+   private void bind(KeyMapping key, int code) {
+      this.ctx.runOnClient(mc -> {
+         key.setKey(InputConstants.Type.KEYSYM.getOrCreate(code));
+         KeyMapping.resetMapping();
+      });
+   }
+
+   private String js(String code) {
+      try {
+         return String.valueOf(this.tester.evalString("String((()=>{try{return " + code.replace(";$", ",$") + "}catch(e){return e}})())").get(5, java.util.concurrent.TimeUnit.SECONDS));
+      } catch (Exception e) {
+         return "failed: " + e;
+      }
+   }
+
+   private boolean wait(int ticks, BooleanSupplier what) {
+      for (int i = 0; i < ticks; i += 5) {
+         if (what.getAsBoolean()) {
+            return true;
+         }
+
+         this.ctx.waitTicks(5);
+      }
+
+      return what.getAsBoolean();
+   }
+
+   private static Object field(Class<?> type, Object of, String name) {
+      try {
+         Field f = type.getDeclaredField(name);
+         f.setAccessible(true);
+         return f.get(of);
+      } catch (ReflectiveOperationException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+}

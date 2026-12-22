@@ -27,8 +27,8 @@ import org.joml.Quaternionf;
  * keeps playing while on a call.
  */
 public final class SelfieCam {
-   public static final int W = 270;
-   public static final int H = 480;
+   public static final int W = 432;
+   public static final int H = 768;
    private static final long MIN_GAP_MS = 60L;
    /** Cleared to this colour, then keyed out: the copy back from the GPU comes without transparency. */
    private static final org.joml.Vector4fc KEY = new org.joml.Vector4f(1.0F, 0.0F, 1.0F, 1.0F);
@@ -124,7 +124,7 @@ public final class SelfieCam {
          mc.gameRenderer.lighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
          PoseStack pose = new PoseStack();
          // Head and shoulders fill the picture, like a phone held at arm's length.
-         float scale = Tune.get("vsc", 330.0F);
+         float scale = Tune.get("vsc", 330.0F) * H / 480.0F;
          pose.translate(W / 2.0F, H / 2.0F, 0.0F);
          pose.scale(scale, scale, -scale);
          pose.translate(Tune.get("vtx", 0.0F), Tune.get("vty", 1.42F), 0.0F);

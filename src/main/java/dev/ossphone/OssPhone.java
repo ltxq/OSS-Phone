@@ -22,9 +22,12 @@ public final class OssPhone implements ClientModInitializer {
    public static final Logger LOGGER = LoggerFactory.getLogger("ossphone");
    public static KeyMapping openKey;
    public static KeyMapping holdKey;
+   /** Not set until the player chooses keys for them. */
+   public static KeyMapping answerKey;
+   public static KeyMapping hangUpKey;
    public static KeyMapping zoomKey;
    public static KeyMapping rotateKey;
-   private static final GameDevice DEVICE = new GameDevice();
+   public static final GameDevice DEVICE = new GameDevice();
 
    @Override
    public void onInitializeClient() {
@@ -34,22 +37,23 @@ public final class OssPhone implements ClientModInitializer {
       Keys.KEYPAD_ENTER = InputConstants.KEY_NUMPADENTER;
       Keys.SPACE = InputConstants.KEY_SPACE;
       Keys.ESCAPE = InputConstants.KEY_ESCAPE;
+      Keys.LEFT = InputConstants.KEY_LEFT;
+      Keys.RIGHT = InputConstants.KEY_RIGHT;
+      Keys.UP = InputConstants.KEY_UP;
+      Keys.DOWN = InputConstants.KEY_DOWN;
       openKey = Mc.key("key.ossphone.open", InputConstants.KEY_Y);
       holdKey = Mc.key("key.ossphone.hold", InputConstants.KEY_J);
       zoomKey = Mc.key("key.ossphone.zoom", InputConstants.KEY_Z);
       rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
+      answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
+      hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.UNKNOWN.getValue());
       Device.set(DEVICE);
       ClientTickEvents.END_CLIENT_TICK.register(OssPhone::tick);
-      // Chat from other players drops down as a notification while the phone is out.
-      net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
-         Minecraft mc = Minecraft.getInstance();
-         if (sender != null && mc.player != null && !sender.id().equals(mc.player.getUUID()) && PhoneRenderer.state().held()) {
-            String text = signed != null ? signed.signedContent() : message.getString();
-            PhoneRenderer.os().notify("chat", sender.name(), text);
-         }
-      });
       Runtime.getRuntime().addShutdownHook(new Thread(() -> TikTokApp.get().shutdown(), "ossphone-shutdown"));
       Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.youtube.MeTube.get().shutdown(), "ossphone-metube-shutdown"));
+      Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.music.MusicPlayer.get().close(), "ossphone-music-shutdown"));
+      Runtime.getRuntime().addShutdownHook(new Thread(dev.ossphone.web.PageKeeper::closeAll, "ossphone-pages-shutdown"));
+      Runtime.getRuntime().addShutdownHook(new Thread(DEVICE::closeMap, "ossphone-maps-shutdown"));
       LOGGER.info("OSS Phone ready");
    }
 
@@ -63,6 +67,14 @@ public final class OssPhone implements ClientModInitializer {
       }
       if (mc.level == null && PhoneRenderer.state().held()) {
          PhoneRenderer.state().putAway();
+      }
+
+      while (answerKey.consumeClick()) {
+         dev.ossphone.comms.Comms.get().answer();
+      }
+
+      while (hangUpKey.consumeClick()) {
+         dev.ossphone.comms.Comms.get().hangUp();
       }
 
       while (openKey.consumeClick()) {

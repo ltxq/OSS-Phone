@@ -6,7 +6,7 @@ import dev.ossphone.os.Keys;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
-import dev.ossphone.tiktok.web.WebEngine;
+import dev.ossphone.web.PhonePage;
 import dev.ossphone.youtube.LongPlayer;
 import dev.ossphone.youtube.MeTube;
 import java.awt.BasicStroke;
@@ -32,6 +32,8 @@ public final class MeTubeApp implements PhoneApp {
    /** The video upright (16:9 under the bar), and the strip at its bottom with the time line. */
    private static final float VIDEO_H = 288.0F;
    private static final float LINE_ZONE = 52.0F;
+   /** A short fills the page. */
+   private static final float SHORT_H = 904.0F;
    /** From the first button of the download question to the second. */
    private static final float OFFER_STEP = 60.0F;
    private static final long CONTROLS_NANOS = 3_000_000_000L;
@@ -68,7 +70,7 @@ public final class MeTubeApp implements PhoneApp {
       this.hits.clear();
       g.setColor(this.land ? Color.BLACK : BACK);
       g.fillRect(0, 0, (int)(this.land ? PhoneOS.LW : PhoneOS.W) + 1, (int)(this.land ? PhoneOS.LH : PhoneOS.H) + 1);
-      BufferedImage frame = tube.frame();
+      BufferedImage frame = tube.unreachable() ? null : tube.frame();
       // Right after turning, the newest picture still has the old shape.
       boolean fits = frame != null && frame.getWidth() > frame.getHeight() == this.land;
       LongPlayer player = tube.longPlayer();
@@ -92,8 +94,8 @@ public final class MeTubeApp implements PhoneApp {
          this.status(g, os, tube);
       }
 
-      if (player != null && frame != null) {
-         this.video(g, os, player, 0.0F, PAGE_Y, PhoneOS.W, VIDEO_H);
+      if (player != null && frame != null && !tube.unreachable()) {
+         this.video(g, os, player, 0.0F, PAGE_Y, PhoneOS.W, this.videoH());
       }
 
       this.bar(g, os, tube);
@@ -148,17 +150,38 @@ public final class MeTubeApp implements PhoneApp {
             BufferedImage frame = player.frame();
             if (frame != null) {
                float k = Math.min(w / frame.getWidth(), h / frame.getHeight());
+               java.awt.Shape clip = g.getClip();
+               if (h > w) {
+                  // A short fills its place; one that comes in a wide picture has black at its sides.
+                  k = Math.max(h / frame.getHeight(), w / Math.min(frame.getWidth(), frame.getHeight() * 9.0F / 16.0F));
+                  g.clipRect((int)x, (int)y, (int)w, (int)h);
+               }
+
                int fw = Math.round(frame.getWidth() * k);
                int fh = Math.round(frame.getHeight() * k);
                draw(g, frame, Math.round(cx - fw * 0.5F), Math.round(cy - fh * 0.5F), fw, fh);
+               g.setClip(clip);
             }
 
-            if (this.controls(player)) {
+            if (h > w) {
+               shortSign(g, player, cx, cy);
+            } else if (this.controls(player)) {
                this.drawControls(g, os, player, x, y, w, h);
             } else if (player.buffering()) {
                spinner(g, cx, cy);
             }
          }
+      }
+   }
+
+   /** A sign while a short does not move. */
+   private static void shortSign(Graphics2D g, LongPlayer player, float cx, float cy) {
+      if (player.buffering()) {
+         spinner(g, cx, cy);
+      } else if (!player.playing()) {
+         g.setColor(new Color(0, 0, 0, 120));
+         g.fill(new java.awt.geom.Ellipse2D.Float(cx - 44.0F, cy - 44.0F, 88.0F, 88.0F));
+         Icons.PLAY.draw(g, cx, cy, 46.0F, Color.WHITE);
       }
    }
 
@@ -219,9 +242,13 @@ public final class MeTubeApp implements PhoneApp {
       return s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
    }
 
-   /** True when the point is on a full video, which the phone's own controls handle. */
+   private float videoH() {
+      return MeTube.get().shorts() ? SHORT_H : VIDEO_H;
+   }
+
+   /** True when the point is on a video that the phone's own controls handle. */
    private boolean overVideo(float y) {
-      return MeTube.get().longPlayer() != null && (this.land || y >= PAGE_Y && y < PAGE_Y + VIDEO_H);
+      return MeTube.get().longPlayer() != null && (this.land || y >= PAGE_Y && y < PAGE_Y + this.videoH());
    }
 
    private void pressVideo(float x, float y, PhoneOS os) {
@@ -229,7 +256,7 @@ public final class MeTubeApp implements PhoneApp {
       switch (player.phase()) {
          case OFFER -> {
             float dx = x - (this.land ? PhoneOS.LW : PhoneOS.W) * 0.5F;
-            float dy = y - (this.land ? PhoneOS.LH * 0.5F : PAGE_Y + VIDEO_H * 0.5F);
+            float dy = y - (this.land ? PhoneOS.LH * 0.5F : PAGE_Y + this.videoH() * 0.5F);
             if (Math.abs(dx) <= 140.0F && dy >= 0.0F && dy < 48.0F) {
                player.download();
             } else if (Math.abs(dx) <= 140.0F && dy >= OFFER_STEP && dy < OFFER_STEP + 48.0F) {
@@ -239,7 +266,7 @@ public final class MeTubeApp implements PhoneApp {
          case CLOSED, ERROR -> player.reopen();
          case NOT_ALLOWED -> player.openOnYouTube();
          case SHOWING -> {
-            boolean line = this.controls(player) && y > (this.land ? PhoneOS.LH : PAGE_Y + VIDEO_H) - LINE_ZONE;
+            boolean line = !MeTube.get().shorts() && this.controls(player) && y > (this.land ? PhoneOS.LH : PAGE_Y + VIDEO_H) - LINE_ZONE;
             if (line && x > this.lineX1() + 12.0F) {
                this.turn(os, !this.land);
             } else if (line) {
@@ -345,10 +372,10 @@ public final class MeTubeApp implements PhoneApp {
       String detail = "";
       String button = null;
       String headline;
-      switch (tube.status()) {
+      switch (tube.unreachable() ? PhonePage.Status.FAILED : tube.status()) {
          case NO_BROWSER -> {
             headline = "No Chrome or Edge found";
-            detail = "MeTube plays in a hidden browser.";
+            detail = tube.signingIn() ? "Only needed to sign in. Go back to watch without." : "MeTube needs one on this computer.";
             button = "Download Chrome";
          }
          case INSTALLING -> {
@@ -361,8 +388,8 @@ public final class MeTubeApp implements PhoneApp {
             button = "Done";
          }
          case FAILED -> {
-            headline = "Couldn't start MeTube";
-            detail = tube.statusDetail();
+            headline = tube.unreachable() ? "Couldn't open YouTube" : "Couldn't start MeTube";
+            detail = tube.unreachable() ? "Check the internet connection." : tube.statusDetail();
             button = "Try again";
          }
          default -> {
@@ -408,20 +435,24 @@ public final class MeTubeApp implements PhoneApp {
       }
 
       MeTube tube = MeTube.get();
-      if (tube.status() != WebEngine.Status.READY || y < this.pageTop()) {
+      if (tube.status() != PhonePage.Status.READY || tube.unreachable() || y < this.pageTop()) {
          return false;
       }
 
       this.onVideo = this.overVideo(y);
-      if (this.onVideo) {
-         this.pressVideo(x, y, os);
-         return true;
-      }
-
-      this.direct = this.land || tube.watching() && y < PAGE_Y + PLAYER_H;
       this.scrolling = false;
       this.pressX = this.lastX = x;
       this.pressY = this.lastY = y;
+      if (this.onVideo) {
+         // On a short it may become a swipe.
+         if (!tube.shorts()) {
+            this.pressVideo(x, y, os);
+         }
+
+         return true;
+      }
+
+      this.direct = this.land || tube.watching() && tube.longPlayer() == null && y < PAGE_Y + PLAYER_H;
       if (this.direct) {
          tube.mouseDown(x, y - this.pageTop());
       }
@@ -455,6 +486,12 @@ public final class MeTubeApp implements PhoneApp {
       MeTube tube = MeTube.get();
       if (this.onVideo) {
          LongPlayer player = tube.longPlayer();
+         if (tube.shorts() && Math.abs(y - this.pressY) > 60.0F) {
+            tube.swipe(y < this.pressY);
+         } else if (tube.shorts() && player != null) {
+            this.pressVideo(x, y, os);
+         }
+
          if (this.seeking >= 0.0F && player != null) {
             player.seek(this.seeking * player.duration());
             this.controlsSince = System.nanoTime();
@@ -556,7 +593,8 @@ public final class MeTubeApp implements PhoneApp {
       int h = MeTube.get().stateHash() * 31 + this.hits.revision() * 7 + this.query.hashCode();
       // The caret and the spinner move on their own.
       boolean moving = this.typing || MeTube.get().longPlayer() != null && System.nanoTime() - this.controlsSince < CONTROLS_NANOS * 2L
-         || MeTube.get().longPlayer() != null && MeTube.get().longPlayer().phase() != LongPlayer.Phase.SHOWING || MeTube.get().status() != WebEngine.Status.READY;
+         || MeTube.get().longPlayer() != null && MeTube.get().longPlayer().phase() != LongPlayer.Phase.SHOWING || MeTube.get().status() != PhonePage.Status.READY
+         || MeTube.get().longPlayer() != null && MeTube.get().longPlayer().buffering();
       return moving ? h * 31 + (int)(System.nanoTime() / 50_000_000L) : h;
    }
 

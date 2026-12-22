@@ -82,6 +82,10 @@ tasks.named('runClientGameTest') {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
     // Keeps the test away from this PC's real phone data (TokTok sign-in, calls).
     environment 'LOCALAPPDATA', layout.buildDirectory.dir('test-appdata').get().asFile.absolutePath
+    // A game menu that pauses the world (Key Binds) upsets the test's own packet counting.
+    systemProperty 'fabric.client.gametest.disableNetworkSynchronizer', 'true'
+    systemProperty 'ossphone.tries', System.getenv('TRIES') ?: ''
+    systemProperty 'user.home', layout.buildDirectory.dir('test-home').get().asFile.absolutePath
 }
 
 // The same check on the finished jar in ../../build (remapped names, as players run it): gradlew runReleasedJar

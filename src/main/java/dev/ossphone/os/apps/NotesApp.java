@@ -4,6 +4,7 @@ import dev.ossphone.os.Keys;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import dev.ossphone.air.AirItem;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
@@ -31,7 +32,8 @@ public final class NotesApp implements PhoneApp {
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
    private static final Gson GSON = new Gson();
    private final Hits hits = new Hits();
-   private List<Note> notes;
+   /** Shared with {@link #add}: a changed copy replaces the list, so it can be drawn meanwhile. */
+   private static volatile List<Note> notes;
    private Note editing;
    private float scrollY;
 
@@ -40,34 +42,57 @@ public final class NotesApp implements PhoneApp {
       long edited = System.currentTimeMillis();
    }
 
-   private Path file() {
+   /** Any thread: a note from somewhere else (Air). */
+   public static synchronized void add(String text) {
+      Note n = new Note();
+      n.text = text;
+      put(n);
+      save();
+   }
+
+   private static synchronized void put(Note n) {
+      List<Note> next = new ArrayList<>(notes());
+      next.add(n);
+      notes = next;
+   }
+
+   private static Path file() {
       return Device.get().dataDir().resolve("notes.json");
    }
 
-   private List<Note> notes() {
-      if (this.notes == null) {
-         this.notes = new ArrayList<>();
+   private static synchronized List<Note> notes() {
+      if (notes == null) {
+         List<Note> found = new ArrayList<>();
 
          try {
-            Path f = this.file();
+            Path f = file();
             if (Files.exists(f)) {
                List<Note> read = GSON.fromJson(Files.readString(f), new TypeToken<List<Note>>() {}.getType());
                if (read != null) {
-                  this.notes.addAll(read);
+                  found.addAll(read);
                }
             }
          } catch (IOException | RuntimeException var3) {
          }
+
+         notes = found;
       }
 
-      return this.notes;
+      return notes;
    }
 
-   private void save() {
+   /** Every note with text in it, newest first. */
+   static List<String> texts() {
+      List<Note> all = new ArrayList<>(notes());
+      all.sort((a, b) -> Long.compare(b.edited, a.edited));
+      return all.stream().map(n -> n.text).filter(t -> !t.isBlank()).toList();
+   }
+
+   private static synchronized void save() {
       try {
-         Path f = this.file();
+         Path f = file();
          Files.createDirectories(f.getParent());
-         Files.writeString(f, GSON.toJson(this.notes()));
+         Files.writeString(f, GSON.toJson(notes()));
       } catch (IOException | RuntimeException var2) {
       }
    }
@@ -103,7 +128,7 @@ public final class NotesApp implements PhoneApp {
    private void list(Graphics2D g, PhoneOS os) {
       g.setColor(Ui.GROUPED_BG);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      List<Note> all = this.notes();
+      List<Note> all = new ArrayList<>(notes());
       all.sort((a, b) -> Long.compare(b.edited, a.edited));
       float y = 190.0F - this.scrollY;
       if (!all.isEmpty()) {
@@ -147,7 +172,7 @@ public final class NotesApp implements PhoneApp {
       Icons.COMPOSE.draw(g, PhoneOS.W - 44.0F, 1010.0F, 30.0F, ACCENT);
       this.hits.add(PhoneOS.W - 90.0F, 976.0F, 90.0F, 64.0F, () -> {
          Note n = new Note();
-         this.notes().add(n);
+         put(n);
          this.editing = n;
       });
    }
@@ -159,7 +184,16 @@ public final class NotesApp implements PhoneApp {
       Ui.text(g, os.fonts.regular(22.0F), ACCENT, "Notes", 42.0F, 104.0F);
       Ui.right(g, os.fonts.semibold(22.0F), ACCENT, "Done", PhoneOS.W - Ui.MARGIN, 104.0F);
       this.hits.add(0.0F, 66.0F, 160.0F, 58.0F, this::close);
-      this.hits.add(PhoneOS.W - 120.0F, 66.0F, 120.0F, 58.0F, this::close);
+      this.hits.add(PhoneOS.W - 90.0F, 66.0F, 90.0F, 58.0F, this::close);
+      if (!this.editing.text.isBlank()) {
+         Icons.SHARE.draw(g, PhoneOS.W - 118.0F, 94.0F, 28.0F, ACCENT);
+         this.hits.add(PhoneOS.W - 148.0F, 66.0F, 56.0F, 58.0F, () -> {
+            String text = this.editing.text;
+            this.close();
+            AirApp.share(os, AirItem.note(text));
+         });
+      }
+
       Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, DateTimeFormatter.ofPattern("d MMMM yyyy 'at' HH:mm", Locale.ENGLISH).format(Instant.ofEpochMilli(this.editing.edited).atZone(ZoneId.systemDefault())), PhoneOS.W * 0.5F, 150.0F);
       // Word-wrapped text; the first line is the title.
       float y = 200.0F;
@@ -215,11 +249,14 @@ public final class NotesApp implements PhoneApp {
    private void close() {
       if (this.editing != null) {
          if (this.editing.text.isBlank()) {
-            this.notes().remove(this.editing);
+            Note gone = this.editing;
+            synchronized (NotesApp.class) {
+               notes = new ArrayList<>(notes().stream().filter(n -> n != gone).toList());
+            }
          }
 
          this.editing = null;
-         this.save();
+         save();
       }
    }
 
@@ -232,7 +269,7 @@ public final class NotesApp implements PhoneApp {
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
       if (this.editing == null) {
-         float max = Math.max(0.0F, 190.0F + this.notes().size() * 84.0F - 940.0F);
+         float max = Math.max(0.0F, 190.0F + notes().size() * 84.0F - 940.0F);
          this.scrollY = Math.max(0.0F, Math.min(max, this.scrollY - (float)amount * 84.0F));
          this.hits.bump();
       }

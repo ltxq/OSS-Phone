@@ -23,7 +23,7 @@ import java.util.HexFormat;
  * side signs our random nonce (with both ids, so a proof can't be replayed elsewhere) and we check it against the key
  * we saved for that contact the first time (trust on first use, like SSH).
  */
-final class Identity {
+public final class Identity {
    private static final SecureRandom RANDOM = new SecureRandom();
    private final PrivateKey secret;
    private final String publicKey;
@@ -33,7 +33,7 @@ final class Identity {
       this.publicKey = publicKey;
    }
 
-   static Identity load(Path file) throws Exception {
+   public static Identity load(Path file) throws Exception {
       if (Files.exists(file)) {
          JsonObject o = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
          byte[] priv = Base64.getDecoder().decode(o.get("private").getAsString());
@@ -52,11 +52,11 @@ final class Identity {
    }
 
    /** Base64 of the X.509 (SPKI) encoding: the same bytes a browser exports with crypto.subtle "spki". */
-   String publicKey() {
+   public String publicKey() {
       return this.publicKey;
    }
 
-   static String nonce() {
+   public static String nonce() {
       byte[] b = new byte[24];
       RANDOM.nextBytes(b);
       return HexFormat.of().formatHex(b);
@@ -87,8 +87,27 @@ final class Identity {
       }
    }
 
+   /** Signs any text of the phone's own (Air); the text has to say what it is for. */
+   public String signText(String text) throws Exception {
+      Signature s = Signature.getInstance("Ed25519");
+      s.initSign(this.secret);
+      s.update(text.getBytes(StandardCharsets.UTF_8));
+      return Base64.getEncoder().encodeToString(s.sign());
+   }
+
+   public static boolean verifyText(String publicKey, String signature, String text) {
+      try {
+         Signature s = Signature.getInstance("Ed25519");
+         s.initVerify(KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(publicKey))));
+         s.update(text.getBytes(StandardCharsets.UTF_8));
+         return s.verify(Base64.getDecoder().decode(signature));
+      } catch (Exception e) {
+         return false;
+      }
+   }
+
    /** 8 groups of 4 digits from both keys; the same on both phones, so the two players can compare it. */
-   static String safetyCode(String keyA, String keyB) {
+   public static String safetyCode(String keyA, String keyB) {
       try {
          String first = keyA.compareTo(keyB) <= 0 ? keyA : keyB;
          String second = first == keyA ? keyB : keyA;

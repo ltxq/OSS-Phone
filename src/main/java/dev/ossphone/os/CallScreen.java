@@ -217,7 +217,7 @@ final class CallScreen {
    /** While playing (phone up, screen not taken): which key brings the mouse back to the phone. */
    private void playHint(Graphics2D g, PhoneOS os) {
       if (!dev.ossphone.ui.PhoneUiScreen.isOpen()) {
-         String key = dev.ossphone.OssPhone.holdKey.getTranslatedKeyMessage().getString();
+         String key = dev.ossphone.game.ScreenAlerts.keyName(dev.ossphone.OssPhone.holdKey);
          Ui.center(g, os.fonts.regular(16.0F), new Color(235, 235, 245, 210), "Press " + key + " to use the buttons", PhoneOS.W / 2.0F, 780.0F);
       }
    }

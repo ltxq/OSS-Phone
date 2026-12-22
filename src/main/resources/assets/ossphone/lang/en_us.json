@@ -4,5 +4,7 @@
   "key.ossphone.hold": "Walk with phone / use it again",
   "key.ossphone.rotate": "Turn phone sideways",
   "key.ossphone.zoom": "Bring phone to the center",
+  "key.ossphone.answer": "Answer call",
+  "key.ossphone.hangup": "Hang up / decline call",
   "ossphone.screen": "Phone"
 }

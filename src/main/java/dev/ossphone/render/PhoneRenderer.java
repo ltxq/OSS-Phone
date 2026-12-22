@@ -4,7 +4,6 @@ import dev.ossphone.mc.Mc;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import dev.ossphone.OssConfig;
 import dev.ossphone.os.PhoneOS;
 import net.minecraft.client.Minecraft;
@@ -23,7 +22,6 @@ public final class PhoneRenderer {
    private static final ScreenCanvas CANVAS = new ScreenCanvas();
    private static final State STATE = new State();
    /** Blocks per millimetre of the model: the phone is about 0.62 blocks tall in view. */
-   private static final float MODEL_SCALE = 0.0042F;
    private static final int FULL_BRIGHT = 15728880;
    private static final Matrix4f INVERSE_MVP = new Matrix4f();
    private static boolean mvpValid;
@@ -113,6 +111,34 @@ public final class PhoneRenderer {
       return pose;
    }
 
+   private static final Hold HOLD = new Hold();
+   /** How it is held right now: glides to what the settings say, so a preset does not make the phone jump. */
+   private static Hold.Way upright;
+   private static Hold.Way sideways;
+   private static long followedAt;
+
+   private static void followWay(OssConfig cfg) {
+      long now = System.nanoTime();
+      float dt = (now - followedAt) / 1.0E9F;
+      followedAt = now;
+      float step = upright == null || dt > 0.5F ? 1.0F : 1.0F - (float)Math.exp(-dt * 18.0F);
+      upright = step >= 1.0F ? cfg.way(false) : Hold.Way.between(upright, cfg.way(false), step);
+      sideways = step >= 1.0F ? cfg.way(true) : Hold.Way.between(sideways, cfg.way(true), step);
+   }
+
+   private static final HeldItem HELD = new HeldItem();
+
+   private static Hold.Way shaken(Hold.Way way, float by) {
+      return by == 0.0F ? way : new Hold.Way(way.x(), way.y(), way.tilt() + by, way.turn(), way.lean(), way.size());
+   }
+
+   private static volatile boolean steadyMouse;
+
+   /** While on, the mouse is read as if the phone stood where it was when this began (its place is being changed). */
+   public static void steadyMouse(boolean on) {
+      steadyMouse = on;
+   }
+
    /** Render thread, after the hands were submitted. */
    public static void submit(PoseStack pose, SubmitNodeCollector queue, HandPainter hand) {
       if (STATE.visible() && !photoMode) {
@@ -126,51 +152,23 @@ public final class PhoneRenderer {
          float raise = STATE.raiseAmount();
          float zoom = STATE.zoom();
          boolean left = cfg.leftHand();
-         float side = left ? -1.0F : 1.0F;
-         float tx = lerp(zoom, Tune.get("px", 0.47F) * side, 0.0F);
-         float ty = lerp(zoom, Tune.get("py", -0.05F), -0.005F) - (1.0F - raise) * 0.8F;
-         float tz = lerp(zoom, Tune.get("pz", -0.68F), -0.52F);
-         float turn0 = OS.rotation();
-         // Turn the screen to face the eye: the phone sits off to the side, so without this its edge shows and the
-         // screen looks skewed. "face" 1 = square on to the eye, 0 = parallel to the view.
-         float shiftX = -Tune.get("lx", 0.07F) * side * turn0 * (1.0F - zoom);
-         float faceYaw = (float)Math.toDegrees(Math.atan2(tx + shiftX, -tz)) * Tune.get("face", 0.85F);
-         float yaw = lerp(zoom, Tune.get("pyaw", 8.0F) * side, 0.0F) - faceYaw;
-         float pitch = lerp(zoom, Tune.get("ppitch", 0.0F), 0.0F);
-         float roll = lerp(zoom, Tune.get("proll", 0.0F) * side, 0.0F);
+         Matrix4f projection = Mc.handProjection(mc);
+         followWay(cfg);
+         // A shake is a very small tilt to and fro, so the hand shakes along with the phone.
+         float shake = dev.ossphone.OssPhone.DEVICE.shaking() * (float)Math.sin(System.nanoTime() / 1.0E9 * 75.0) * 0.7F;
+         HOLD.solve(shaken(upright, shake), shaken(sideways, shake), OS.rotation(), zoom, left ? -1 : 1, 1.0F / Math.abs(projection.m00()), 1.0F / Math.abs(projection.m11()));
          pose.pushPose();
-         pose.translate(tx, ty, tz);
-         Mc.rotateDegrees(pose, Axis.ZP, roll);
-         Mc.rotateDegrees(pose, Axis.YP, yaw);
-         Mc.rotateDegrees(pose, Axis.XP, pitch);
-         float turn = OS.rotation();
-         if (turn > 0.0005F) {
-            pose.translate(-Tune.get("lx", 0.07F) * side * turn * (1.0F - zoom), Tune.get("ly", -0.10F) * turn * (1.0F - zoom), 0.0F);
-         }
-
+         pose.translate(0.0F, (raise - 1.0F) * 0.8F, 0.0F);
          if (hand != null && !selfieView() && Tune.get("hand", 1.0F) > 0.5F) {
             // The hand grips the phone from below and behind, like holding a real phone.
             pose.pushPose();
-            pose.translate(lerp(turn, Tune.get("hx", 0.85F), Tune.get("lhx", 1.05F)) * side, lerp(turn, Tune.get("hy", -0.68F), Tune.get("lhy", -0.52F)), lerp(turn, Tune.get("hz", -0.36F), Tune.get("lhz", -0.36F)));
-            Mc.rotateDegrees(pose, Axis.ZP, lerp(turn, Tune.get("hrz", 34.0F), Tune.get("lhrz", 34.0F)) * side);
-            Mc.rotateDegrees(pose, Axis.YP, lerp(turn, Tune.get("hry", 0.0F), Tune.get("lhry", 0.0F)) * side);
-            Mc.rotateDegrees(pose, Axis.XP, lerp(turn, Tune.get("hrx", 0.0F), Tune.get("lhrx", 0.0F)));
-            float hs = Tune.get("hs", 1.0F);
-            pose.scale(hs, hs, hs);
+            pose.mulPose(HOLD.hand);
             hand.paint(pose, !left);
             pose.popPose();
+            HELD.submit(pose, queue, lastLight, HOLD, left);
          }
 
-         float rot = OS.rotation();
-         if (rot > 0.0005F) {
-            // Sideways: turn about the screen's middle, a quarter to the right (top goes right, the hand holds the
-            // bottom end), and shrink a little since it is now wide.
-            Mc.rotateDegrees(pose, Axis.ZP, -90.0F * rot);
-            float ls = 1.0F - Tune.get("lsc", 0.12F) * rot;
-            pose.scale(ls, ls, ls);
-         }
-
-         pose.scale(MODEL_SCALE, MODEL_SCALE, MODEL_SCALE);
+         pose.mulPose(HOLD.phone);
          float screenPixels = rememberProjection(mc, pose);
          CANVAS.update(OS, mouseX, mouseY, screenPixels);
          int light = lastLight;
@@ -280,7 +278,7 @@ public final class PhoneRenderer {
    private static float rememberProjection(Minecraft mc, PoseStack pose) {
       Matrix4f modelView = Mc.modelView().mul(pose.last().pose());
       Matrix4f mvp = Mc.handProjection(mc).mul(modelView);
-      if (Math.abs(mvp.determinant()) > 1.0E-12F) {
+      if (!steadyMouse && Math.abs(mvp.determinant()) > 1.0E-12F) {
          INVERSE_MVP.set(mvp).invert();
          mvpValid = true;
       }

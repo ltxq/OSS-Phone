@@ -2,6 +2,7 @@ package dev.ossphone.os.apps;
 
 import dev.ossphone.os.Keys;
 
+import dev.ossphone.comms.AccountProof;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
 import dev.ossphone.os.Hits;
@@ -111,6 +112,53 @@ public final class PhoneCallApp implements PhoneApp {
       Ui.center(g, os.fonts.semibold(r * 0.95F), Color.WHITE, initial, cx, cy + r * 0.34F);
    }
 
+   /** How sure the phone is that a contact is who the name says. */
+   enum Trust {
+      CHANGED("Identity key changed", Ui.RED, null),
+      SAME_NAME("Not verified · name already used", Ui.RED, "Two contacts have this name and this one could not show a Minecraft account. Ask them in game."),
+      ACCOUNT("Verified account", Ui.SECONDARY, "Mojang confirms this phone belongs to the owner of this Minecraft account."),
+      NEW("Not checked yet", Ui.SECONDARY, "Checked the first time your phones connect."),
+      OFFLINE("Offline account · name not protected", Ui.ORANGE, "No Minecraft account behind it: anyone can use this name. Your phone still notices if a different phone answers."),
+      UNPROVEN("Not verified", Ui.ORANGE, "They did not show a Minecraft account. Compare the safety code before you trust them.");
+
+      final String label;
+      final Color color;
+      final String more;
+
+      Trust(String label, Color color, String more) {
+         this.label = label;
+         this.color = color;
+         this.more = more;
+      }
+
+      static Trust of(CommsStore store, CommsStore.Contact c) {
+         UUID id = UUID.fromString(c.uuid);
+         if (c.newKey != null) {
+            return CHANGED;
+         } else if (c.account) {
+            return ACCOUNT;
+         } else if (store.nameTaken(id, c.name)) {
+            return SAME_NAME;
+         } else if (AccountProof.offline(id)) {
+            return OFFLINE;
+         } else {
+            return c.key == null ? NEW : UNPROVEN;
+         }
+      }
+   }
+
+   /** The blue tick of a verified account. */
+   static void badge(Graphics2D g, float cx, float cy, float size) {
+      Icons.SHIELD.draw(g, cx, cy, size, ACCENT);
+      g.setColor(Color.WHITE);
+      g.setStroke(new java.awt.BasicStroke(size * 0.13F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+      java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
+      p.moveTo(cx - size * 0.18F, cy);
+      p.lineTo(cx - size * 0.04F, cy + size * 0.14F);
+      p.lineTo(cx + size * 0.19F, cy - size * 0.15F);
+      g.draw(p);
+   }
+
    /** One-line status of the connection to the PeerJS server, with a colored dot. */
    static void netLine(Graphics2D g, PhoneOS os, float x, float y) {
       Comms.Net n = comms().net();
@@ -203,19 +251,14 @@ public final class PhoneCallApp implements PhoneApp {
             avatar(g, os, c.name, Ui.MARGIN + 26, y + CALL_ROW / 2, 24);
             Font nf = os.fonts.semibold(22.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, c.name, PhoneOS.W - 160), Ui.MARGIN + 64, y + 34);
-            String sub;
-            Color subColor = Ui.SECONDARY;
-            if (c.newKey != null) {
-               sub = "Identity key changed";
-               subColor = Ui.RED;
-            } else if (comms().verified(id)) {
-               sub = "Connected";
-               subColor = Ui.GREEN;
-            } else {
-               sub = c.key == null ? "Not checked yet" : "Checked";
+            Trust trust = Trust.of(store, c);
+            if (trust == Trust.ACCOUNT) {
+               badge(g, Math.min(PhoneOS.W - 84, Ui.MARGIN + 78 + Ui.width(g, nf, Ui.fit(g, nf, c.name, PhoneOS.W - 160))), y + 28, 18.0F);
             }
 
-            Ui.text(g, os.fonts.regular(17.0F), subColor, sub, Ui.MARGIN + 64, y + 60);
+            boolean live = trust == Trust.ACCOUNT && comms().verified(id);
+            Font sf = os.fonts.regular(17.0F);
+            Ui.text(g, sf, live ? Ui.GREEN : trust.color, Ui.fit(g, sf, live ? "Connected" : trust.label, PhoneOS.W - 180), Ui.MARGIN + 64, y + 60);
             Icons.HANDSET.draw(g, PhoneOS.W - Ui.MARGIN - 20, y + CALL_ROW / 2, 26.0F, ACCENT);
             this.hits.add(0, Math.max(y, LIST_TOP), PhoneOS.W - 90, CALL_ROW, () -> {
                this.detail = id;
@@ -264,11 +307,20 @@ public final class PhoneCallApp implements PhoneApp {
       if (!players.isEmpty()) {
          Ui.caption(g, os, "On this server", y + 26, false);
          y += 38;
+         if (players.stream().anyMatch(p -> AccountProof.offline(p.getProfile().id()))) {
+            Ui.text(g, os.fonts.regular(15.0F), Ui.SECONDARY, "This server lets anyone use any name. Adding with Air is safer.", Ui.MARGIN + 6, y + 14);
+            y += 24;
+         }
+
          for (PlayerInfo p : players) {
             String name = p.getProfile().name();
             UUID id = p.getProfile().id();
             boolean known = store.contact(id) != null;
             Ui.text(g, os.fonts.regular(21.0F), Ui.LABEL, name, Ui.MARGIN + 6, y + 34);
+            if (AccountProof.offline(id)) {
+               Ui.text(g, os.fonts.regular(14.0F), Ui.ORANGE, "name not checked by this server", Ui.MARGIN + 18 + Ui.width(g, os.fonts.regular(21.0F), name), y + 33);
+            }
+
             if (known) {
                Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Added", PhoneOS.W - Ui.MARGIN, y + 34);
             } else {
@@ -357,13 +409,31 @@ public final class PhoneCallApp implements PhoneApp {
          Icons.SHIELD.draw(g, Ui.INSET + 34, y + 36, 26, Ui.RED);
          Ui.text(g, os.fonts.semibold(20.0F), Ui.RED, "Identity key changed", Ui.INSET + 56, y + 44);
          Font sf = os.fonts.regular(16.0F);
-         Ui.text(g, sf, Ui.LABEL, "This may be a new install, or someone else using", Ui.INSET + 18, y + 76);
-         Ui.text(g, sf, Ui.LABEL, "their number. Ask " + Ui.fit(g, sf, c.name, 140) + " in game before trusting.", Ui.INSET + 18, y + 98);
+         Ui.text(g, sf, Ui.LABEL, c.account ? "This phone could not show the Minecraft account" : "This may be a new install, or someone else using", Ui.INSET + 18, y + 76);
+         Ui.text(g, sf, Ui.LABEL, c.account ? "of " + Ui.fit(g, sf, c.name, 140) + ". It is probably someone else." : "their number. Ask " + Ui.fit(g, sf, c.name, 140) + " in game before trusting.", Ui.INSET + 18, y + 98);
          g.setColor(Ui.RED);
          g.fill(Ui.round(Ui.INSET + 18, y + 108, 190, 34, 10));
          Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, "Trust new key", Ui.INSET + 113, y + 131);
          this.hits.add(Ui.INSET + 18, y + 108, 190, 34, () -> comms().acceptNewKey(id));
          y += 170;
+      } else {
+         Trust trust = Trust.of(store, c);
+         Font tf = os.fonts.regular(16.0F);
+         List<String> lines = trust.more == null ? List.of() : wrap(g, tf, trust.more, PhoneOS.W - Ui.INSET * 2 - 74);
+         float h = 50 + lines.size() * 22;
+         Ui.card(g, y, h, Ui.GROUPED_BG);
+         if (trust == Trust.ACCOUNT) {
+            badge(g, Ui.INSET + 30, y + 30, 28);
+         } else {
+            Icons.SHIELD.draw(g, Ui.INSET + 30, y + 30, 26, trust.color);
+         }
+
+         Ui.text(g, os.fonts.semibold(19.0F), trust == Trust.ACCOUNT ? Ui.LABEL : trust.color, trust.label, Ui.INSET + 56, y + 34);
+         for (int i = 0; i < lines.size(); i++) {
+            Ui.text(g, tf, Ui.SECONDARY, lines.get(i), Ui.INSET + 56, y + 58 + i * 22);
+         }
+
+         y += h + 14;
       }
 
       String code = comms().safetyCode(id);
@@ -382,12 +452,29 @@ public final class PhoneCallApp implements PhoneApp {
          Ui.center(g, sf, Ui.SECONDARY, "Same code on both phones = nobody in between.", PhoneOS.W / 2.0F, y + 166);
       }
 
-      y += 210;
+      y += 190;
       Ui.text(g, os.fonts.regular(20.0F), Ui.RED, "Remove Contact", Ui.MARGIN + 6, y + 30);
       this.hits.add(0, y, PhoneOS.W, 50, () -> {
          store.remove(id);
          this.detail = null;
       });
+   }
+
+   static List<String> wrap(Graphics2D g, Font f, String text, float max) {
+      List<String> out = new java.util.ArrayList<>();
+      String line = "";
+      for (String word : text.split(" ")) {
+         String next = line.isEmpty() ? word : line + " " + word;
+         if (!line.isEmpty() && Ui.width(g, f, next) > max) {
+            out.add(line);
+            line = word;
+         } else {
+            line = next;
+         }
+      }
+
+      out.add(line);
+      return out;
    }
 
    private void action(Graphics2D g, PhoneOS os, float x, float y, float w, Icons.Glyph glyph, String label, Runnable run) {
@@ -429,6 +516,15 @@ public final class PhoneCallApp implements PhoneApp {
       String notice = c.notice();
       if (notice != null) {
          Ui.center(g, sf, Ui.GREEN, Ui.fit(g, sf, notice, PhoneOS.W - 40), PhoneOS.W / 2.0F, y);
+      }
+
+      if (cfg != null) {
+         Ui.card(g, 716, 104, Ui.GROUPED_BG);
+         Ui.text(g, os.fonts.regular(20.0F), Ui.LABEL, "Verified Accounts Only", Ui.INSET + 18, 750);
+         Ui.text(g, hf, Ui.SECONDARY, "Strangers without a real Minecraft account can't", Ui.INSET + 18, 778);
+         Ui.text(g, hf, Ui.SECONDARY, "call or message you. Your contacts always can.", Ui.INSET + 18, 798);
+         Ui.toggle(g, PhoneOS.W - Ui.INSET - 84, 726, cfg.onlyAccounts);
+         this.hits.add(Ui.INSET, 716, PhoneOS.W - Ui.INSET * 2, 104, () -> c.setOnlyAccounts(!cfg.onlyAccounts));
       }
 
       Ui.text(g, hf, Ui.SECONDARY, "Free: you can run your own TURN (coturn) or use a", Ui.MARGIN + 2, 880);

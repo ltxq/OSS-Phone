@@ -12,13 +12,12 @@ import dev.ossphone.os.apps.PhotosApp;
 import dev.ossphone.os.apps.SettingsApp;
 import dev.ossphone.os.apps.TikTokPhoneApp;
 import dev.ossphone.os.apps.WeatherApp;
+import dev.ossphone.os.icons.AppIcons;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
-import java.awt.LinearGradientPaint;
-import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
@@ -104,26 +103,30 @@ public final class PhoneOS {
 
    public PhoneOS() {
       this.lockSpring.snap(-H);
-      this.add("weather", "Weather", new WeatherApp(), Icons::weather, true);
-      this.add("maps", "Maps", new MapsApp(), Icons::maps, true);
-      this.add("clock", "Clock", new ClockApp(), Icons::clock, false);
-      this.add("calendar", "Calendar", new CalendarApp(), Icons::calendar, false);
-      this.add("notes", "Notes", new NotesApp(), Icons::notes, true);
-      this.add("calculator", "Calculator", new CalculatorApp(), Icons::calculator, true);
-      this.add("phone", "Phone", new dev.ossphone.os.apps.PhoneCallApp(), Icons::phone, false);
-      this.add("contacts", "Contacts", new dev.ossphone.os.apps.PhoneCallApp(true), Icons::contacts, false);
-      this.add("messages", "Messages", new dev.ossphone.os.apps.MessagesApp(), Icons::messages, false);
-      this.add("tiktok", "TokTok", new TikTokPhoneApp(), Icons::tiktok, true);
-      this.add("metube", "MeTube", new dev.ossphone.os.apps.MeTubeApp(), Icons::metube, true);
-      this.add("store", "Store", new AppStoreApp(), Icons::store, false);
-      this.add("camera", "Camera", new CameraApp(), Icons::camera, false);
-      this.add("photos", "Photos", new PhotosApp(), Icons::photos, false);
-      this.add("settings", "Settings", new SettingsApp(), Icons::settings, false);
+      this.add("weather", "Weather", new WeatherApp(), true);
+      this.add("maps", "Maps", new MapsApp(), true);
+      this.add("clock", "Clock", new ClockApp(), false);
+      this.add("calendar", "Calendar", new CalendarApp(), false);
+      this.add("notes", "Notes", new NotesApp(), true);
+      this.add("calculator", "Calculator", new CalculatorApp(), true);
+      this.add("phone", "Phone", new dev.ossphone.os.apps.PhoneCallApp(), false);
+      this.add("contacts", "Contacts", new dev.ossphone.os.apps.PhoneCallApp(true), false);
+      this.add("messages", "Messages", new dev.ossphone.os.apps.MessagesApp(), false);
+      this.add("tiktok", "TokTok", new TikTokPhoneApp(), true);
+      this.add("metube", "MeTube", new dev.ossphone.os.apps.MeTubeApp(), true);
+      this.add("browser", "Browser", new dev.ossphone.os.apps.BrowserApp(), true);
+      this.add("air", "Air", new dev.ossphone.os.apps.AirApp(), true);
+      this.add("music", "Music", new dev.ossphone.os.apps.MusicApp(), true);
+      this.add("rush", "Rush", new dev.ossphone.os.apps.RushApp(), true);
+      this.add("store", "Store", new AppStoreApp(), false);
+      this.add("camera", "Camera", new CameraApp(), false);
+      this.add("photos", "Photos", new PhotosApp(), false);
+      this.add("settings", "Settings", new SettingsApp(), false);
       this.refreshApps();
    }
 
-   private void add(String id, String name, PhoneApp app, Icons.Painter icon, boolean optional) {
-      this.all.add(new AppEntry(id, name, app, icon, optional));
+   private void add(String id, String name, PhoneApp app, boolean optional) {
+      this.all.add(new AppEntry(id, name, app, optional));
    }
 
    /** Rebuilds the home screen after an app was installed or removed. */
@@ -144,7 +147,7 @@ public final class PhoneOS {
       try {
          return OssConfig.get().installed(id);
       } catch (RuntimeException | LinkageError var2) {
-         return !id.equals("tiktok") && !id.equals("metube");
+         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush");
       }
    }
 
@@ -367,7 +370,7 @@ public final class PhoneOS {
    private int homeHash() {
       Device.World w = Device.get().world();
       return ((this.grid.size() * 31 + w.biome().hashCode()) * 31 + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0)) * 31
-         + (int)(this.wallpaperKey ^ this.wallpaperKey >>> 32) + System.identityHashCode(this.hiddenIcon);
+         + (int)(this.wallpaperKey ^ this.wallpaperKey >>> 32) + System.identityHashCode(this.hiddenIcon) + AppIcons.revision() * 131 + this.fonts.revision() * 8191;
    }
 
    private BufferedImage homeLayer(double scale) {
@@ -387,7 +390,7 @@ public final class PhoneOS {
 
    private BufferedImage lockLayer(double scale) {
       this.ensureWallpaper();
-      int hash = ((int)(System.currentTimeMillis() / 60000L) * 31 + (this.torch ? 1 : 0)) * 31 + (int)this.wallpaperKey;
+      int hash = ((int)(System.currentTimeMillis() / 60000L) * 31 + (this.torch ? 1 : 0)) * 31 + (int)this.wallpaperKey + this.fonts.revision() * 8191;
       if (this.lockLayer == null || this.lockLayer.getWidth() != (int)Math.ceil(W * scale) || hash != this.lockLayerHash) {
          this.lockLayer = this.newLayer(this.lockLayer, scale);
          this.lockLayerHash = hash;
@@ -433,7 +436,7 @@ public final class PhoneOS {
 
    /** The app window between its icon (t = 0) and full screen (t = 1), shrunk and moved by a home-bar drag. */
    private void drawAppWindow(Graphics2D g, AppEntry entry, float t, double scale) {
-      int hash = entry.app().stateHash();
+      int hash = entry.app().stateHash() + this.fonts.revision() * 8191;
       if (this.appLayer == null || this.appLayerEntry != entry || this.appLayerHash != hash || this.appLayer.getWidth() != (int)Math.ceil(W * scale)) {
          this.appLayer = this.snapshot(entry, this.appLayer, scale);
          this.appLayerEntry = entry;
@@ -474,10 +477,7 @@ public final class PhoneOS {
          g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, iconA));
          Shape old = g.getClip();
          g.clip(window);
-         AffineTransform at = g.getTransform();
-         g.translate(x, y + (h - w) * 0.5F);
-         entry.icon().paint(g, w);
-         g.setTransform(at);
+         AppIcons.stretch(g, entry.id, x, y + (h - w) * 0.5F, w);
          g.setClip(old);
          g.setComposite(oc);
       }
@@ -499,11 +499,13 @@ public final class PhoneOS {
    private long bannerAt;
    private long bannerOutAt;
 
-   /** Any thread. Queues a banner; {@code app} is the app id opened when it is tapped (or a label like "chat"). */
+   /** Any thread. Queues a banner; {@code app} is the app id opened when it is tapped. */
    public synchronized void notify(String app, String title, String body) {
       if (this.notes.size() < 8) {
          this.notes.add(new Note(app, title, body));
       }
+
+      Device.get().alert(app);
    }
 
    /** 0..1 how far the banner has dropped in; advances the queue. */
@@ -568,7 +570,7 @@ public final class PhoneOS {
          AppEntry entry = this.all.stream().filter(e -> e.id.equals(note.app())).findFirst().orElse(null);
          g.translate(x + 16.0F, y + 22.0F);
          if (entry != null) {
-            entry.icon().paint(g, 52.0F);
+            AppIcons.draw(g, entry.id, 0.0F, 0.0F, 52.0F);
          } else {
             // Chat bubble icon (our own design).
             g.setColor(new Color(52, 199, 89));
@@ -777,19 +779,12 @@ public final class PhoneOS {
       }
 
       boolean hover = mx >= x && mx <= x + ICON && my >= y && my <= y + ICON;
-      Shape old = g.getClip();
-      Shape squircle = Icons.squircle(x, y, ICON);
-      g.clip(squircle);
-      AffineTransform t = g.getTransform();
-      g.translate(x, y);
-      entry.icon().paint(g, ICON);
-      g.setTransform(t);
+      AppIcons.draw(g, entry.id, x, y, ICON);
       if (hover) {
          g.setColor(new Color(0, 0, 0, 45));
-         g.fill(squircle);
+         g.fill(AppIcons.shape(x, y, ICON));
       }
 
-      g.setClip(old);
       if (label) {
          shadowed(g, this.fonts.semibold(15.5F), entry.name(), x + ICON * 0.5F, y + ICON + 21.0F);
       }
@@ -818,7 +813,7 @@ public final class PhoneOS {
    public synchronized void toggleLandscape() {
       this.landscapeWanted = !this.landscapeWanted;
       if (this.landscapeWanted && !this.landscapeActive()) {
-         this.notify("settings", "Landscape On", "Camera, Photos, TokTok and MeTube videos turn sideways");
+         this.notify("settings", "Landscape On", "Camera, Photos, Browser, TokTok and MeTube videos turn sideways");
       }
    }
 
@@ -1036,7 +1031,7 @@ public final class PhoneOS {
             g.setColor(new Color(0, 0, 0, 60));
             g.fill(Ui.round(x, y + 6.0F, cw, ch, 70.0F * s));
             BufferedImage snap = this.snaps.get(e);
-            int hash = e.app().stateHash();
+            int hash = e.app().stateHash() + this.fonts.revision() * 8191;
             boolean stale = snap == null || snap.getWidth() != (int)Math.ceil(W * scale)
                || !Integer.valueOf(hash).equals(this.snapHash.get(e)) && System.nanoTime() - this.snapAt > 300_000_000L;
             if (stale && (snap == null || !refreshed)) {
@@ -1050,13 +1045,7 @@ public final class PhoneOS {
 
             this.drawLayer(g, snap, x, y, cw, ch, Ui.round(x, y, cw, ch, 55.0F * s));
             if (t > 0.6F) {
-               AffineTransform t2 = g.getTransform();
-               Shape c2 = g.getClip();
-               g.clip(Icons.squircle(x + 4.0F, y - 54.0F, 40.0F));
-               g.translate(x + 4.0F, y - 54.0F);
-               e.icon().paint(g, 40.0F);
-               g.setTransform(t2);
-               g.setClip(c2);
+               AppIcons.draw(g, e.id, x + 4.0F, y - 54.0F, 40.0F);
                Ui.text(g, this.fonts.semibold(19.0F), Color.WHITE, e.name, x + 54.0F, y - 27.0F);
             }
          }
@@ -1111,6 +1100,8 @@ public final class PhoneOS {
 
    /** Mouse button down at a screen point. */
    public synchronized void press(float x, float y) {
+      this.touchX = x;
+      this.touchY = y;
       this.callPressed = false;
       if (this.callScreen.covering()) {
          this.callPressed = true;
@@ -1267,7 +1258,14 @@ public final class PhoneOS {
       }
    }
 
+   private float touchX;
+   private float touchY;
+
    public synchronized void release(float x, float y) {
+      if (Math.abs(x - this.touchX) + Math.abs(y - this.touchY) < 14.0F) {
+         Device.get().tapped();
+      }
+
       if (this.callPressed) {
          this.callPressed = false;
          return;
@@ -1437,7 +1435,7 @@ public final class PhoneOS {
    /** Changes whenever the screen should be drawn again. */
    public synchronized int stateHash() {
       long now = System.nanoTime();
-      int h = this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode();
+      int h = (this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode()) + this.fonts.revision() * 8191;
       h = 31 * h + this.callScreen.stateHash() + dev.ossphone.comms.Comms.get().revision();
       h = 31 * h + Math.round(this.barOffset) + (this.landscapeActive() ? 101 : 0);
       boolean animating = this.animating();
@@ -1464,16 +1462,14 @@ public final class PhoneOS {
       public final String id;
       private final String name;
       private final PhoneApp app;
-      private final Icons.Painter icon;
       final boolean optional;
       float lastX = -1000.0F;
       float lastY = -1000.0F;
 
-      AppEntry(String id, String name, PhoneApp app, Icons.Painter icon, boolean optional) {
+      AppEntry(String id, String name, PhoneApp app, boolean optional) {
          this.id = id;
          this.name = name;
          this.app = app;
-         this.icon = icon;
          this.optional = optional;
       }
 
@@ -1484,10 +1480,6 @@ public final class PhoneOS {
       PhoneApp app() {
          return this.app;
       }
-
-      public Icons.Painter icon() {
-         return this.icon;
-      }
    }
 
    /**
@@ -1497,9 +1489,16 @@ public final class PhoneOS {
    public static final class Fonts {
       private final String family;
       private final String thaiFamily;
-      private final java.util.Map<String, Font> cache = new java.util.HashMap<>();
+      private final java.util.Map<String, Font> cache = new java.util.concurrent.ConcurrentHashMap<>();
+      /** Always the system's letters, whatever is chosen. */
+      private final Fonts system;
 
       Fonts() {
+         this(new Fonts(null));
+      }
+
+      private Fonts(Fonts system) {
+         this.system = system;
          String found = "SansSerif";
 
          try {
@@ -1540,32 +1539,67 @@ public final class PhoneOS {
          return f;
       }
 
+      public Fonts system() {
+         return this.system == null ? this : this.system;
+      }
+
+      /** Changes when the letters do. */
+      public int revision() {
+         return PixelFont.revision();
+      }
+
+      /** Minecraft's letters if they are chosen and ready, or else null. */
+      private Font pixels(boolean bold, float size) {
+         return this.system != null && PixelFont.chosen() ? this.sample(bold, size) : null;
+      }
+
+      /** Minecraft's letters, chosen or not; null while they are not ready. */
+      public Font sample(boolean bold, float size) {
+         Font[] faces = PixelFont.faces();
+         return faces == null ? null : this.cache.computeIfAbsent((bold ? "pixels bold/" : "pixels/") + size, k -> faces[bold ? 1 : 0].deriveFont(PixelFont.size(size)));
+      }
+
+      /** For what a font of Minecraft's letters does not have (emoji, Chinese); null if this is no such font. */
+      Font instead(Font f) {
+         Font[] faces = PixelFont.faces();
+         if (faces == null || !f.getFamily(Locale.ENGLISH).equals(faces[0].getFamily(Locale.ENGLISH))) {
+            return null;
+         }
+
+         return f.getFontName(Locale.ENGLISH).equals(faces[1].getFontName(Locale.ENGLISH)) ? this.system().thaiBold(f.getSize2D()) : this.system().thai(f.getSize2D());
+      }
+
       private boolean segoe() {
          return this.family.equals("Segoe UI");
       }
 
       public Font regular(float size) {
-         return this.get(this.family, Font.PLAIN, size);
+         Font f = this.pixels(false, size);
+         return f != null ? f : this.get(this.family, Font.PLAIN, size);
       }
 
       public Font light(float size) {
-         return this.segoe() ? this.get("Segoe UI Light", Font.PLAIN, size) : this.regular(size);
+         return this.segoe() && this.pixels(false, size) == null ? this.get("Segoe UI Light", Font.PLAIN, size) : this.regular(size);
       }
 
       public Font semibold(float size) {
-         return this.segoe() ? this.get("Segoe UI Semibold", Font.PLAIN, size) : this.bold(size);
+         Font f = this.pixels(size >= 24.0F, size);
+         return f != null ? f : (this.segoe() ? this.get("Segoe UI Semibold", Font.PLAIN, size) : this.bold(size));
       }
 
       public Font bold(float size) {
-         return this.get(this.family, Font.BOLD, size);
+         Font f = this.pixels(true, size);
+         return f != null ? f : this.get(this.family, Font.BOLD, size);
       }
 
       public Font thai(float size) {
-         return this.get(this.thaiFamily, Font.PLAIN, size);
+         Font f = this.pixels(false, size);
+         return f != null ? f : this.get(this.thaiFamily, Font.PLAIN, size);
       }
 
       public Font thaiBold(float size) {
-         return this.get(this.thaiFamily, Font.BOLD, size);
+         Font f = this.pixels(true, size);
+         return f != null ? f : this.get(this.thaiFamily, Font.BOLD, size);
       }
    }
 

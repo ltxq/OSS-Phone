@@ -30,6 +30,8 @@ public final class CommsStore {
       public String key;
       /** A different key the contact showed later; set until the user accepts it. */
       public String newKey;
+      /** The key was shown to belong to the owner of the Minecraft account (see {@link AccountProof}). */
+      public boolean account;
    }
 
    public static final class Call {
@@ -58,7 +60,7 @@ public final class CommsStore {
    private Book book;
    private final Map<String, List<Message>> chats = new LinkedHashMap<>();
 
-   CommsStore(Path dir) {
+   public CommsStore(Path dir) {
       this.dir = dir;
    }
 
@@ -116,7 +118,7 @@ public final class CommsStore {
    }
 
    /** The contact, added (with a placeholder name until it is known) if it was not there. */
-   synchronized Contact ensure(UUID id, String name) {
+   public synchronized Contact ensure(UUID id, String name) {
       Contact c = this.contact(id);
       if (c == null) {
          c = new Contact();
@@ -140,6 +142,7 @@ public final class CommsStore {
    synchronized void setKey(UUID id, String key, boolean replace) {
       Contact c = this.ensure(id, null);
       if (replace || c.key == null) {
+         c.account &= key.equals(c.key);
          c.key = key;
          c.newKey = null;
       } else if (!key.equals(c.key)) {
@@ -147,6 +150,32 @@ public final class CommsStore {
       }
 
       this.saveBook();
+   }
+
+   /** The key comes with proof of the account: it is theirs, whatever was there before. */
+   synchronized void proven(UUID id, String key) {
+      Contact c = this.ensure(id, null);
+      if (!c.account || !key.equals(c.key) || c.newKey != null) {
+         c.key = key;
+         c.newKey = null;
+         c.account = true;
+         this.saveBook();
+      }
+   }
+
+   /** Added face to face (Air): both players agreed, and the key came straight from their phone. */
+   public synchronized void met(UUID id, String name, String key, boolean account) {
+      Contact c = this.ensure(id, name);
+      c.account = account || c.account && key.equals(c.key);
+      c.key = key;
+      c.newKey = null;
+      this.saveBook();
+   }
+
+   /** Someone else among the contacts goes by the same name. */
+   public synchronized boolean nameTaken(UUID id, String name) {
+      String s = id.toString();
+      return this.book().contacts.stream().anyMatch(c -> !c.uuid.equals(s) && c.name.equalsIgnoreCase(name));
    }
 
    public synchronized void remove(UUID id) {

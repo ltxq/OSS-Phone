@@ -28,9 +28,28 @@ public interface Device {
 
    /**
     * Top-down colors (ARGB) of the ground around (cx, cz), cols x rows cells of `scale` blocks each.
-    * Unloaded ground is 0.
+    * Ground the game has loaded is read as it is now, the rest from the saved map; ground never seen is 0.
     */
    int[] map(int cx, int cz, int cols, int rows, int scale);
+
+   /** Goes up when more of the saved map was read, so {@link #map} is worth asking again. */
+   default int mapRevision() {
+      return 0;
+   }
+
+   /** Tells the world the player is in from every other one; null outside a world. */
+   default String worldName() {
+      return null;
+   }
+
+   /** Size on disk of this world's saved map. Reads the disk. */
+   default long mapBytes() {
+      return 0L;
+   }
+
+   /** Deletes this world's saved map. */
+   default void forgetMap() {
+   }
 
    /** A small live picture of what the player sees, or null. Called every frame while the camera is open. */
    BufferedImage viewfinder();
@@ -63,12 +82,97 @@ public interface Device {
    default void pickImage(java.util.function.Consumer<Path> done) {
    }
 
+   /**
+    * Opens the computer's file picker for files of some kinds ("mp3", ...); {@code done} gets the chosen ones (any
+    * thread), or is not called.
+    */
+   default void pickFiles(String label, String[] kinds, java.util.function.Consumer<java.util.List<Path>> done) {
+   }
+
+   /** The player's skin, laid out like every Minecraft skin (64 x 64); slim: with thin arms. */
+   record Skin(BufferedImage image, boolean slim) {
+   }
+
+   /** The skin the player wears, or null while it is not known. The same object until it changes. */
+   default Skin skin() {
+      return null;
+   }
+
+   /** A picture of the game as the resource pack has it ("block/stone"), or null while it is not there. */
+   default BufferedImage texture(String name) {
+      return null;
+   }
+
+   /** A file of the game or of a resource pack ("font/unifont.zip"), or null. Reads it at once: not for the drawing thread. */
+   default byte[] file(String name) {
+      return null;
+   }
+
+   /** Plays one of the game's own sounds ("block.bell.use"), once. */
+   default void sound(String name, float volume, float pitch) {
+   }
+
+   /**
+    * The game's own music an app wants to hear, over and over: called again and again while it should play, and it
+    * fades away soon after the last call. Null: none.
+    */
+   default void music(String name, float volume) {
+   }
+
+   /** Something arrived for this app: the sound the player chose for it, or a shake. Any thread. */
+   default void alert(String app) {
+   }
+
+   /** A finger touched the screen. */
+   default void tapped() {
+   }
+
+   /** Lets the player hear a tone (a few seconds of it) while choosing; null stops it. */
+   default void hear(Tones.Tone tone, float volume) {
+   }
+
+   /** The player's health, to notice when something hurts them. */
+   default float health() {
+      return 20.0F;
+   }
+
+   /** False while the phone is only held up and the keys steer the player in the world. */
+   default boolean usingPhone() {
+      return true;
+   }
+
    /** Turns the player's view by mouse movement in window pixels (camera aiming). */
    default void look(double dx, double dy) {
    }
 
    static Device get() {
       return Holder.device;
+   }
+
+   /** The key the player set for "answer" or "hangup", or null if none is set. */
+   default String callKey(String what) {
+      return null;
+   }
+
+   /** The next key pressed becomes the key for "answer" or "hangup" (Escape: no key). Null: not waiting any more. */
+   default void askCallKey(String what) {
+   }
+
+   /** What {@link #askCallKey} waits for now, or null. */
+   default String askedCallKey() {
+      return null;
+   }
+
+   /** The game window's width over its height. */
+   default float viewAspect() {
+      return 16.0F / 9.0F;
+   }
+
+   /**
+    * While on, the mouse is read as if the phone stood still where it is now: the phone may move while something on
+    * its screen is dragged.
+    */
+   default void steadyMouse(boolean on) {
    }
 
    static void set(Device device) {

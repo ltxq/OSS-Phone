@@ -1,16 +1,15 @@
 package dev.ossphone.youtube;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import dev.ossphone.tiktok.FrameImage;
 import dev.ossphone.tiktok.web.WebEngine;
 import dev.ossphone.tiktok.web.WebEngineOptions;
-import dev.ossphone.tiktok.web.WebPage;
+import dev.ossphone.web.PageKeeper;
+import dev.ossphone.web.PhonePage;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -19,20 +18,21 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * YouTube's mobile site in a hidden Chrome/Edge (the same engine as TokTok, with its own browser profile). The
- * phone draws the page's frames and passes clicks on; the sound comes out of the browser.
+ * YouTube's mobile site for the MeTube app. Without an account it runs in the system's browser engine (PhonePage) and
+ * every video plays in LongPlayer. Google does not let people sign in there, so with an account it runs in the hidden
+ * Chrome or Edge, where the page plays Shorts and clips of up to a minute itself.
  */
 public final class MeTube {
    private static final Logger LOGGER = LoggerFactory.getLogger("ossphone-metube");
-   private static final MeTube INSTANCE = new MeTube();
    private static final String SITE = "https://m.youtube.com/";
    private static final String SIGN_IN_URL =
       "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F";
    private static final Pattern VIDEO_LINK = Pattern.compile(
       "(?:https?://)?(?:(?:www\\.|m\\.|music\\.)?youtube\\.com/(?:watch\\?(?:\\S*&)?v=|(shorts/)|live/|embed/)|youtu\\.be/)([A-Za-z0-9_-]{11})\\S*");
-   /** YouTube sends its mobile site only to phones. */
-   private static final String USER_AGENT =
-      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+   /** The page's cookies on macOS; other apps have other names. */
+   private static final String STORE = "b1c7e0de-5f0a-4c3f-8a57-2d8e94f1a6c3";
+   /** Says whether the last visit was with an account ("chrome") or without ("system"). */
+   private static final String ACCOUNT = "account.txt";
    /** The page upright: CSS pixels, and the canvas pixels it fills. */
    private static final int VIEW_W = 360;
    private static final int VIEW_H = 636;
@@ -42,23 +42,20 @@ public final class MeTube {
    private static final int WIDE_H = 360;
    private static final double WIDE_SCALE = 1092.0 / WIDE_W;
    private static final int FPS = 30;
-   private static final long IDLE_NANOS = 1_500_000_000L;
-   /** The browser is closed after this long out of sight; the video is opened again where it was. */
-   private static final long CLOSE_NANOS = 180_000_000_000L;
+   /** The page is closed after this long out of sight; the video is opened again where it was. */
+   private static final long CLOSE_AFTER_SECONDS = 180L;
+   private static final MeTube INSTANCE = new MeTube();
 
-   private final Object lock = new Object();
-   private final FrameImage image = new FrameImage();
-   private volatile WebEngine engine;
-   private volatile WebPage page;
+   private enum SignIn { NONE, WANTED, OPEN }
+
+   private final PageKeeper keeper = new PageKeeper(CLOSE_AFTER_SECONDS, this::open, this::rest, this::leave);
+   private volatile PhonePage page;
    private volatile LongPlayer player;
-   private Thread watcher;
-   private boolean awake;
-   private boolean closing;
-   private boolean wide;
+   private volatile SignIn signIn = SignIn.NONE;
+   private volatile boolean wide;
    private String startUrl = SITE;
-   private volatile long lastShownNanos;
+   private String account = "";
    private volatile int revision;
-   private volatile boolean signingIn;
    private volatile boolean fullscreenAsked;
    private volatile boolean typingAsked;
    // Told by the page.
@@ -79,183 +76,165 @@ public final class MeTube {
 
    // ------------------------------------------------------------------ lifecycle
 
-   /** Called every time the app is drawn, upright or sideways. Starts or wakes the browser. */
+   /** Called every time the app is drawn, upright or sideways. Opens or wakes the page. */
    public void shown(boolean sideways) {
-      this.lastShownNanos = System.nanoTime();
-      synchronized (this.lock) {
-         if (this.closing) {
-            return;
-         }
+      PhonePage p = this.keeper.shown();
+      if (p == null) {
+         return;
+      }
 
-         if (this.engine == null) {
-            this.start();
+      WebEngine chrome = p.chrome();
+      if (chrome != null && p.status() == PhonePage.Status.READY) {
+         if (this.signIn == SignIn.WANTED) {
+            this.signIn = chrome.openSignInWindow(SIGN_IN_URL) ? SignIn.OPEN : SignIn.NONE;
+            this.revision++;
+         } else if (this.signIn == SignIn.OPEN) {
+            this.signIn = SignIn.NONE;
+            p.navigate(SITE);
          }
+      }
 
-         if (!this.awake) {
-            this.awake = true;
-            this.page.setActive(true);
-            if (this.longVideo) {
-               this.player.setVisible(true);
-            }
-         }
-
-         if (this.wide != sideways) {
-            this.wide = sideways;
-            this.page.resize(sideways ? WIDE_W : VIEW_W, sideways ? WIDE_H : VIEW_H, sideways ? WIDE_SCALE : SCALE);
-            this.sendWide(sideways);
-         }
+      // Only a page that plays by itself has to turn with the phone.
+      boolean turn = sideways && chrome != null;
+      if (this.wide != turn) {
+         this.wide = turn;
+         p.resize(turn ? WIDE_W : VIEW_W, turn ? WIDE_H : VIEW_H, turn ? WIDE_SCALE : SCALE);
+         this.sendWide(turn);
       }
    }
 
    private void sendWide(boolean on) {
-      this.eval("window.__metubeWide&&window.__metubeWide(" + on + ")");
+      this.js("window.__metubeWide&&window.__metubeWide(" + on + ")");
    }
 
-   private void start() {
+   private static Path dir() {
       String override = System.getProperty("ossphone.metube.dir");
-      Path dir = override != null && !override.isBlank()
+      return override != null && !override.isBlank()
          ? Path.of(override)
          : WebEngineOptions.defaultDataDir().resolveSibling("OssPhone").resolve("MeTube");
-      WebEngine created = new WebEngine(new WebEngineOptions(dir, "", List.of("--user-agent=" + USER_AGENT)));
-      created.addStatusListener(this::onStatus);
-      created.start();
-      WebPage p = created.createPage(
-         new WebPage.Options("metube", VIEW_W, VIEW_H, SCALE, WebPage.Format.JPEG, 80, script(), this.startUrl)
-      );
-      p.onMessage(this::onMessage);
-      p.setFrameRate(FPS);
-      this.engine = created;
-      this.player = new LongPlayer(created::browserPath, dir.resolveSibling(dir.getFileName() + "Player"),
+   }
+
+   private PhonePage open() {
+      Path dir = dir();
+      this.player = new LongPlayer(this::browserPath, dir.resolveSibling(dir.getFileName() + "Player"),
          new EmbedFiles(dir.resolveSibling(dir.getFileName() + "Engine")),
-         new SystemPlayer(dir.resolveSibling(dir.getFileName() + "System")));
+         dir.resolveSibling(dir.getFileName() + "System"));
       this.longVideo = false;
       this.longId = "";
-      this.page = p;
       this.wide = false;
-      this.awake = false;
-      if (this.watcher == null) {
-         this.watcher = Thread.ofPlatform().daemon(true).name("ossphone-metube-idle").start(this::watchIdle);
-      }
-
+      boolean chrome = this.signIn != SignIn.NONE || withAccount(dir);
+      PhonePage p = new PhonePage(new PhonePage.Setup("metube", dir, VIEW_W, VIEW_H, SCALE, FPS, this.startUrl,
+         PhonePage.resource("youtube/page.js"), STORE, !chrome));
+      this.page = p;
+      p.onMessage(o -> this.onMessage(p, o));
       this.revision++;
+      return p;
    }
 
-   /** Out of sight the video pauses; after a few minutes the browser closes. */
-   private void watchIdle() {
-      while (true) {
-         try {
-            Thread.sleep(500L);
-         } catch (InterruptedException e) {
-            return;
-         }
-
-         long hidden = System.nanoTime() - this.lastShownNanos;
-         boolean close;
-         synchronized (this.lock) {
-            if (this.awake && hidden > IDLE_NANOS) {
-               this.awake = false;
-               this.page.setActive(false);
-               this.player.setVisible(false);
-            }
-
-            close = this.engine != null && hidden > CLOSE_NANOS && !this.signingIn;
-         }
-
-         if (close) {
-            this.shutdown();
-         }
+   /** Whether there is (or may be) an account in the hidden Chrome. */
+   private static boolean withAccount(Path dir) {
+      try {
+         Path file = dir.resolve(ACCOUNT);
+         // Versions before this one always used Chrome and kept no note: its profile may hold an account.
+         return Files.exists(file) ? Files.readString(file).strip().equals("chrome") : Files.isDirectory(dir.resolve("profile"));
+      } catch (IOException e) {
+         return false;
       }
    }
 
-   /** Closes the browser. It starts again the next time the app is drawn. */
-   public void shutdown() {
-      WebPage oldPage;
-      WebEngine oldEngine;
-      LongPlayer oldPlayer;
-      synchronized (this.lock) {
-         if (this.engine == null || this.closing) {
-            return;
-         }
-
-         this.closing = true;
-         this.startUrl = this.resumeUrl();
-         oldPage = this.page;
-         oldEngine = this.engine;
-         oldPlayer = this.player;
-         this.page = null;
-         this.engine = null;
-         this.awake = false;
+   /** The site told whether someone is signed in. That decides where the page opens the next time. */
+   private void onUser(PhonePage p, boolean in) {
+      String now = in ? "chrome" : "system";
+      if (p.chrome() == null || this.signIn != SignIn.NONE || now.equals(this.account)) {
+         return;
       }
 
       try {
-         oldPlayer.close();
-         oldPage.close();
-         oldEngine.close();
-      } catch (RuntimeException e) {
-         LOGGER.warn("Error closing the MeTube browser", e);
-      } finally {
-         synchronized (this.lock) {
-            this.closing = false;
-         }
-
-         this.revision++;
+         Files.createDirectories(dir());
+         Files.writeString(dir().resolve(ACCOUNT), now);
+         this.account = now;
+      } catch (IOException e) {
+         LOGGER.warn("Could not note how MeTube was used", e);
       }
+   }
+
+   private Path browserPath() {
+      PhonePage p = this.page;
+      WebEngine running = p == null ? null : p.chrome();
+      if (running != null) {
+         return running.browserPath();
+      }
+
+      try (WebEngine asked = new WebEngine(new WebEngineOptions(dir(), "", List.of()))) {
+         return asked.browserPath();
+      }
+   }
+
+   /** Out of sight the video pauses. */
+   private void rest(boolean away) {
+      LongPlayer p = this.player;
+      if (p != null && (away || this.longVideo)) {
+         p.setVisible(!away);
+      }
+   }
+
+   /** The page is about to close; it opens again the next time the app is drawn. */
+   private void leave() {
+      this.startUrl = this.resumeUrl();
+      LongPlayer old = this.player;
+      this.player = null;
+      this.page = null;
+      this.revision++;
+      if (old != null) {
+         // Not at the end of the game: then nothing would wait for it.
+         old.close();
+      }
+   }
+
+   public void shutdown() {
+      this.keeper.close();
    }
 
    private String resumeUrl() {
-      int at = this.longVideo ? (int)this.player.time() : this.seconds;
+      LongPlayer p = this.player;
+      int at = this.longVideo && p != null ? (int)p.time() : this.seconds;
       return this.watching && !this.videoId.isEmpty() ? SITE + "watch?v=" + this.videoId + "&t=" + at + "s" : SITE;
    }
 
-   private void onStatus(WebEngine.Status status) {
-      this.revision++;
-      if (status == WebEngine.Status.READY && this.signingIn) {
-         this.signingIn = false;
-         this.navigate(SITE);
+   private void onMessage(PhonePage from, JsonObject msg) {
+      if (from != this.page) {
+         return;
       }
-   }
 
-   private void onMessage(String json) {
-      try {
-         JsonObject msg = JsonParser.parseString(json).getAsJsonObject();
-         switch (msg.get("k").getAsString()) {
-            case "login" -> this.signIn();
-            case "fullscreen" -> {
-               this.fullscreenAsked = true;
-               this.revision++;
+      switch (msg.get("k").getAsString()) {
+         case "login" -> this.signIn();
+         case "fullscreen" -> this.fullscreenAsked = true;
+         case "type" -> this.typingAsked = true;
+         case "state" -> {
+            String id = msg.get("id").getAsString();
+            this.videoId = id.matches("[A-Za-z0-9_-]{1,20}") ? id : "";
+            this.seconds = msg.get("t").getAsInt();
+            this.shorts = msg.get("shorts").getAsBoolean();
+            this.home = msg.get("home").getAsBoolean();
+            this.watching = msg.get("watch").getAsBoolean();
+            this.onLong(msg.get("long").getAsBoolean(), msg.get("start").getAsInt());
+            // A page that was just loaded does not know yet that the phone is sideways.
+            if (msg.get("wide").getAsBoolean() != this.wide) {
+               this.sendWide(this.wide);
             }
-            case "type" -> {
-               this.typingAsked = true;
-               this.revision++;
-            }
-            case "state" -> {
-               String id = msg.get("id").getAsString();
-               this.videoId = id.matches("[A-Za-z0-9_-]{1,20}") ? id : "";
-               this.seconds = msg.get("t").getAsInt();
-               this.shorts = msg.get("shorts").getAsBoolean();
-               this.home = msg.get("home").getAsBoolean();
-               this.watching = msg.get("watch").getAsBoolean();
-               this.onLong(msg.get("long").getAsBoolean(), msg.get("start").getAsInt());
-               this.revision++;
-               // A page that was just loaded does not know yet that the phone is sideways.
-               boolean sideways;
-               synchronized (this.lock) {
-                  sideways = this.wide;
-               }
 
-               if (msg.get("wide").getAsBoolean() != sideways) {
-                  this.sendWide(sideways);
-               }
-            }
-            default -> {
+            if (!msg.get("user").isJsonNull()) {
+               this.onUser(from, msg.get("user").getAsBoolean());
             }
          }
-      } catch (RuntimeException e) {
-         LOGGER.debug("Unexpected message from the page: {}", json);
+         default -> {
+         }
       }
+
+      this.revision++;
    }
 
-   /** The page is on a full video (or not any more): hand it to the player window. */
+   /** The page is on a video for the phone's player (or not any more). */
    private void onLong(boolean now, int start) {
       LongPlayer p = this.player;
       if (p == null) {
@@ -264,7 +243,7 @@ public final class MeTube {
 
       if (now && !this.videoId.equals(this.longId)) {
          this.longId = this.videoId;
-         p.play(this.videoId, start);
+         p.play(this.videoId, start, this.shorts);
       } else if (!now && this.longVideo) {
          this.longId = "";
          p.stop();
@@ -299,7 +278,7 @@ public final class MeTube {
    }
 
    private void navigate(String url) {
-      WebPage p = this.page;
+      PhonePage p = this.page;
       if (p != null) {
          p.navigate(url);
       }
@@ -307,75 +286,100 @@ public final class MeTube {
 
    /** One page back. Returns false on YouTube's home page (or with no page at all). */
    public boolean back() {
-      if (this.home || this.status() != WebEngine.Status.READY) {
+      PhonePage p = this.page;
+      if (p == null) {
          return false;
       }
 
-      // After the browser was reopened on a video there may be nothing to go back to.
-      this.eval("history.length>2?history.back():location.assign('" + SITE + "')");
+      if (p.status() != PhonePage.Status.READY) {
+         if (this.signIn != SignIn.WANTED) {
+            return false;
+         }
+
+         // No Chrome for signing in: back to the page that works without an account.
+         this.signIn = SignIn.NONE;
+         this.reopen();
+         return true;
+      }
+
+      if (this.home) {
+         return false;
+      }
+
+      // After the page was opened again on a video there is nothing to go back to.
+      if (p.canBack()) {
+         p.back();
+      } else {
+         p.navigate(SITE);
+      }
+
       return true;
    }
 
    /** Google's sign-in in a normal browser window; the user types there, never here. */
    private void signIn() {
-      WebEngine e = this.engine;
-      if (e != null) {
-         this.signingIn = true;
-         if (!e.openSignInWindow(SIGN_IN_URL)) {
-            this.signingIn = false;
+      if (this.signIn == SignIn.NONE) {
+         this.signIn = SignIn.WANTED;
+         PhonePage p = this.page;
+         if (p != null && p.chrome() == null) {
+            this.reopen();
          }
-
-         this.revision++;
       }
+   }
+
+   /** Closes the page; the app opens the right one the next time it is drawn. */
+   private void reopen() {
+      Thread.ofPlatform().daemon(true).name("ossphone-metube-reopen").start(() -> {
+         this.keeper.close();
+         this.revision++;
+      });
    }
 
    /** The button of the status page: done signing in, download Chrome, or try again. */
    public void statusButton() {
-      WebEngine e = this.engine;
-      if (e != null) {
-         switch (e.status()) {
-            case SIGN_IN -> e.finishSignIn();
-            case NO_BROWSER -> e.installBrowser();
-            case FAILED -> e.start();
-            default -> {
-            }
+      PhonePage p = this.page;
+      if (p != null) {
+         if (p.failed() != null) {
+            p.reload();
+         } else {
+            p.statusButton();
          }
       }
    }
 
-   private void eval(String js) {
-      WebPage p = this.page;
+   private void js(String code) {
+      PhonePage p = this.page;
       if (p != null) {
-         p.eval(js);
+         p.js(code);
       }
    }
 
    // Pointer input, in canvas pixels from the page's top left corner (the scale is the same both ways up).
 
    public void mouseDown(float x, float y) {
-      WebPage p = this.page;
+      PhonePage p = this.page;
       if (p != null) {
-         p.mouseDown(x / SCALE, y / SCALE, 0);
+         p.mouseDown(x / SCALE, y / SCALE);
       }
    }
 
    public void mouseMove(float x, float y) {
-      WebPage p = this.page;
+      PhonePage p = this.page;
       if (p != null) {
          p.mouseMove(x / SCALE, y / SCALE);
       }
    }
 
    public void mouseUp(float x, float y) {
-      WebPage p = this.page;
+      PhonePage p = this.page;
       if (p != null) {
-         p.mouseUp(x / SCALE, y / SCALE, 0);
+         p.mouseUp(x / SCALE, y / SCALE);
       }
    }
 
    /** Moves the page under (x, y) by canvas pixels; positive goes further down / right. */
    public void scrollBy(float x, float y, float dx, float dy) {
-      WebPage p = this.page;
+      PhonePage p = this.page;
       if (p != null) {
          p.wheel(x / SCALE, y / SCALE, dx / SCALE, dy / SCALE);
       }
@@ -383,35 +387,41 @@ public final class MeTube {
 
    /** To the next (or previous) short. */
    public void swipe(boolean next) {
-      this.eval("window.__metubeSwipe&&window.__metubeSwipe(" + next + ")");
+      this.js("window.__metubeSwipe&&window.__metubeSwipe(" + next + ")");
    }
 
    // ------------------------------------------------------------------ state for drawing
 
    /** The newest picture of the page, or null before the first one. Render thread only. */
    public BufferedImage frame() {
-      WebPage p = this.page;
-      if (p == null) {
-         this.image.reset();
-         return null;
-      }
-
-      return this.status() == WebEngine.Status.READY ? this.image.latest(p.frames()) : null;
+      PhonePage p = this.page;
+      return p == null ? null : p.frame();
    }
 
-   public WebEngine.Status status() {
-      WebEngine e = this.engine;
-      return e == null ? WebEngine.Status.STOPPED : e.status();
+   public PhonePage.Status status() {
+      PhonePage p = this.page;
+      return p == null ? PhonePage.Status.STARTING : p.status();
    }
 
    public String statusDetail() {
-      WebEngine e = this.engine;
-      return e == null ? "" : e.statusDetail();
+      PhonePage p = this.page;
+      return p == null ? "" : p.statusDetail();
    }
 
    public float installProgress() {
-      WebEngine e = this.engine;
-      return e == null ? 0.0F : e.installProgress();
+      PhonePage p = this.page;
+      return p == null ? 0.0F : p.installProgress();
+   }
+
+   /** YouTube could not be reached. */
+   public boolean unreachable() {
+      PhonePage p = this.page;
+      return p != null && p.failed() != null;
+   }
+
+   /** Chrome is there (or asked for) only to sign in. */
+   public boolean signingIn() {
+      return this.signIn != SignIn.NONE;
    }
 
    /** A video page is open (that is what can be shown sideways). */
@@ -419,7 +429,7 @@ public final class MeTube {
       return this.watching;
    }
 
-   /** Plays the open video when it is a full one; null for anything the page itself shows. */
+   /** Plays the open video or short, unless the page does that itself: then null. */
    public LongPlayer longPlayer() {
       return this.longVideo ? this.player : null;
    }
@@ -444,16 +454,8 @@ public final class MeTube {
    }
 
    public int stateHash() {
-      WebPage p = this.page;
-      LongPlayer long_ = this.longPlayer();
-      return (this.revision + (long_ == null ? 0 : long_.revision() * 17)) * 31 + (p == null ? 0 : Long.hashCode(p.frames().sequence()));
-   }
-
-   private static String script() {
-      try (InputStream in = MeTube.class.getResourceAsStream("/assets/ossphone/youtube/page.js")) {
-         return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-      } catch (IOException e) {
-         throw new java.io.UncheckedIOException(e);
-      }
+      PhonePage p = this.page;
+      LongPlayer video = this.longPlayer();
+      return (this.revision + (video == null ? 0 : video.revision() * 17)) * 31 + (p == null ? 0 : p.revision());
    }
 }

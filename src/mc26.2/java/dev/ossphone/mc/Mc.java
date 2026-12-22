@@ -31,6 +31,12 @@ import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 /** Minecraft 26.2 versions of the calls in the 26.3 Mc (see src/mc26.3). */
 public final class Mc {
+   /** The picture a flat item is made of, or null. */
+   public static net.minecraft.client.renderer.texture.SpriteContents picture(net.minecraft.client.renderer.item.ItemStackRenderState model) {
+      var m = model.pickParticleMaterial(net.minecraft.util.RandomSource.create());
+      return m == null ? null : m.sprite().contents();
+   }
+
    public static final String VERSION = "26.2";
 
    private Mc() {
@@ -143,19 +149,20 @@ public final class Mc {
       return ((GameRendererAccessor)mc.gameRenderer).ossphone$hudProjection().getMatrix(new Matrix4f());
    }
 
-   /** Lets the player pick a picture file (wallpaper): the system's own dialog, off the game thread. */
-   public static void pickImage(Consumer<Path> done) {
+   /** Lets the player pick files of some kinds: the system's own dialog, off the game thread. */
+   public static void pickFiles(String label, String[] kinds, boolean many, Consumer<java.util.List<Path>> done) {
       Thread.ofVirtual().start(() -> {
          try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
-            org.lwjgl.PointerBuffer patterns = stack.mallocPointer(5);
-            for (String p : new String[]{"*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"}) {
-               patterns.put(stack.UTF8(p));
+            org.lwjgl.PointerBuffer patterns = stack.mallocPointer(kinds.length);
+            for (String kind : kinds) {
+               patterns.put(stack.UTF8("*." + kind));
             }
 
             patterns.flip();
-            String chosen = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Choose a picture", null, patterns, "Images", false);
-            if (chosen != null) {
-               done.accept(Path.of(chosen));
+            String chosen = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(label, null, patterns, label, many);
+            if (chosen != null && !chosen.isBlank()) {
+               // Several come in one line.
+               done.accept(java.util.Arrays.stream(many ? chosen.split("\\|") : new String[]{chosen}).map(Path::of).toList());
             }
          } catch (Throwable t) {
             OssPhone.LOGGER.warn("OSS Phone: could not open the file picker", t);

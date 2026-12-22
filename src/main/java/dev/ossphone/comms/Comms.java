@@ -1,5 +1,8 @@
 package dev.ossphone.comms;
 
+import dev.ossphone.air.Air;
+import dev.ossphone.air.AirInbox;
+import dev.ossphone.air.AirItem;
 import dev.ossphone.mc.Mc;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -47,6 +50,8 @@ public final class Comms {
    /** Peer id prefix on the call network. Kept from the mod's old name so every version can still reach each other. */
    private static final String PREFIX = "pocketphone-";
    private static final long FLUSH_MS = 30_000L;
+   /** Mojang's certificates last two days; a fresh one is asked for well before. */
+   private static final long PROOF_MS = 3_600_000L;
    private static final long NO_ANSWER_MS = 40_000L;
    private static final Comms INSTANCE = new Comms();
 
@@ -62,6 +67,14 @@ public final class Comms {
       public String turnUser = "";
       public String turnPass = "";
       public float volume = 1.0F;
+      /** The microphone's name, or empty for the computer's usual one. */
+      public String mic = "";
+      /** Takes steady noise (fans, keys) out of our voice. */
+      public boolean quietNoise = true;
+      /** Turns away calls and messages from people who are not contacts and can't show a real Minecraft account. */
+      public boolean onlyAccounts;
+      /** Who sees this phone in Air: OFF, OPEN (while Air is open; friends always) or EVERYONE. */
+      public String air = "OPEN";
 
       public static final class Host {
          public String host = "0.peerjs.com";
@@ -77,6 +90,8 @@ public final class Comms {
       String theirKey;
       String theirName;
       boolean proofOk;
+      /** They showed the certificate of the Minecraft account they say they are. */
+      boolean account;
       boolean verified;
    }
 
@@ -84,6 +99,11 @@ public final class Comms {
    private WebPage page;
    private LocalHttp http;
    private Identity identity;
+   private final AccountProof accounts = new dev.ossphone.game.MojangAccount();
+   private volatile JsonObject myProof;
+   private final Air air = new Air(new AirHost());
+   private int airTicks;
+   private long proofAt;
    private CommsStore store;
    private Config config;
    private Path dir;
@@ -105,9 +125,10 @@ public final class Comms {
    private volatile long noticeAt;
    private long lastFlush;
    // Video.
-   private static final int VIDEO_W = 270;
-   private static final int VIDEO_H = 480;
+   private static final int VIDEO_W = 432;
+   private static final int VIDEO_H = 768;
    private volatile boolean camOn;
+   private volatile boolean raisedForCall;
    private volatile boolean frontCam = true;
    private volatile boolean remoteCam;
    private volatile boolean callVideo;
@@ -137,7 +158,16 @@ public final class Comms {
          return;
       }
 
+      if (++this.airTicks % 10 == 0) {
+         this.air.tick(dev.ossphone.game.AirScout.look(mc));
+      }
+
       long now = System.currentTimeMillis();
+      if (now - this.proofAt > PROOF_MS) {
+         this.proofAt = now;
+         this.prove();
+      }
+
       if (this.net == Net.ONLINE && now - this.lastFlush > FLUSH_MS) {
          this.lastFlush = now;
          for (UUID id : this.store.waiting()) {
@@ -148,11 +178,22 @@ public final class Comms {
          }
       }
 
+      this.followMic();
       this.pumpVideo();
       if (this.call == CallState.OUTGOING && now - this.callBegan > NO_ANSWER_MS) {
          this.say("No answer");
          this.js("pp.hangup");
       }
+   }
+
+   private void prove() {
+      this.accounts.mine(this.me, this.identity.publicKey(), proof -> {
+         if (proof != null) {
+            this.myProof = proof;
+         } else if (this.myProof == null && !AccountProof.offline(this.me)) {
+            LOGGER.info("OSS Phone: no account certificate; others will see this phone as not verified");
+         }
+      });
    }
 
    /** Sends our camera picture while the camera is on, and sizes the page for the other side's picture. */
@@ -182,7 +223,7 @@ public final class Comms {
          face = dev.ossphone.render.SelfieCam.latest();
       }
 
-      // No selfie picture (1.21.11 has none) sends the game view instead of nothing.
+      // Until the first selfie picture is there, the game view instead of nothing.
       boolean front = this.frontCam && face != null;
       Object marker = front ? face : view;
       if (marker == null || marker == this.lastSent || !this.encoding.compareAndSet(false, true)) {
@@ -193,7 +234,7 @@ public final class Comms {
       java.awt.image.BufferedImage faceNow = face;
       Thread.ofVirtual().start(() -> {
          try {
-            java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, view) : portrait(view);
+            java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, view, dev.ossphone.OssConfig.get().blurBackground()) : portrait(view);
             this.localPreview = frame;
             String b64 = java.util.Base64.getEncoder().encodeToString(jpeg(frame));
             WebPage p = this.page;
@@ -208,27 +249,28 @@ public final class Comms {
       });
    }
 
-   /** The character in front of a soft, blurred copy of the surroundings. */
-   static java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, java.awt.image.BufferedImage around) {
+   /** The character in front of the surroundings, the other way round as in a mirror. */
+   static java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, java.awt.image.BufferedImage around, boolean blur) {
       java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(VIDEO_W, VIDEO_H, java.awt.image.BufferedImage.TYPE_INT_RGB);
       java.awt.Graphics2D g = out.createGraphics();
       g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
       if (around != null) {
-         // Blur: shrink a lot, then stretch back up.
-         java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(18, 32, java.awt.image.BufferedImage.TYPE_INT_RGB);
-         java.awt.Graphics2D sg = small.createGraphics();
-         sg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-         java.awt.image.BufferedImage cut = portrait(around);
-         sg.drawImage(cut, 18, 0, 0, 32, 0, 0, cut.getWidth(), cut.getHeight(), null);
-         sg.dispose();
-         g.drawImage(small, 0, 0, VIDEO_W, VIDEO_H, null);
+         java.awt.image.BufferedImage behind = portrait(around);
+         if (blur) {
+            // Shrink a lot, then stretch back up.
+            java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(27, 48, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D sg = small.createGraphics();
+            sg.drawImage(behind.getScaledInstance(27, 48, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
+            sg.dispose();
+            behind = small;
+         }
+
+         g.drawImage(behind, VIDEO_W, 0, -VIDEO_W, VIDEO_H, null);
       } else {
          g.setPaint(new java.awt.GradientPaint(0, 0, new java.awt.Color(120, 168, 255), 0, VIDEO_H, new java.awt.Color(70, 110, 60)));
          g.fillRect(0, 0, VIDEO_W, VIDEO_H);
       }
 
-      g.setColor(new java.awt.Color(0, 0, 0, 40));
-      g.fillRect(0, 0, VIDEO_W, VIDEO_H);
       g.drawImage(face, 0, 0, VIDEO_W, VIDEO_H, null);
       g.dispose();
       return out;
@@ -258,7 +300,7 @@ public final class Comms {
          w.setOutput(out);
          javax.imageio.ImageWriteParam param = w.getDefaultWriteParam();
          param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
-         param.setCompressionQuality(0.6F);
+         param.setCompressionQuality(0.7F);
          w.write(null, new javax.imageio.IIOImage(img, null, null), param);
       } finally {
          w.dispose();
@@ -363,6 +405,14 @@ public final class Comms {
       this.say("Network settings saved");
    }
 
+   public void setOnlyAccounts(boolean on) {
+      if (this.config != null) {
+         this.config.onlyAccounts = on;
+         this.saveConfig(this.config);
+         this.revision.incrementAndGet();
+      }
+   }
+
    private JsonObject startArgs() {
       JsonObject o = new JsonObject();
       o.addProperty("id", this.myId);
@@ -384,6 +434,8 @@ public final class Comms {
 
       o.add("iceServers", ice);
       o.addProperty("volume", this.config.volume);
+      o.addProperty("mic", this.config.mic == null ? "" : this.config.mic);
+      o.addProperty("noise", this.config.quietNoise);
       return o;
    }
 
@@ -441,7 +493,11 @@ public final class Comms {
          String t = o.get("t").getAsString();
          UUID peer = o.has("peer") ? uuid(o.get("peer").getAsString()) : null;
          switch (t) {
-            case "ready" -> this.sendStart();
+            case "ready" -> {
+               this.sendStart();
+               this.air.pageReady();
+            }
+            case "air" -> this.air.onPage(o);
             case "status" -> this.onStatus(o.get("s").getAsString(), o.has("host") ? o.get("host").getAsString() : "");
             case "open" -> {
                if (peer != null) {
@@ -474,6 +530,15 @@ public final class Comms {
                   this.onCallState(peer, o.get("s").getAsString(), o.has("reason") ? o.get("reason").getAsString() : "");
                }
             }
+            case "mics" -> {
+               List<String> names = new ArrayList<>();
+               o.getAsJsonArray("list").forEach(n -> names.add(n.getAsString()));
+               this.mics = List.copyOf(names);
+               this.micUsed = o.get("using").getAsString();
+               this.revision.incrementAndGet();
+            }
+            case "miclevel" -> this.micLevel = o.get("v").getAsFloat();
+            case "mictest" -> this.micTest = o.get("s").getAsString();
             case "log" -> LOGGER.info("[comms page] {}", o.get("m").getAsString());
             default -> {
             }
@@ -509,6 +574,11 @@ public final class Comms {
       hello.addProperty("pub", this.identity.publicKey());
       hello.addProperty("nonce", s.nonce);
       hello.addProperty("name", this.myName);
+      JsonObject proof = this.myProof;
+      if (proof != null) {
+         hello.add("account", proof);
+      }
+
       this.sendData(peer, hello);
    }
 
@@ -562,7 +632,8 @@ public final class Comms {
    private void onHello(UUID peer, Session s, JsonObject d) {
       String key = d.get("pub").getAsString();
       CommsStore.Contact c = this.store.contact(peer);
-      if (c != null && c.key != null && !c.key.equals(key)) {
+      s.account = d.has("account") && d.get("account").isJsonObject() && this.accounts.check(d.getAsJsonObject("account"), peer, key);
+      if (c != null && c.key != null && !c.key.equals(key) && !s.account) {
          // Not the key this contact had before: someone else may be using their id. Stop until the user decides.
          this.store.setKey(peer, key, false);
          this.notifyPhone("phone", c.name, "Identity key changed — check before talking");
@@ -589,10 +660,27 @@ public final class Comms {
          return;
       }
 
+      CommsStore.Contact c = this.store.contact(peer);
+      boolean known = c != null;
+      if (!known && !s.account && this.config.onlyAccounts) {
+         LOGGER.info("OSS Phone: turned away {}, who has no verified account", peer);
+         this.js("pp.verified", id(peer), false);
+         return;
+      }
+
       s.verified = true;
-      boolean known = this.store.contact(peer) != null;
       this.store.ensure(peer, known ? null : s.theirName);
-      this.store.setKey(peer, s.theirKey, false);
+      if (s.account) {
+         // Mojang vouches for them. A key that differs is their new install, or shows the old one was somebody else.
+         if (known && c.key != null && !c.key.equals(s.theirKey)) {
+            this.notifyPhone("phone", c.name, "New phone — confirmed by their Minecraft account");
+         }
+
+         this.store.proven(peer, s.theirKey);
+      } else {
+         this.store.setKey(peer, s.theirKey, false);
+      }
+
       if (!known) {
          this.lookUpName(peer);
       }
@@ -623,7 +711,16 @@ public final class Comms {
       this.camOn = false;
       this.remoteCam = this.incomingVideo;
       this.callVideo = this.incomingVideo;
-      this.notifyPhone("phone", this.store.name(peer), this.incomingVideo ? "Incoming video call" : "Incoming call");
+      if (!dev.ossphone.game.ScreenAlerts.on()) {
+         // The phone comes up in the hand by itself, so that a call is not missed; the mouse stays with the game.
+         Minecraft mc = Minecraft.getInstance();
+         mc.execute(() -> {
+            if (mc.level != null && this.call == CallState.RINGING && !PhoneRenderer.state().held()) {
+               this.raisedForCall = true;
+               PhoneRenderer.state().raise();
+            }
+         });
+      }
    }
 
    private void onCallState(UUID peer, String state, String reason) {
@@ -644,6 +741,17 @@ public final class Comms {
             CallState was = this.call;
             if (was == CallState.IDLE) {
                return;
+            }
+
+            if (this.raisedForCall) {
+               this.raisedForCall = false;
+               Minecraft game = Minecraft.getInstance();
+               game.execute(() -> {
+                  // It only came up for this call: down again, unless it is being used by now.
+                  if (!(Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen)) {
+                     PhoneRenderer.state().putAway();
+                  }
+               });
             }
 
             int secs = was == CallState.ACTIVE ? (int)((System.currentTimeMillis() - this.callStart) / 1000L) : 0;
@@ -682,8 +790,93 @@ public final class Comms {
       }
    }
 
+   public Air air() {
+      return this.air;
+   }
+
+   /** Air's way to the page, the contacts and the other apps. */
+   private final class AirHost implements Air.Host {
+      @Override
+      public void page(String function, Object... args) {
+         Comms.this.js(function, args);
+      }
+
+      @Override
+      public LocalHttp files() {
+         return Comms.this.http;
+      }
+
+      @Override
+      public Identity identity() {
+         return Comms.this.identity;
+      }
+
+      @Override
+      public UUID account() {
+         return Comms.this.me;
+      }
+
+      @Override
+      public JsonObject proof() {
+         return Comms.this.myProof;
+      }
+
+      @Override
+      public AccountProof accounts() {
+         return Comms.this.accounts;
+      }
+
+      @Override
+      public void accountName(UUID id, Consumer<String> done) {
+         Comms.this.accountName(id, done);
+      }
+
+      @Override
+      public CommsStore store() {
+         return Comms.this.store;
+      }
+
+      @Override
+      public Air.Mode mode() {
+         try {
+            return Comms.this.config == null ? Air.Mode.OPEN : Air.Mode.valueOf(Comms.this.config.air);
+         } catch (RuntimeException e) {
+            return Air.Mode.OPEN;
+         }
+      }
+
+      @Override
+      public void saveMode(Air.Mode mode) {
+         if (Comms.this.config != null) {
+            Comms.this.config.air = mode.name();
+            Comms.this.saveConfig(Comms.this.config);
+         }
+      }
+
+      @Override
+      public void notify(String title, String body) {
+         Comms.this.notifyPhone("air", title, body);
+      }
+
+      @Override
+      public boolean keep(AirItem.Kind kind, byte[] data, String from) {
+         return AirInbox.keep(Comms.this.store, Comms.this.me, kind, data, from);
+      }
+
+      @Override
+      public void changed() {
+         Comms.this.revision.incrementAndGet();
+      }
+   }
+
    private void notifyPhone(String app, String title, String body) {
       try {
+         if (dev.ossphone.game.ScreenAlerts.on()) {
+            dev.ossphone.game.ScreenAlerts.show(title, body);
+            dev.ossphone.os.Device.get().alert(app);
+            return;
+         }
+
          PhoneRenderer.os().notify(app, title, body);
       } catch (RuntimeException | LinkageError ignored) {
       }
@@ -698,13 +891,19 @@ public final class Comms {
    // ------------------------------------------------------------ names
 
    private void lookUpName(UUID id) {
+      this.accountName(id, name -> {
+         this.store.ensure(id, name);
+         this.revision.incrementAndGet();
+      });
+   }
+
+   /** The name Mojang has for an account; not called when there is no such account. */
+   public void accountName(UUID id, Consumer<String> done) {
       URI uri = URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + id.toString().replace("-", ""));
       this.web.sendAsync(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString())
          .thenAccept(r -> {
             if (r.statusCode() == 200) {
-               String name = JsonParser.parseString(r.body()).getAsJsonObject().get("name").getAsString();
-               this.store.ensure(id, name);
-               this.revision.incrementAndGet();
+               done.accept(JsonParser.parseString(r.body()).getAsJsonObject().get("name").getAsString());
             }
          })
          .exceptionally(e -> null);
@@ -917,6 +1116,76 @@ public final class Comms {
       this.muted = on;
       this.js("pp.mute", on);
       this.revision.incrementAndGet();
+   }
+
+   // ------------------------------------------------------------ the microphone
+
+   private volatile List<String> mics = List.of();
+   private volatile String micUsed = "";
+   private volatile float micLevel;
+   private volatile String micTest = "";
+
+   /** Names of the microphones there are; known once {@link #tryMic} or a call opened one. */
+   public List<String> mics() {
+      return this.mics;
+   }
+
+   /** The one in use now. */
+   public String micUsed() {
+      return this.micUsed;
+   }
+
+   /** The one the player chose, or empty. */
+   public String mic() {
+      return this.config == null || this.config.mic == null ? "" : this.config.mic;
+   }
+
+   public boolean quietNoise() {
+      return this.config == null || this.config.quietNoise;
+   }
+
+   public void setMic(String name, boolean quietNoise) {
+      if (this.config != null) {
+         this.config.mic = name;
+         this.config.quietNoise = quietNoise;
+         this.saveConfig(this.config);
+         this.js("pp.mic", name, quietNoise);
+      }
+   }
+
+   private volatile long micWatched;
+   private boolean micOpen;
+
+   /**
+    * Called again and again while the microphone's page is on the screen. Only then is the microphone listened to: it
+    * is let go as soon as the phone is put away. Nothing of it is sent anywhere.
+    */
+   public void watchMic() {
+      this.micWatched = System.currentTimeMillis();
+   }
+
+   private void followMic() {
+      boolean want = System.currentTimeMillis() - this.micWatched < 700L;
+      if (want != this.micOpen) {
+         this.micOpen = want;
+         this.micLevel = 0.0F;
+         this.micTest = "";
+         this.js("pp.tryMic", want);
+      }
+   }
+
+   /** 0 to 1, or below 0 if there is no microphone to use. */
+   public float micLevel() {
+      return this.micLevel;
+   }
+
+   /** Records a few seconds and plays them back: "recording", "playing" or empty. */
+   public void hearMic() {
+      this.js("pp.hearMic");
+   }
+
+   public String micTest() {
+      return this.micTest;
    }
 
    public float volume() {

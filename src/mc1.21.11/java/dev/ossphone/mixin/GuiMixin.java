@@ -26,4 +26,20 @@ public abstract class GuiMixin {
          ci.cancel();
       }
    }
+
+   /** Calls and messages on the game's screen, for players who chose that. */
+   @Inject(method = "renderHotbarAndDecorations", at = @At("TAIL"), require = 0)
+   private void ossphone$alerts(GuiGraphics graphics, DeltaTracker delta, CallbackInfo ci) {
+      dev.ossphone.game.ScreenAlerts.draw(new dev.ossphone.game.ScreenAlerts.Painter() {
+         @Override
+         public void fill(int x0, int y0, int x1, int y1, int color) {
+            graphics.fill(x0, y0, x1, y1, color);
+         }
+
+         @Override
+         public void text(String text, int x, int y, int color) {
+            graphics.drawString(net.minecraft.client.Minecraft.getInstance().font, text, x, y, color);
+         }
+      }, graphics.guiWidth());
+   }
 }

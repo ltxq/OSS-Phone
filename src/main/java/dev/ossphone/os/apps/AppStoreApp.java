@@ -4,6 +4,7 @@ import dev.ossphone.os.Keys;
 
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
+import dev.ossphone.os.icons.AppIcons;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
@@ -12,7 +13,6 @@ import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.Shape;
-import java.awt.geom.AffineTransform;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.time.LocalDate;
@@ -29,26 +29,37 @@ public final class AppStoreApp implements PhoneApp {
    private static final Map<String, String[]> INFO = Map.of(
       "tiktok", new String[]{"Short videos, made for you", "Entertainment"},
       "metube", new String[]{"Search and watch videos", "Entertainment"},
+      "browser", new String[]{"The web, right in your hand", "Utilities"},
+      "music", new String[]{"Your songs, and a remote", "Music"},
       "weather", new String[]{"The sky above your world", "Weather"},
-      "maps", new String[]{"Live map of where you stand", "Navigation"},
+      "air", new String[]{"Friends within 100 blocks", "Social"},
+      "rush", new String[]{"Run the rails as yourself", "Games"},
+      "maps", new String[]{"Remembers where you go", "Navigation"},
       "notes", new String[]{"Write it down, keep it safe", "Productivity"},
       "calculator", new String[]{"Quick sums, done right", "Utilities"}
    );
+   /** Where the tab bar starts. */
+   private static final float LIST_END = 958.0F;
+   private static final float ROW = 100.0F;
    private static final long INSTALL_NANOS = 1_400_000_000L;
    private final Hits hits = new Hits();
    private final Map<String, Long> installing = new HashMap<>();
    private int tab = 0;
    private String query = "";
+   private float scroll;
+   private float scrollMax;
+   private float dragY;
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
+      this.scrollMax = 0.0F;
       this.finishInstalls(os);
       g.setColor(Color.WHITE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       switch (this.tab) {
-         case 1 -> this.games(g, os);
-         case 2 -> this.apps(g, os, "Apps", os.optionalApps(), 186.0F);
+         case 1 -> this.apps(g, os, "Games", os.optionalApps().stream().filter(AppStoreApp::game).toList(), 186.0F);
+         case 2 -> this.apps(g, os, "Apps", os.optionalApps().stream().filter(e -> !game(e)).toList(), 186.0F);
          case 3 -> this.search(g, os);
          default -> this.today(g, os);
       }
@@ -57,7 +68,10 @@ public final class AppStoreApp implements PhoneApp {
 
       for (int i = 0; i < TABS.length; i++) {
          int index = i;
-         this.hits.add((float)PhoneOS.W / TABS.length * i, 958.0F, (float)PhoneOS.W / TABS.length, 82.0F, () -> this.tab = index);
+         this.hits.add((float)PhoneOS.W / TABS.length * i, LIST_END, (float)PhoneOS.W / TABS.length, 82.0F, () -> {
+            this.tab = index;
+            this.scroll = 0.0F;
+         });
       }
    }
 
@@ -117,7 +131,7 @@ public final class AppStoreApp implements PhoneApp {
          this.appIcon(g, tiktok, x + 18.0F, y + 386.0F, 66.0F);
          Ui.text(g, os.fonts.semibold(20.0F), Color.WHITE, tiktok.name(), x + 100.0F, y + 414.0F);
          Ui.text(g, os.fonts.regular(16.0F), new Color(255, 255, 255, 190), INFO.get("tiktok")[0], x + 100.0F, y + 438.0F);
-         this.button(g, os, tiktok, x + w - 96.0F, y + 402.0F, true);
+         this.button(g, os, tiktok, x + w - 96.0F, y + 402.0F, true, true);
       }
 
       Ui.text(g, os.fonts.semibold(16.0F), Ui.SECONDARY, "ALSO ON YOUR PHONE", Ui.MARGIN, 712.0F);
@@ -125,15 +139,8 @@ public final class AppStoreApp implements PhoneApp {
       this.list(g, os, rest, 730.0F);
    }
 
-   private void games(Graphics2D g, PhoneOS os) {
-      Ui.largeTitle(g, os, "Games", 164.0F, Ui.LABEL);
-      this.avatar(g, os, 164.0F);
-      float y = 200.0F;
-      g.setPaint(new GradientPaint(0.0F, y, new Color(88, 86, 214), 0.0F, y + 300.0F, new Color(30, 30, 80)));
-      g.fill(Ui.round(Ui.MARGIN, y, PhoneOS.W - Ui.MARGIN * 2.0F, 300.0F, 22.0F));
-      Icons.ROCKET.draw(g, PhoneOS.W * 0.5F, y + 110.0F, 90.0F, new Color(255, 255, 255, 220));
-      Ui.center(g, os.fonts.bold(28.0F), Color.WHITE, "Games are coming", PhoneOS.W * 0.5F, y + 220.0F);
-      Ui.center(g, os.fonts.regular(18.0F), new Color(255, 255, 255, 190), "Play with friends on the same server.", PhoneOS.W * 0.5F, y + 252.0F);
+   private static boolean game(PhoneOS.AppEntry e) {
+      return e.id.equals("rush");
    }
 
    private void apps(Graphics2D g, PhoneOS os, String title, List<PhoneOS.AppEntry> apps, float top) {
@@ -161,44 +168,50 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    private void list(Graphics2D g, PhoneOS os, List<PhoneOS.AppEntry> apps, float top) {
-      float y = top;
+      this.scrollMax = Math.max(0.0F, apps.size() * ROW - (LIST_END - top));
+      this.scroll = Math.max(0.0F, Math.min(this.scroll, this.scrollMax));
+      float y = top - this.scroll;
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)top, PhoneOS.W, (int)(LIST_END - top));
 
-      for (int i = 0; i < apps.size(); i++) {
+      for (int i = 0; i < apps.size(); i++, y += ROW) {
+         // What is mostly out of view can not be tapped.
+         boolean inView = y + 50.0F > top && y + 50.0F < LIST_END;
+         if (y + ROW <= top || y >= LIST_END) {
+            continue;
+         }
+
          PhoneOS.AppEntry e = apps.get(i);
          String[] info = INFO.getOrDefault(e.id, new String[]{"", ""});
          this.appIcon(g, e, Ui.MARGIN, y + 14.0F, 72.0F);
          Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, e.name(), Ui.MARGIN + 88.0F, y + 46.0F);
          Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, Ui.fit(g, os.fonts.regular(16.0F), info[0], 230.0F), Ui.MARGIN + 88.0F, y + 70.0F);
-         this.button(g, os, e, PhoneOS.W - Ui.MARGIN - 84.0F, y + 32.0F, false);
+         this.button(g, os, e, PhoneOS.W - Ui.MARGIN - 84.0F, y + 32.0F, false, inView);
          if (os.installed(e.id)) {
             Icons.TRASH.draw(g, PhoneOS.W - Ui.MARGIN - 112.0F, y + 50.0F, 22.0F, Ui.GRAY);
-            this.hits.add(PhoneOS.W - Ui.MARGIN - 132.0F, y + 28.0F, 40.0F, 44.0F, () -> os.setInstalled(e.id, false));
+            if (inView) {
+               this.hits.add(PhoneOS.W - Ui.MARGIN - 132.0F, y + 28.0F, 40.0F, 44.0F, () -> os.setInstalled(e.id, false));
+            }
          }
 
          if (i < apps.size() - 1) {
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)(Ui.MARGIN + 88.0F), (int)(y + 99.0F), (int)(PhoneOS.W - Ui.MARGIN * 2.0F - 88.0F), 1);
          }
-
-         y += 100.0F;
       }
+
+      g.setClip(clip);
    }
 
    private void appIcon(Graphics2D g, PhoneOS.AppEntry e, float x, float y, float size) {
-      Shape old = g.getClip();
-      g.clip(Icons.squircle(x, y, size));
-      AffineTransform t = g.getTransform();
-      g.translate(x, y);
-      e.icon().paint(g, size);
-      g.setTransform(t);
-      g.setClip(old);
+      AppIcons.draw(g, e.id, x, y, size);
       g.setColor(new Color(0, 0, 0, 22));
       g.setStroke(new BasicStroke(1.0F));
-      g.draw(Icons.squircle(x, y, size));
+      g.draw(AppIcons.shape(x, y, size));
    }
 
    /** "Get", a progress ring while it installs, or "Open". */
-   private void button(Graphics2D g, PhoneOS os, PhoneOS.AppEntry e, float x, float y, boolean onDark) {
+   private void button(Graphics2D g, PhoneOS os, PhoneOS.AppEntry e, float x, float y, boolean onDark, boolean tappable) {
       Long started = this.installing.get(e.id);
       if (started != null) {
          float t = Math.min(1.0F, (System.nanoTime() - started) / (float)INSTALL_NANOS);
@@ -215,20 +228,38 @@ public final class AppStoreApp implements PhoneApp {
          g.setColor(onDark ? new Color(255, 255, 255, 60) : new Color(118, 118, 128, 30));
          g.fill(Ui.round(x, y, 84.0F, 36.0F, 18.0F));
          Ui.center(g, os.fonts.bold(18.0F), onDark ? Color.WHITE : Ui.BLUE, have ? "OPEN" : "GET", x + 42.0F, y + 25.0F);
-         this.hits.add(x, y, 84.0F, 36.0F, () -> {
-            if (os.installed(e.id)) {
-               os.openApp(e.id);
-            } else {
-               this.installing.put(e.id, System.nanoTime());
-            }
-         });
+         if (tappable) {
+            this.hits.add(x, y, 84.0F, 36.0F, () -> {
+               if (os.installed(e.id)) {
+                  os.openApp(e.id);
+               } else {
+                  this.installing.put(e.id, System.nanoTime());
+               }
+            });
+         }
       }
    }
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
-      this.hits.press(x, y);
-      return false;
+      this.dragY = y;
+      return !this.hits.press(x, y);
+   }
+
+   @Override
+   public void drag(float x, float y, PhoneOS os) {
+      this.moveList(this.dragY - y);
+      this.dragY = y;
+   }
+
+   @Override
+   public void scroll(float x, float y, double amount, PhoneOS os) {
+      this.moveList((float)(-amount * 60.0));
+   }
+
+   private void moveList(float by) {
+      this.scroll = Math.max(0.0F, Math.min(this.scroll + by, this.scrollMax));
+      this.hits.bump();
    }
 
    @Override

@@ -1,4 +1,4 @@
-package dev.ossphone.youtube;
+package dev.ossphone.web;
 
 import java.io.File;
 import java.io.IOException;
@@ -12,20 +12,21 @@ import java.util.Locale;
  * Prepares a small program that runs beside the game, with the game's own Java and the mod's jar. Browsers and the
  * game's window do not go together well in one process, above all on macOS.
  */
-final class PlayerProcess {
+public final class HelperProcess {
    private static final String OS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-   static final boolean MAC = OS.startsWith("mac");
-   static final boolean WINDOWS = OS.startsWith("windows");
+   public static final boolean MAC = OS.startsWith("mac");
+   public static final boolean WINDOWS = OS.startsWith("windows");
 
-   private PlayerProcess() {
+   private HelperProcess() {
    }
 
-   static ProcessBuilder prepare(Class<?> main, List<String> options, List<Path> jars, List<String> args, Path log) throws IOException {
+   /** Its errors go to {@code log}, and so does what it prints unless the caller reads that. */
+   public static ProcessBuilder prepare(Class<?> main, List<String> options, List<Path> jars, List<String> args, Path log) throws IOException {
       Path java = Path.of(System.getProperty("java.home"), "bin", WINDOWS ? "javaw.exe" : "java");
-      List<String> cmd = new ArrayList<>(List.of(java.toString(), "-Xmx256m", "--enable-native-access=ALL-UNNAMED"));
+      List<String> cmd = new ArrayList<>(List.of(java.toString(), "--enable-native-access=ALL-UNNAMED"));
       cmd.addAll(options);
       List<String> cp = new ArrayList<>();
-      cp.add(jarOf(PlayerProcess.class).toString());
+      cp.add(jarOf(HelperProcess.class).toString());
       jars.forEach(p -> cp.add(p.toString()));
       cmd.add("-cp");
       cmd.add(String.join(File.pathSeparator, cp));
@@ -35,7 +36,7 @@ final class PlayerProcess {
    }
 
    /** The jar (or folder) a class came from. */
-   static Path jarOf(Class<?> c) throws IOException {
+   public static Path jarOf(Class<?> c) throws IOException {
       try {
          return Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI());
       } catch (URISyntaxException | RuntimeException e) {

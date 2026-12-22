@@ -16,7 +16,8 @@ import org.joml.Vector2f;
 
 /**
  * Open while the player uses the phone: shows the mouse, sends clicks, drags, the wheel and typing to the
- * phone, and leaves the game visible behind it (no blur, no pause).
+ * phone, and leaves the game visible behind it (no blur, no pause). The keys that move the player still do (see
+ * {@link Walking}), and dragging beside the phone turns the view, so that one can walk while using it.
  */
 public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    /** Taken from the game: SDL (26.3) numbers left/right 1 and 3, GLFW (26.2, 1.21.11) 0 and 1. */
@@ -27,6 +28,12 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    private static boolean looking;
    private double lookFromX;
    private double lookFromY;
+   private final Walking walking = walking();
+
+   private static Walking walking() {
+      net.minecraft.client.Options o = Minecraft.getInstance().options;
+      return new Walking(o.keyUp, o.keyDown, o.keyLeft, o.keyRight, o.keyJump, o.keyShift, o.keySprint);
+   }
 
    public PhoneUiScreen() {
       super(Component.translatable("ossphone.screen"));
@@ -68,6 +75,14 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    @Override
    public void removed() {
       this.stopLooking();
+      if (this.pressed) {
+         // Closed in the middle of a drag: let go where it is.
+         this.pressed = false;
+         os().release(-1000.0F, -1000.0F);
+      }
+
+      PhoneRenderer.steadyMouse(false);
+      this.walking.stop();
       Mc.stopTextInput(this);
       super.removed();
    }
@@ -85,6 +100,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    protected void mouseAt(int mouseX, int mouseY) {
       Vector2f p = this.canvas(mouseX, mouseY);
       PhoneRenderer.setMouse(p.x, p.y);
+      if (os().wantsText()) {
+         this.walking.stop();
+      }
    }
 
    @Override
@@ -103,6 +121,8 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
                this.pressed = true;
                os().press(p.x, p.y);
             }
+         } else {
+            this.startLooking();
          }
       } else if (event.button() == RIGHT_BUTTON) {
          os().secondaryClick();
@@ -146,7 +166,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    @Override
    public boolean keyPressed(KeyEvent event) {
       Minecraft mc = Minecraft.getInstance();
-      if (event.key() == Keys.ESCAPE) {
+      if (OssPhone.DEVICE.takeKey(event)) {
+         return true;
+      } else if (event.key() == Keys.ESCAPE) {
          if (!os().back()) {
             this.putAway(mc);
          }
@@ -158,6 +180,12 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          }
 
          return os().key(event.key()) || true;
+      } else if (OssPhone.answerKey.matches(event) && dev.ossphone.comms.Comms.get().callState() == dev.ossphone.comms.Comms.CallState.RINGING) {
+         dev.ossphone.comms.Comms.get().answer();
+         return true;
+      } else if (OssPhone.hangUpKey.matches(event) && dev.ossphone.comms.Comms.get().callState() != dev.ossphone.comms.Comms.CallState.IDLE) {
+         dev.ossphone.comms.Comms.get().hangUp();
+         return true;
       } else if (OssPhone.openKey.matches(event)) {
          this.putAway(mc);
          return true;
@@ -172,8 +200,13 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          PhoneRenderer.state().toggleZoom();
          return true;
       } else {
-         return os().key(event.key()) || super.keyPressed(event);
+         return this.walking.press(event) || os().key(event.key()) || super.keyPressed(event);
       }
+   }
+
+   @Override
+   public boolean keyReleased(KeyEvent event) {
+      return this.walking.release(event) || super.keyReleased(event);
    }
 
    @Override

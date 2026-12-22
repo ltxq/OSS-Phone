@@ -34,6 +34,12 @@ import org.joml.Matrix4f;
  * (src/mc&lt;version&gt;/java); shared code calls only these.
  */
 public final class Mc {
+   /** The picture a flat item is made of, or null. */
+   public static net.minecraft.client.renderer.texture.SpriteContents picture(net.minecraft.client.renderer.item.ItemStackRenderState model) {
+      var m = model.pickParticleMaterial(net.minecraft.util.RandomSource.create());
+      return m == null ? null : m.sprite().contents();
+   }
+
    public static final String VERSION = "26.3";
 
    private Mc() {
@@ -137,22 +143,23 @@ public final class Mc {
    }
 
    /** Lets the player pick a picture file (wallpaper). */
-   public static void pickImage(Consumer<Path> done) {
+   public static void pickFiles(String label, String[] kinds, boolean many, Consumer<java.util.List<Path>> done) {
       Minecraft mc = Minecraft.getInstance();
       // SDL's own file dialog (the game's window library); asked from the main thread, answered on any thread.
       mc.execute(() -> {
          try {
-            java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8("Images");
-            java.nio.ByteBuffer pattern = org.lwjgl.system.MemoryUtil.memUTF8("png;jpg;jpeg;bmp;gif");
+            java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8(label);
+            java.nio.ByteBuffer pattern = org.lwjgl.system.MemoryUtil.memUTF8(String.join(";", kinds));
             org.lwjgl.sdl.SDL_DialogFileFilter.Buffer filters = org.lwjgl.sdl.SDL_DialogFileFilter.calloc(1);
             filters.get(0).name(name).pattern(pattern);
             org.lwjgl.sdl.SDL_DialogFileCallback[] callback = new org.lwjgl.sdl.SDL_DialogFileCallback[1];
             callback[0] = org.lwjgl.sdl.SDL_DialogFileCallback.create((userdata, list, filter) -> {
-               Path chosen = null;
+               java.util.List<Path> chosen = new java.util.ArrayList<>();
                if (list != 0L) {
-                  long first = org.lwjgl.system.MemoryUtil.memGetAddress(list);
-                  if (first != 0L) {
-                     chosen = Path.of(org.lwjgl.system.MemoryUtil.memUTF8(first));
+                  // The list ends with a null.
+                  long file;
+                  for (long at = list; (file = org.lwjgl.system.MemoryUtil.memGetAddress(at)) != 0L; at += org.lwjgl.system.Pointer.POINTER_SIZE) {
+                     chosen.add(Path.of(org.lwjgl.system.MemoryUtil.memUTF8(file)));
                   }
                }
 
@@ -162,12 +169,11 @@ public final class Mc {
                   org.lwjgl.system.MemoryUtil.memFree(name);
                   org.lwjgl.system.MemoryUtil.memFree(pattern);
                });
-               if (chosen != null) {
-                  Path file = chosen;
-                  Thread.ofVirtual().start(() -> done.accept(file));
+               if (!chosen.isEmpty()) {
+                  Thread.ofVirtual().start(() -> done.accept(chosen));
                }
             });
-            org.lwjgl.sdl.SDLDialog.SDL_ShowOpenFileDialog(callback[0], 0L, mc.getWindow().handle(), filters, (CharSequence)null, false);
+            org.lwjgl.sdl.SDLDialog.SDL_ShowOpenFileDialog(callback[0], 0L, mc.getWindow().handle(), filters, (CharSequence)null, many);
          } catch (Throwable t) {
             OssPhone.LOGGER.warn("OSS Phone: could not open the file picker", t);
          }

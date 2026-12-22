@@ -1,5 +1,6 @@
 package dev.ossphone.youtube;
 
+import dev.ossphone.web.HelperProcess;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -270,8 +271,8 @@ final class EmbedFiles {
    }
 
    private ProcessBuilder process(List<Path> moreJars, List<String> args, String log) throws IOException {
-      List<String> options = new ArrayList<>();
-      if (PlayerProcess.MAC) {
+      List<String> options = new ArrayList<>(List.of("-Xmx256m"));
+      if (HelperProcess.MAC) {
          // No icon in the Dock; and JCEF needs these parts of AWT.
          options.add("-Dapple.awt.UIElement=true");
          for (String p : List.of("sun.awt", "sun.lwawt", "sun.lwawt.macosx")) {
@@ -285,6 +286,6 @@ final class EmbedFiles {
       jars.addAll(moreJars);
       List<String> all = new ArrayList<>(List.of(this.dir.toString()));
       all.addAll(args);
-      return PlayerProcess.prepare(EmbedMain.class, options, jars, all, this.dir.resolve(log));
+      return HelperProcess.prepare(EmbedMain.class, options, jars, all, this.dir.resolve(log));
    }
 }

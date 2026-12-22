@@ -14,8 +14,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import org.joml.Vector2f;
 
 /** Uses the phone with real key and mouse input in a real world, and saves a screenshot of each step. */
-public final class PhoneTest implements FabricClientGameTest {
-   private ClientGameTestContext ctx;
+public class PhoneTest implements FabricClientGameTest {
+   protected ClientGameTestContext ctx;
    private int shot;
 
    @Override
@@ -105,21 +105,21 @@ public final class PhoneTest implements FabricClientGameTest {
       }
    }
 
-   private void check(String what, boolean ok) {
+   protected void check(String what, boolean ok) {
       OssPhone.LOGGER.info("[PHONETEST] {} {}", ok ? "PASS" : "FAIL", what);
    }
 
-   private void shot(String name) {
+   protected void shot(String name) {
       this.ctx.takeScreenshot(String.format("%02d_%s", ++this.shot, name));
       OssPhone.LOGGER.info("[PHONETEST] shot {} fps={}", name, this.ctx.computeOnClient(mc -> mc.getFps()));
    }
 
-   private void key(int key, int ticks) {
+   protected void key(int key, int ticks) {
       this.ctx.getInput().pressKey(key);
       this.ctx.waitTicks(ticks);
    }
 
-   private void look(float yaw, float pitch) {
+   protected void look(float yaw, float pitch) {
       this.ctx.runOnClient(mc -> {
          mc.player.setYRot(yaw);
          mc.player.setXRot(pitch);
@@ -127,7 +127,7 @@ public final class PhoneTest implements FabricClientGameTest {
       this.ctx.waitTicks(10);
    }
 
-   private void unlock() {
+   protected void unlock() {
       this.ctx.waitTicks(20);
       if (this.ctx.computeOnClient(mc -> PhoneRenderer.os().locked())) {
          Vector2f from = this.window(PhoneOS.W * 0.5F, PhoneOS.H - 20.0F);
@@ -146,12 +146,12 @@ public final class PhoneTest implements FabricClientGameTest {
       this.check("swipe up unlocks", this.ctx.computeOnClient(mc -> !PhoneRenderer.os().locked()));
    }
 
-   private void app(String id) {
+   protected void app(String id) {
       this.ctx.runOnClient(mc -> PhoneRenderer.os().openApp(id));
       this.ctx.waitTicks(30);
    }
 
-   private void tap(float x, float y) {
+   protected void tap(float x, float y) {
       Vector2f p = this.window(x, y);
       this.ctx.getInput().setCursorPos(p.x, p.y);
       this.ctx.waitTicks(3);
@@ -160,7 +160,7 @@ public final class PhoneTest implements FabricClientGameTest {
    }
 
    /** A tap in sideways coordinates. */
-   private void tapLand(float u, float v) {
+   protected void tapLand(float u, float v) {
       this.tap(v, PhoneOS.H - u);
    }
 
@@ -179,7 +179,7 @@ public final class PhoneTest implements FabricClientGameTest {
    }
 
    /** Window pixels where a point of the phone screen is drawn: the mod's own mouse mapping, inverted. */
-   private Vector2f window(float x, float y) {
+   protected Vector2f window(float x, float y) {
       return this.ctx.computeOnClient(mc -> {
          int w = mc.getWindow().getGuiScaledWidth();
          int h = mc.getWindow().getGuiScaledHeight();

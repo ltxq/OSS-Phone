@@ -47,13 +47,60 @@ public final class Ui {
    // ------------------------------------------------------------------ text
 
    public static float width(Graphics2D g, Font f, String s) {
-      return g.getFontMetrics(f).stringWidth(s);
+      Font other = missing(f, s);
+      if (other == null) {
+         return g.getFontMetrics(f).stringWidth(s);
+      }
+
+      float w = 0.0F;
+      for (int from = 0; from < s.length(); ) {
+         int to = run(f, s, from);
+         w += g.getFontMetrics(f.canDisplay(s.codePointAt(from)) ? f : other).stringWidth(s.substring(from, to));
+         from = to;
+      }
+
+      return w;
+   }
+
+   /** The font for the letters that this one lacks, or null if it lacks none of them. */
+   private static Font missing(Font f, String s) {
+      Font other = PhoneOS.FONTS.instead(f);
+      return other == null || f.canDisplayUpTo(s) == -1 ? null : other;
+   }
+
+   /** Where the letters end that the font has, or has not, like the one at "from". */
+   private static int run(Font f, String s, int from) {
+      boolean has = f.canDisplay(s.codePointAt(from));
+      int to = from;
+      while (to < s.length()) {
+         int c = s.codePointAt(to);
+         // What joins two emoji belongs to them.
+         if (f.canDisplay(c) != has && c != 0x200D && c != 0xFE0F) {
+            break;
+         }
+
+         to += Character.charCount(c);
+      }
+
+      return to;
    }
 
    public static void text(Graphics2D g, Font f, Color c, String s, float x, float y) {
-      g.setFont(f);
       g.setColor(c);
-      g.drawString(s, x, y);
+      Font other = missing(f, s);
+      if (other == null) {
+         g.setFont(f);
+         g.drawString(s, x, y);
+         return;
+      }
+
+      for (int from = 0; from < s.length(); ) {
+         int to = run(f, s, from);
+         g.setFont(f.canDisplay(s.codePointAt(from)) ? f : other);
+         g.drawString(s.substring(from, to), x, y);
+         x += g.getFontMetrics().stringWidth(s.substring(from, to));
+         from = to;
+      }
    }
 
    public static void center(Graphics2D g, Font f, Color c, String s, float cx, float y) {

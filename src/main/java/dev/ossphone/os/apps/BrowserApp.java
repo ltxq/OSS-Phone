@@ -1,0 +1,726 @@
+package dev.ossphone.os.apps;
+
+import dev.ossphone.os.Hits;
+import dev.ossphone.os.Icons;
+import dev.ossphone.os.Keys;
+import dev.ossphone.os.PhoneApp;
+import dev.ossphone.os.PhoneOS;
+import dev.ossphone.os.Ui;
+import dev.ossphone.web.PageTouch;
+import dev.ossphone.web.PhoneBrowser;
+import dev.ossphone.web.PhonePage;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Web pages: an address and search field, bookmarks, and a start page. Pages run out of sight (PhonePage). */
+public final class BrowserApp implements PhoneApp {
+   private static final Color BAR = new Color(247, 247, 250);
+   private static final Color FAINT = new Color(60, 60, 67, 90);
+   private static final float BAR_Y = 72.0F;
+   /** Where the page starts and ends upright. */
+   private static final int PAGE_Y = 128;
+   private static final int PAGE_END = 964;
+   private static final int CSS_W = 360;
+   private static final double SCALE = 512.0 / CSS_W;
+   private static final int CSS_H = (int)Math.round((PAGE_END - PAGE_Y) / SCALE);
+   /** Sideways: a low bar on top, or only the page when something on it fills the screen. */
+   private static final int WIDE_BAR = 52;
+   private static final int WIDE_W = 768;
+   private static final double WIDE_SCALE = 1092.0 / WIDE_W;
+   private static final int WIDE_H = (int)Math.round((512 - WIDE_BAR) / WIDE_SCALE);
+   private static final int FULL_H = (int)Math.round(512 / WIDE_SCALE);
+   private static final float SHEET_ROW = 62.0F;
+   private static final float SHEET_H = 620.0F;
+   private static final float TILE = 84.0F;
+   private static final PhoneBrowser.Bookmark[] SITES = {
+      new PhoneBrowser.Bookmark("Minecraft Wiki", "https://minecraft.wiki/"),
+      new PhoneBrowser.Bookmark("Google", "https://www.google.com/"),
+      new PhoneBrowser.Bookmark("Wikipedia", "https://www.wikipedia.org/"),
+      new PhoneBrowser.Bookmark("Modrinth", "https://modrinth.com/")
+   };
+   private static final Color[] TILES = {
+      new Color(86, 145, 62), new Color(66, 133, 244), new Color(90, 94, 104), new Color(27, 163, 87),
+      new Color(255, 149, 0), new Color(175, 82, 222), new Color(255, 69, 88), new Color(48, 176, 199)
+   };
+
+   private final Hits hits = new Hits();
+   private final PageTouch touch = new PageTouch();
+   /** The start page is up instead of a web page. */
+   private boolean home = true;
+   private boolean editing;
+   private boolean typing;
+   /** The address in the field is still the page's own: typing replaces it. */
+   private boolean fresh;
+   private String query = "";
+   private boolean land;
+   private PhoneOS turned;
+   private boolean onPage;
+   private float sheetScroll;
+   private float sheetY;
+   private boolean onSheet;
+   private boolean sheetMoved;
+
+   @Override
+   public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      PhoneBrowser browser = PhoneBrowser.get();
+      this.land = os.landscapeLayout();
+      this.hits.clear();
+      int w = (int)(this.land ? PhoneOS.LW : PhoneOS.W);
+      int h = (int)(this.land ? PhoneOS.LH : PhoneOS.H);
+      g.setColor(this.home ? Ui.GROUPED_BG : BAR);
+      g.fillRect(0, 0, w + 1, h + 1);
+      String news = browser.takeNews();
+      if (news != null) {
+         os.notify("browser", browser.visited() ? PhoneBrowser.hostOf(browser.url()) : "Browser", news);
+      }
+
+      if (this.home) {
+         this.start(g, os, browser);
+         this.bar(g, os, null);
+         os.drawStatusBar(g, false);
+         return;
+      }
+
+      boolean full = this.land && browser.page() != null && browser.page().full();
+      PhonePage page = this.land ? browser.shown(WIDE_W, full ? FULL_H : WIDE_H, WIDE_SCALE) : browser.shown(CSS_W, CSS_H, SCALE);
+      if (page == null) {
+         // The one before is still closing.
+         this.hits.clear();
+         g.setColor(Color.WHITE);
+         g.fillRect(0, 0, (int)PhoneOS.LW, (int)PhoneOS.LW);
+         return;
+      }
+
+      if (page.takeFullChanged()) {
+         this.turn(os, page.full());
+      }
+
+      this.touch.step(page, this.scale());
+      int top = this.pageTop(page);
+      int bottom = this.land ? h : PAGE_END;
+      this.page(g, os, page, top, w, bottom);
+      if (this.land) {
+         if (!full) {
+            this.wideBar(g, os, page);
+         }
+      } else {
+         this.bar(g, os, page);
+         this.tools(g, os, browser, page);
+         os.drawStatusBar(g, false);
+      }
+
+      if (page.choice() != null) {
+         this.sheet(g, os, page, w, h);
+      }
+   }
+
+   // ------------------------------------------------------------------ the page
+
+   private double scale() {
+      return this.land ? WIDE_SCALE : SCALE;
+   }
+
+   private int pageTop(PhonePage page) {
+      return !this.land ? PAGE_Y : page.full() ? 0 : WIDE_BAR;
+   }
+
+   private void page(Graphics2D g, PhoneOS os, PhonePage page, int top, int w, int bottom) {
+      BufferedImage frame = page.frame();
+      g.setColor(Color.WHITE);
+      g.fillRect(0, top, w, bottom - top);
+      float cx = w * 0.5F;
+      float cy = (top + bottom) * 0.5F;
+      if (page.failed() != null) {
+         Ui.center(g, os.fonts.bold(24.0F), Ui.LABEL, "Can't open this page", cx, cy - 50.0F);
+         Font small = os.fonts.thai(18.0F);
+         String why = page.failed().isEmpty() ? "Check the address and the connection." : page.failed();
+         Ui.center(g, small, Ui.SECONDARY, Ui.fit(g, small, why, w - 60.0F), cx, cy - 16.0F);
+         this.button(g, os, cx, cy + 14.0F, "Try again", page::reload);
+         return;
+      }
+
+      // Right after turning, the newest picture still has the old shape.
+      boolean fits = frame != null && Math.abs(frame.getWidth() - w) < 4;
+      if (fits) {
+         Shape clip = g.getClip();
+         g.clipRect(0, top, w, bottom - top);
+         if (frame.getWidth() == w) {
+            g.drawImage(frame, 0, top, null);
+         } else {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(frame, 0, top, w, Math.round(frame.getHeight() * (float)w / frame.getWidth()), null);
+         }
+
+         g.setClip(clip);
+      } else if (page.status() == PhonePage.Status.READY || page.status() == PhonePage.Status.STARTING) {
+         spinner(g, cx, cy);
+      } else {
+         this.status(g, os, page, cx, cy);
+      }
+   }
+
+   private void status(Graphics2D g, PhoneOS os, PhonePage page, float cx, float cy) {
+      String headline = "Couldn't start the browser";
+      String detail = page.statusDetail();
+      String button = "Try again";
+      if (page.status() == PhonePage.Status.NO_BROWSER) {
+         headline = "No browser found";
+         detail = "Web pages need Edge or Chrome on this computer.";
+         button = "Download Chrome";
+      } else if (page.status() == PhonePage.Status.INSTALLING) {
+         headline = "Downloading Chrome";
+         detail = Math.round(page.installProgress() * 100.0F) + "%";
+         button = null;
+      }
+
+      Ui.center(g, os.fonts.bold(24.0F), Ui.LABEL, headline, cx, cy - 50.0F);
+      Font small = os.fonts.regular(18.0F);
+      Ui.center(g, small, Ui.SECONDARY, Ui.fit(g, small, detail, 440.0F), cx, cy - 16.0F);
+      if (button != null) {
+         this.button(g, os, cx, cy + 14.0F, button, page::statusButton);
+      }
+   }
+
+   private void button(Graphics2D g, PhoneOS os, float cx, float y, String label, Runnable action) {
+      g.setColor(Ui.BLUE);
+      g.fill(Ui.round(cx - 110.0F, y, 220.0F, 52.0F, 26.0F));
+      Ui.center(g, os.fonts.semibold(20.0F), Color.WHITE, label, cx, y + 33.0F);
+      this.hits.add(cx - 110.0F, y, 220.0F, 52.0F, action);
+   }
+
+   private static void spinner(Graphics2D g, float cx, float cy) {
+      float a = System.nanoTime() / 1_000_000L % 1000L * 0.36F;
+      g.setStroke(new BasicStroke(5.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.setColor(new Color(0, 0, 0, 110));
+      g.draw(new Arc2D.Float(cx - 20.0F, cy - 20.0F, 40.0F, 40.0F, -a, 260.0F, Arc2D.OPEN));
+   }
+
+   // ------------------------------------------------------------------ bars
+
+   private void bar(Graphics2D g, PhoneOS os, PhonePage page) {
+      if (page != null) {
+         g.setColor(BAR);
+         g.fillRect(0, 0, PhoneOS.W, PAGE_Y);
+      }
+
+      this.field(g, os, page, 14.0F, BAR_Y, PhoneOS.W - 28.0F, 46.0F);
+      if (page != null) {
+         this.line(g, page, PAGE_Y - 1, PhoneOS.W);
+      }
+   }
+
+   private void wideBar(Graphics2D g, PhoneOS os, PhonePage page) {
+      g.setColor(BAR);
+      g.fillRect(0, 0, (int)PhoneOS.LW + 1, WIDE_BAR);
+      Icons.CHEVRON_LEFT.draw(g, 34.0F, 26.0F, 26.0F, page.canBack() ? Ui.BLUE : FAINT);
+      this.hits.add(0.0F, 0.0F, 66.0F, WIDE_BAR, () -> this.pageBack(page));
+      this.field(g, os, page, 70.0F, 5.0F, 930.0F, 42.0F);
+      Font f = os.fonts.semibold(18.0F);
+      Ui.center(g, f, Ui.BLUE, "Upright", 1046.0F, 32.0F);
+      this.hits.add(1006.0F, 0.0F, 86.0F, WIDE_BAR, () -> this.turn(os, false));
+      this.line(g, page, WIDE_BAR - 1, (int)PhoneOS.LW);
+   }
+
+   /** The line under the bar, blue as far as the page is loaded. */
+   private void line(Graphics2D g, PhonePage page, int y, int w) {
+      g.setColor(new Color(0, 0, 0, 40));
+      g.fillRect(0, y, w, 1);
+      if (page.loading() && page.failed() == null) {
+         g.setColor(Ui.BLUE);
+         g.fillRect(0, y - 2, (int)(w * Math.max(0.08, page.progress())), 3);
+      }
+   }
+
+   private void field(Graphics2D g, PhoneOS os, PhonePage page, float x, float y, float w, float h) {
+      g.setColor(new Color(118, 118, 128, this.typing ? 50 : 34));
+      g.fill(Ui.round(x, y, w, h, 14.0F));
+      this.hits.add(x, y, w, h, () -> this.startTyping(page));
+      Font font = os.fonts.thai(20.0F);
+      float base = y + h * 0.5F + 7.0F;
+      if (this.typing) {
+         Icons.MAGNIFIER.draw(g, x + 24.0F, y + h * 0.5F, 18.0F, Ui.SECONDARY);
+         float tx = x + 44.0F;
+         float room = w - 92.0F;
+         if (this.query.isEmpty()) {
+            Ui.text(g, font, Ui.SECONDARY, "Search or type an address", tx, base);
+         }
+
+         // The end of the text stays in view.
+         String shown = this.query;
+         while (!shown.isEmpty() && Ui.width(g, font, shown) > room) {
+            shown = shown.substring(shown.offsetByCodePoints(0, 1));
+         }
+
+         float tw = Ui.width(g, font, shown);
+         if (this.fresh && !shown.isEmpty()) {
+            g.setColor(new Color(0, 122, 255, 60));
+            g.fillRect((int)tx - 2, (int)(y + 9.0F), (int)tw + 4, (int)(h - 18.0F));
+         }
+
+         Ui.text(g, font, Ui.LABEL, shown, tx, base);
+         if (System.currentTimeMillis() / 530L % 2L == 0L) {
+            g.setColor(Ui.BLUE);
+            g.fillRect((int)(tx + tw) + 2, (int)(y + 11.0F), 2, (int)(h - 22.0F));
+         }
+
+         if (!this.query.isEmpty()) {
+            cross(g, x + w - 24.0F, y + h * 0.5F, 6.0F, Ui.SECONDARY);
+            this.hits.add(x + w - 48.0F, y, 48.0F, h, () -> this.query = "");
+         }
+      } else if (page == null) {
+         Icons.MAGNIFIER.draw(g, x + 24.0F, y + h * 0.5F, 18.0F, Ui.SECONDARY);
+         Ui.text(g, font, Ui.SECONDARY, "Search or type an address", x + 44.0F, base);
+      } else {
+         String host = Ui.fit(g, font, PhoneBrowser.hostOf(page.url()), w - 140.0F);
+         float tw = Ui.width(g, font, host);
+         float tx = x + (w - tw) * 0.5F;
+         Ui.text(g, font, Ui.LABEL, host, tx, base);
+         if (page.url().startsWith("https:")) {
+            lock(g, tx - 15.0F, y + h * 0.5F, Ui.SECONDARY);
+         }
+
+         reload(g, x + w - 26.0F, y + h * 0.5F, 9.0F, Ui.SECONDARY);
+         this.hits.add(x + w - 54.0F, y, 54.0F, h, page::reload);
+      }
+   }
+
+   private void startTyping(PhonePage page) {
+      if (!this.typing) {
+         if (page != null && page.typing()) {
+            page.leaveField();
+         }
+
+         this.typing = true;
+         this.query = page == null ? "" : page.url();
+         this.fresh = !this.query.isEmpty();
+      }
+   }
+
+   private static void lock(Graphics2D g, float cx, float cy, Color c) {
+      g.setColor(c);
+      g.fill(Ui.round(cx - 6.0F, cy - 1.0F, 12.0F, 9.0F, 2.5F));
+      g.setStroke(new BasicStroke(1.8F));
+      g.draw(new Arc2D.Float(cx - 3.8F, cy - 7.5F, 7.6F, 12.0F, 0.0F, 180.0F, Arc2D.OPEN));
+   }
+
+   private static void reload(Graphics2D g, float cx, float cy, float r, Color c) {
+      g.setColor(c);
+      g.setStroke(new BasicStroke(2.4F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new Arc2D.Float(cx - r, cy - r, r * 2.0F, r * 2.0F, 40.0F, 290.0F, Arc2D.OPEN));
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx + r * 1.15F, cy - r * 1.25F);
+      p.lineTo(cx + r * 0.9F, cy - r * 0.45F);
+      p.lineTo(cx + r * 0.1F, cy - r * 0.62F);
+      g.draw(p);
+   }
+
+   private static void cross(Graphics2D g, float cx, float cy, float r, Color c) {
+      g.setStroke(new BasicStroke(2.5F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.setColor(c);
+      g.draw(new Line2D.Float(cx - r, cy - r, cx + r, cy + r));
+      g.draw(new Line2D.Float(cx - r, cy + r, cx + r, cy - r));
+   }
+
+   /** Back, forward, bookmark, turn, and the start page. */
+   private void tools(Graphics2D g, PhoneOS os, PhoneBrowser browser, PhonePage page) {
+      g.setColor(BAR);
+      g.fillRect(0, PAGE_END, PhoneOS.W, PhoneOS.H - PAGE_END);
+      g.setColor(new Color(0, 0, 0, 40));
+      g.fillRect(0, PAGE_END, PhoneOS.W, 1);
+      float cy = PAGE_END + 36.0F;
+      float step = PhoneOS.W / 5.0F;
+      Icons.CHEVRON_LEFT.draw(g, step * 0.5F, cy, 30.0F, Ui.BLUE);
+      this.tool(0, () -> this.pageBack(page));
+      Icons.CHEVRON_RIGHT.draw(g, step * 1.5F, cy, 30.0F, page.canForward() ? Ui.BLUE : FAINT);
+      this.tool(1, page::forward);
+      boolean kept = browser.bookmarked(page.url());
+      star(g, step * 2.5F, cy, 15.0F, Ui.BLUE, kept);
+      this.tool(2, () -> browser.toggleBookmark(page.title(), page.url()));
+      // Two corners: turn sideways.
+      g.setColor(Ui.BLUE);
+      g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(Ui.round(step * 3.5F - 15.0F, cy - 9.0F, 30.0F, 18.0F, 4.0F));
+      this.tool(3, () -> this.turn(os, true));
+      Icons.GRID.draw(g, step * 4.5F, cy, 28.0F, Ui.BLUE);
+      this.tool(4, () -> {
+         this.home = true;
+         this.editing = false;
+         this.touch.stop();
+      });
+   }
+
+   private void tool(int i, Runnable action) {
+      this.hits.add(PhoneOS.W / 5.0F * i, PAGE_END, PhoneOS.W / 5.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, action);
+   }
+
+   private static void star(Graphics2D g, float cx, float cy, float r, Color c, boolean filled) {
+      Path2D.Float p = new Path2D.Float();
+      for (int i = 0; i < 10; i++) {
+         double a = Math.PI * i / 5.0 - Math.PI / 2.0;
+         double k = i % 2 == 0 ? r : r * 0.45;
+         if (i == 0) {
+            p.moveTo(cx + Math.cos(a) * k, cy + Math.sin(a) * k);
+         } else {
+            p.lineTo(cx + Math.cos(a) * k, cy + Math.sin(a) * k);
+         }
+      }
+
+      p.closePath();
+      g.setColor(c);
+      g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      if (filled) {
+         g.fill(p);
+      }
+
+      g.draw(p);
+   }
+
+   private void pageBack(PhonePage page) {
+      this.touch.stop();
+      if (page.canBack()) {
+         page.back();
+      } else {
+         this.home = true;
+      }
+   }
+
+   // ------------------------------------------------------------------ the start page
+
+   private void start(Graphics2D g, PhoneOS os, PhoneBrowser browser) {
+      Ui.text(g, os.fonts.bold(24.0F), Ui.LABEL, "Sites", Ui.MARGIN, 172.0F);
+      float y = this.tiles(g, os, List.of(SITES), 192.0F, 0, false);
+      List<PhoneBrowser.Bookmark> marks = browser.bookmarks();
+      y += 34.0F;
+      Ui.text(g, os.fonts.bold(24.0F), Ui.LABEL, "Bookmarks", Ui.MARGIN, y);
+      if (marks.isEmpty()) {
+         Ui.text(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Tap the star under a page to keep it here.", Ui.MARGIN, y + 36.0F);
+         y += 60.0F;
+      } else {
+         Ui.right(g, os.fonts.regular(20.0F), Ui.BLUE, this.editing ? "Done" : "Edit", PhoneOS.W - Ui.MARGIN, y);
+         this.hits.add(PhoneOS.W - 100.0F, y - 30.0F, 100.0F, 44.0F, () -> this.editing = !this.editing);
+         // What fits; the oldest stay in the list.
+         List<PhoneBrowser.Bookmark> shown = marks.size() > 12 ? marks.subList(marks.size() - 12, marks.size()) : marks;
+         y = this.tiles(g, os, shown, y + 20.0F, 4, this.editing);
+      }
+
+      if (browser.visited()) {
+         this.row(g, os, 890.0F, "Back to " + PhoneBrowser.hostOf(browser.url()), Ui.BLUE, () -> this.home = false);
+      }
+
+      this.row(g, os, 962.0F, browser.clearing() ? "Removing…" : "Remove website data", Ui.PINK, browser::clear);
+   }
+
+   private void row(Graphics2D g, PhoneOS os, float y, String label, Color c, Runnable action) {
+      Ui.card(g, y, 60.0F, Color.WHITE);
+      Font f = os.fonts.regular(20.0F);
+      Ui.center(g, f, c, Ui.fit(g, f, label, 420.0F), PhoneOS.W * 0.5F, y + 37.0F);
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, 60.0F, action);
+   }
+
+   /** Rows of four tiles with a letter; returns where they end. */
+   private float tiles(Graphics2D g, PhoneOS os, List<PhoneBrowser.Bookmark> sites, float top, int color, boolean remove) {
+      float gap = (PhoneOS.W - Ui.MARGIN * 2.0F - TILE * 4.0F) / 3.0F;
+      for (int i = 0; i < sites.size(); i++) {
+         PhoneBrowser.Bookmark b = sites.get(i);
+         float x = Ui.MARGIN + i % 4 * (TILE + gap);
+         float y = top + i / 4 * 122.0F;
+         g.setColor(TILES[(color + (color == 0 ? i : Math.floorMod(b.url().hashCode(), 4))) % TILES.length]);
+         g.fill(Icons.squircle(x, y, TILE));
+         String host = PhoneBrowser.hostOf(b.url());
+         String letter = (color == 0 ? b.title() : host).substring(0, 1).toUpperCase();
+         Ui.center(g, os.fonts.bold(38.0F), Color.WHITE, letter, x + TILE * 0.5F, y + TILE * 0.5F + 14.0F);
+         Font f = os.fonts.thai(14.0F);
+         Ui.center(g, f, Ui.LABEL, Ui.fit(g, f, b.title(), TILE + gap - 4.0F), x + TILE * 0.5F, y + TILE + 20.0F);
+         if (remove) {
+            g.setColor(Ui.GRAY);
+            g.fill(new java.awt.geom.Ellipse2D.Float(x + TILE - 18.0F, y - 8.0F, 26.0F, 26.0F));
+            cross(g, x + TILE - 5.0F, y + 5.0F, 5.0F, Color.WHITE);
+         }
+
+         this.hits.add(x, y - 8.0F, TILE + 8.0F, 116.0F, () -> {
+            if (remove) {
+               PhoneBrowser.get().toggleBookmark(b.title(), b.url());
+            } else {
+               this.open(b.url());
+            }
+         });
+      }
+
+      return top + (sites.size() + 3) / 4 * 122.0F;
+   }
+
+   private void open(String text) {
+      if (PhoneBrowser.addressOf(text) != null) {
+         PhoneBrowser.get().go(text);
+         this.home = false;
+         this.touch.stop();
+      }
+   }
+
+   // ------------------------------------------------------------------ a list of the page
+
+   private void sheet(Graphics2D g, PhoneOS os, PhonePage page, int w, int h) {
+      PhonePage.Choice choice = page.choice();
+      this.hits.clear();
+      float sh = Math.min(this.land ? 440.0F : SHEET_H, choice.options().size() * SHEET_ROW + 40.0F);
+      this.sheetY = h - sh;
+      float max = Math.max(0.0F, choice.options().size() * SHEET_ROW + 40.0F - sh);
+      this.sheetScroll = Math.max(0.0F, Math.min(max, this.sheetScroll));
+      g.setColor(new Color(0, 0, 0, 90));
+      g.fillRect(0, 0, w + 1, h + 1);
+      g.setColor(Color.WHITE);
+      g.fill(Ui.round(0.0F, this.sheetY, w + 1, sh + 40.0F, 24.0F));
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)this.sheetY + 12, w + 1, h);
+      Font f = os.fonts.thai(21.0F);
+      for (int i = 0; i < choice.options().size(); i++) {
+         float y = this.sheetY + 12.0F + i * SHEET_ROW - this.sheetScroll;
+         if (y < h && y + SHEET_ROW > this.sheetY) {
+            boolean off = choice.off().get(i);
+            Ui.text(g, f, off ? Ui.TERTIARY : i == choice.selected() ? Ui.BLUE : Ui.LABEL, Ui.fit(g, f, choice.options().get(i), w - 70.0F), 30.0F, y + 38.0F);
+            g.setColor(Ui.SEPARATOR);
+            g.fillRect(30, (int)(y + SHEET_ROW - 1.0F), w - 60, 1);
+         }
+      }
+
+      g.setClip(clip);
+   }
+
+   private void releaseSheet(PhonePage page, float y) {
+      PhonePage.Choice choice = page.choice();
+      if (choice == null || this.sheetMoved) {
+         return;
+      }
+
+      int i = y < this.sheetY ? -1 : (int)((y - this.sheetY - 12.0F + this.sheetScroll) / SHEET_ROW);
+      if (i >= choice.options().size() || i >= 0 && choice.off().get(i)) {
+         return;
+      }
+
+      page.choose(i);
+      this.sheetScroll = 0.0F;
+      this.hits.bump();
+   }
+
+   // ------------------------------------------------------------------ input
+
+   private void turn(PhoneOS os, boolean sideways) {
+      this.turned = sideways ? os : null;
+      this.touch.stop();
+      os.setLandscape(sideways);
+      PhonePage page = PhoneBrowser.get().page();
+      if (!sideways && page != null && page.full()) {
+         page.leaveFull();
+      }
+   }
+
+   private PhonePage current() {
+      return this.home ? null : PhoneBrowser.get().page();
+   }
+
+   private float lastY;
+
+   @Override
+   public boolean press(float x, float y, PhoneOS os) {
+      PhonePage page = this.current();
+      this.lastY = y;
+      this.onPage = false;
+      this.onSheet = page != null && page.choice() != null;
+      this.sheetMoved = false;
+      if (this.onSheet) {
+         return true;
+      }
+
+      boolean wasTyping = this.typing;
+      if (this.hits.press(x, y)) {
+         return false;
+      }
+
+      if (wasTyping) {
+         // A tap beside the field only ends typing.
+         this.typing = false;
+         this.hits.bump();
+         return false;
+      }
+
+      if (page != null && page.failed() == null && y >= this.pageTop(page) && (this.land || y < PAGE_END)) {
+         this.onPage = true;
+         this.touch.press(x, y - this.pageTop(page));
+      }
+
+      return true;
+   }
+
+   @Override
+   public void drag(float x, float y, PhoneOS os) {
+      PhonePage page = this.current();
+      if (page == null) {
+         return;
+      }
+
+      if (this.onSheet) {
+         this.sheetMoved |= Math.abs(y - this.lastY) > 6.0F;
+         if (this.sheetMoved) {
+            this.sheetScroll += this.lastY - y;
+            this.lastY = y;
+            this.hits.bump();
+         }
+      } else if (this.onPage) {
+         this.touch.drag(page, x, y - this.pageTop(page), this.scale());
+      }
+   }
+
+   @Override
+   public void release(float x, float y, PhoneOS os) {
+      PhonePage page = this.current();
+      if (page == null) {
+         return;
+      }
+
+      if (this.onSheet) {
+         this.releaseSheet(page, y);
+      } else if (this.onPage) {
+         this.onPage = false;
+         this.touch.release(page, this.scale());
+      }
+   }
+
+   @Override
+   public void scroll(float x, float y, double amount, PhoneOS os) {
+      PhonePage page = this.current();
+      if (page == null) {
+         return;
+      }
+
+      if (page.choice() != null) {
+         this.sheetScroll -= (float)(amount * 60.0);
+         this.hits.bump();
+      } else if (y >= this.pageTop(page)) {
+         this.touch.stop();
+         page.wheel(x / this.scale(), (y - this.pageTop(page)) / this.scale(), 0.0, -amount * 110.0);
+      }
+   }
+
+   @Override
+   public boolean back(PhoneOS os) {
+      this.hits.bump();
+      PhonePage page = this.current();
+      if (this.typing) {
+         this.typing = false;
+      } else if (this.editing) {
+         this.editing = false;
+      } else if (page == null) {
+         return false;
+      } else if (page.choice() != null) {
+         page.choose(-1);
+      } else if (page.typing()) {
+         page.leaveField();
+      } else if (os.landscapeActive()) {
+         this.turn(os, false);
+      } else {
+         this.pageBack(page);
+      }
+
+      return true;
+   }
+
+   @Override
+   public boolean typed(String text, PhoneOS os) {
+      PhonePage page = this.current();
+      if (this.typing) {
+         if (this.fresh) {
+            this.query = "";
+            this.fresh = false;
+         }
+
+         if (this.query.length() + text.length() <= 2000) {
+            this.query += text;
+         }
+
+         this.hits.bump();
+         return true;
+      } else if (page != null && page.typing()) {
+         page.type(text);
+         return true;
+      }
+
+      return false;
+   }
+
+   @Override
+   public boolean key(int key, PhoneOS os) {
+      PhonePage page = this.current();
+      if (this.typing) {
+         if (Keys.enter(key)) {
+            this.typing = false;
+            this.fresh = false;
+            this.open(this.query);
+         } else if (key == Keys.BACKSPACE && !this.query.isEmpty()) {
+            this.query = this.fresh ? "" : this.query.substring(0, this.query.offsetByCodePoints(this.query.length(), -1));
+            this.fresh = false;
+         }
+
+         this.hits.bump();
+         return true;
+      } else if (page != null && page.typing()) {
+         String name = Keys.name(key);
+         if (name != null) {
+            page.key(name);
+         }
+
+         return true;
+      }
+
+      return false;
+   }
+
+   @Override
+   public boolean wantsText() {
+      PhonePage page = this.current();
+      return this.typing || page != null && page.typing();
+   }
+
+   @Override
+   public void closed() {
+      this.typing = false;
+      this.touch.stop();
+      if (this.turned != null) {
+         this.turned.setLandscape(false);
+         this.turned = null;
+      }
+   }
+
+   @Override
+   public boolean landscape() {
+      return !this.home;
+   }
+
+   @Override
+   public int stateHash() {
+      PhonePage page = this.current();
+      int h = this.hits.revision() * 31 + this.query.hashCode() + (this.home ? 1 : 0) + PhoneBrowser.get().bookmarks().size() * 7
+         + (PhoneBrowser.get().clearing() ? 13 : 0);
+      if (page != null) {
+         h = h * 31 + page.revision();
+      }
+
+      // The caret, the spinner and a gliding page move on their own.
+      boolean moving = this.typing || this.touch.gliding() || !this.home && (page == null || page.frame() == null);
+      return moving ? h * 31 + (int)(System.nanoTime() / 16_000_000L) : h;
+   }
+
+   @Override
+   public boolean drawsOwnStatusBar() {
+      return true;
+   }
+}

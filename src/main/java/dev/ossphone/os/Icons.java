@@ -4,7 +4,6 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
-import java.awt.RadialGradientPaint;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
@@ -13,18 +12,10 @@ import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
-import java.time.LocalDate;
-import java.time.format.TextStyle;
-import java.util.Locale;
 
-/** App icons and small line symbols, all drawn in code (our own designs). */
+/** Small line symbols, all drawn in code (our own designs). The app icons are in {@link dev.ossphone.os.icons.AppIcons}. */
 public final class Icons {
    private Icons() {
-   }
-
-   /** Paints an app icon into a square of size s at the origin (clipped to the squircle by the caller). */
-   public interface Painter {
-      void paint(Graphics2D g, float s);
    }
 
    /** A one-color symbol centered on (cx, cy), about `size` pixels tall. */
@@ -64,260 +55,6 @@ public final class Icons {
 
    private static BasicStroke stroke(float w) {
       return new BasicStroke(w, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-   }
-
-   // ------------------------------------------------------------------ app icons
-
-   /** Short-video app: black tile with a two-tone note. */
-   public static void tiktok(Graphics2D g, float s) {
-      g.setColor(new Color(16, 16, 18));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      float k = s / 80.0F;
-      note(g, 37.0F * k, 42.0F * k, k, new Color(37, 244, 238));
-      note(g, 43.0F * k, 46.0F * k, k, new Color(254, 44, 85));
-      note(g, 40.0F * k, 44.0F * k, k, Color.WHITE);
-   }
-
-   /** Video app: red tile, a little television with a play sign. */
-   public static void metube(Graphics2D g, float s) {
-      vertical(g, s, new Color(255, 84, 72), new Color(206, 18, 46));
-      float k = s / 80.0F;
-      g.setColor(Color.WHITE);
-      g.setStroke(stroke(4.0F * k));
-      g.draw(new Line2D.Float(40.0F * k, 27.0F * k, 30.0F * k, 15.0F * k));
-      g.draw(new Line2D.Float(40.0F * k, 27.0F * k, 50.0F * k, 15.0F * k));
-      g.fill(Ui.round(15.0F * k, 26.0F * k, 50.0F * k, 37.0F * k, 11.0F * k));
-      Path2D.Float play = new Path2D.Float();
-      play.moveTo(34.0F * k, 35.0F * k);
-      play.lineTo(50.0F * k, 44.5F * k);
-      play.lineTo(34.0F * k, 54.0F * k);
-      play.closePath();
-      g.setColor(new Color(220, 30, 52));
-      g.fill(play);
-   }
-
-   private static void note(Graphics2D g, float cx, float cy, float k, Color c) {
-      g.setColor(c);
-      g.fill(new Ellipse2D.Float(cx - 15.0F * k, cy + 4.0F * k, 15.0F * k, 13.0F * k));
-      g.fill(new Rectangle2D.Float(cx - 3.0F * k, cy - 22.0F * k, 4.5F * k, 33.0F * k));
-      Path2D.Float flag = new Path2D.Float();
-      flag.moveTo(cx + 1.5F * k, cy - 22.0F * k);
-      flag.curveTo(cx + 6.0F * k, cy - 13.0F * k, cx + 14.0F * k, cy - 14.0F * k, cx + 15.0F * k, cy - 9.0F * k);
-      flag.lineTo(cx + 15.0F * k, cy - 4.0F * k);
-      flag.curveTo(cx + 10.0F * k, cy - 8.0F * k, cx + 6.0F * k, cy - 8.0F * k, cx + 1.5F * k, cy - 11.0F * k);
-      flag.closePath();
-      g.fill(flag);
-   }
-
-   /** Calculator: dark tile with a small keypad. */
-   public static void calculator(Graphics2D g, float s) {
-      vertical(g, s, new Color(232, 232, 234), new Color(196, 196, 200));
-      float k = s / 80.0F;
-      g.setColor(new Color(30, 30, 32));
-      g.fill(Ui.round(20.0F * k, 12.0F * k, 40.0F * k, 56.0F * k, 8.0F * k));
-      g.setColor(new Color(110, 110, 116));
-      g.fill(Ui.round(25.0F * k, 17.0F * k, 30.0F * k, 11.0F * k, 2.5F * k));
-
-      for (int r = 0; r < 3; r++) {
-         for (int c = 0; c < 3; c++) {
-            g.setColor(c == 2 ? new Color(255, 159, 10) : Color.WHITE);
-            g.fill(new Ellipse2D.Float((25.5F + c * 10.5F) * k, (33.0F + r * 10.5F) * k, 7.5F * k, 7.5F * k));
-         }
-      }
-   }
-
-   /** Clock: white face on black, hour ticks. */
-   public static void clock(Graphics2D g, float s) {
-      g.setColor(Color.BLACK);
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      float k = s / 80.0F;
-      float c = 40.0F * k;
-      g.setColor(Color.WHITE);
-      g.fill(new Ellipse2D.Float(7.0F * k, 7.0F * k, 66.0F * k, 66.0F * k));
-      g.setColor(new Color(40, 40, 40));
-      g.setStroke(stroke(1.2F * k));
-
-      for (int i = 0; i < 12; i++) {
-         double a = i * Math.PI / 6.0;
-         g.draw(new Line2D.Double(c + Math.cos(a) * 26.0F * k, c + Math.sin(a) * 26.0F * k, c + Math.cos(a) * 30.0F * k, c + Math.sin(a) * 30.0F * k));
-      }
-
-      g.setColor(Color.BLACK);
-      g.setStroke(stroke(3.2F * k));
-      g.draw(new Line2D.Float(c, c, c - 9.0F * k, c - 14.0F * k));
-      g.draw(new Line2D.Float(c, c, c + 18.0F * k, c - 6.0F * k));
-      g.setColor(new Color(255, 149, 0));
-      g.setStroke(stroke(1.6F * k));
-      g.draw(new Line2D.Float(c - 6.0F * k, c - 8.0F * k, c + 12.0F * k, c + 22.0F * k));
-      g.fill(new Ellipse2D.Float(c - 2.5F * k, c - 2.5F * k, 5.0F * k, 5.0F * k));
-   }
-
-   /** Settings: grey tile with a gear. */
-   public static void settings(Graphics2D g, float s) {
-      vertical(g, s, new Color(170, 172, 178), new Color(120, 122, 128));
-      float k = s / 80.0F;
-      g.setColor(new Color(72, 74, 80));
-      g.fill(gear(40.0F * k, 40.0F * k, 30.0F * k, 24.0F * k, 18));
-      g.setColor(new Color(190, 192, 198));
-      g.fill(gear(40.0F * k, 40.0F * k, 21.0F * k, 18.0F * k, 9));
-      g.setColor(new Color(110, 112, 118));
-      g.fill(new Ellipse2D.Float(30.0F * k, 30.0F * k, 20.0F * k, 20.0F * k));
-      g.setColor(new Color(190, 192, 198));
-      g.fill(new Ellipse2D.Float(35.0F * k, 35.0F * k, 10.0F * k, 10.0F * k));
-   }
-
-   private static Shape gear(float cx, float cy, float outer, float inner, int teeth) {
-      Path2D.Float p = new Path2D.Float();
-
-      for (int i = 0; i < teeth * 4; i++) {
-         double a = i * Math.PI * 2.0 / (teeth * 4) ;
-         float r = i % 4 < 2 ? outer : inner;
-         float x = (float)(cx + Math.cos(a) * r);
-         float y = (float)(cy + Math.sin(a) * r);
-         if (i == 0) {
-            p.moveTo(x, y);
-         } else {
-            p.lineTo(x, y);
-         }
-      }
-
-      p.closePath();
-      return p;
-   }
-
-   /** Camera: light metal tile with a dark camera body. */
-   public static void camera(Graphics2D g, float s) {
-      vertical(g, s, new Color(226, 226, 230), new Color(150, 150, 156));
-      float k = s / 80.0F;
-      g.setColor(new Color(38, 38, 40));
-      g.fill(Ui.round(12.0F * k, 26.0F * k, 56.0F * k, 36.0F * k, 7.0F * k));
-      g.fill(Ui.round(28.0F * k, 20.0F * k, 24.0F * k, 10.0F * k, 3.0F * k));
-      g.setColor(new Color(200, 200, 205));
-      g.fill(new Ellipse2D.Float(28.0F * k, 32.0F * k, 24.0F * k, 24.0F * k));
-      g.setColor(new Color(30, 30, 34));
-      g.fill(new Ellipse2D.Float(31.5F * k, 35.5F * k, 17.0F * k, 17.0F * k));
-      g.setColor(new Color(70, 90, 140));
-      g.fill(new Ellipse2D.Float(36.0F * k, 40.0F * k, 8.0F * k, 8.0F * k));
-      g.setColor(new Color(255, 204, 0));
-      g.fill(new Ellipse2D.Float(56.0F * k, 31.0F * k, 5.0F * k, 5.0F * k));
-   }
-
-   /** Photos: white tile with a fan of colored picture cards. */
-   public static void photos(Graphics2D g, float s) {
-      g.setColor(Color.WHITE);
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      float k = s / 80.0F;
-      Color[] colors = {new Color(255, 179, 64), new Color(255, 94, 108), new Color(90, 200, 250), new Color(76, 217, 100)};
-      AffineTransform saved = g.getTransform();
-
-      for (int i = 0; i < 4; i++) {
-         g.setTransform(saved);
-         g.translate(40.0F * k, 44.0F * k);
-         g.rotate(Math.toRadians(-30 + i * 20));
-         g.setColor(new Color(0, 0, 0, 25));
-         g.fill(Ui.round(-14.0F * k, -27.0F * k, 28.0F * k, 34.0F * k, 4.0F * k));
-         g.setColor(colors[i]);
-         g.fill(Ui.round(-13.0F * k, -28.0F * k, 26.0F * k, 32.0F * k, 4.0F * k));
-         g.setColor(new Color(255, 255, 255, 120));
-         Path2D.Float hill = new Path2D.Float();
-         hill.moveTo(-13.0F * k, 0.0F);
-         hill.lineTo(-4.0F * k, -10.0F * k);
-         hill.lineTo(3.0F * k, -3.0F * k);
-         hill.lineTo(7.0F * k, -7.0F * k);
-         hill.lineTo(13.0F * k, 0.0F);
-         hill.closePath();
-         g.fill(hill);
-      }
-
-      g.setTransform(saved);
-   }
-
-   /** Maps: light map with roads, water and a blue pin. */
-   public static void maps(Graphics2D g, float s) {
-      float k = s / 80.0F;
-      g.setColor(new Color(236, 240, 226));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      g.setColor(new Color(170, 224, 150));
-      g.fill(new Ellipse2D.Float(-20.0F * k, 44.0F * k, 60.0F * k, 50.0F * k));
-      g.setColor(new Color(146, 200, 245));
-      Path2D.Float river = new Path2D.Float();
-      river.moveTo(52.0F * k, 0.0F);
-      river.curveTo(60.0F * k, 20.0F * k, 72.0F * k, 26.0F * k, 80.0F * k, 30.0F * k);
-      river.lineTo(80.0F * k, 0.0F);
-      river.closePath();
-      g.fill(river);
-      g.setColor(Color.WHITE);
-      g.setStroke(stroke(7.0F * k));
-      g.draw(new Line2D.Float(-5.0F * k, 30.0F * k, 85.0F * k, 62.0F * k));
-      g.setColor(new Color(255, 204, 64));
-      g.setStroke(stroke(6.0F * k));
-      g.draw(new Line2D.Float(30.0F * k, -5.0F * k, 46.0F * k, 85.0F * k));
-      g.setColor(new Color(10, 122, 255));
-      g.fill(new Ellipse2D.Float(26.0F * k, 26.0F * k, 26.0F * k, 26.0F * k));
-      g.setColor(Color.WHITE);
-      g.fill(new Ellipse2D.Float(29.0F * k, 29.0F * k, 20.0F * k, 20.0F * k));
-      LOCATION.draw(g, 39.0F * k, 39.5F * k, 12.0F * k, new Color(10, 122, 255));
-   }
-
-   /** Weather: blue sky with sun and cloud. */
-   public static void weather(Graphics2D g, float s) {
-      vertical(g, s, new Color(30, 130, 240), new Color(110, 190, 250));
-      float k = s / 80.0F;
-      g.setPaint(new RadialGradientPaint(50.0F * k, 30.0F * k, 16.0F * k, new float[]{0.0F, 1.0F}, new Color[]{new Color(255, 232, 80), new Color(255, 196, 20)}));
-      g.fill(new Ellipse2D.Float(36.0F * k, 16.0F * k, 28.0F * k, 28.0F * k));
-      g.setColor(Color.WHITE);
-      g.fill(cloud(36.0F * k, 48.0F * k, 46.0F * k));
-   }
-
-   /** Notes: white page with a yellow top and ruled lines. */
-   public static void notes(Graphics2D g, float s) {
-      float k = s / 80.0F;
-      g.setColor(new Color(252, 252, 250));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      vertical(g, 22.0F * k, new Color(255, 214, 10), new Color(252, 196, 0));
-      g.setColor(new Color(252, 252, 250));
-      g.fill(new Rectangle2D.Float(0.0F, 22.0F * k, s, s));
-      g.setColor(new Color(200, 200, 204));
-
-      for (int i = 0; i < 4; i++) {
-         g.fill(new Rectangle2D.Float(0.0F, (36.0F + i * 11.0F) * k, s, 1.3F * k));
-      }
-
-      g.setColor(new Color(150, 150, 150));
-
-      for (int i = 0; i < 8; i++) {
-         g.fill(new Ellipse2D.Float((6.0F + i * 9.5F) * k, 26.0F * k, 2.4F * k, 2.4F * k));
-      }
-   }
-
-   /** Calendar: today's weekday in red and the day number. */
-   public static void calendar(Graphics2D g, float s) {
-      float k = s / 80.0F;
-      g.setColor(Color.WHITE);
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      LocalDate today = LocalDate.now();
-      String day = today.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH).toUpperCase();
-      PhoneOS.Fonts f = PhoneOS.FONTS;
-      Ui.center(g, f.semibold(13.0F * k), new Color(255, 59, 48), day, 40.0F * k, 21.0F * k);
-      Ui.center(g, f.light(48.0F * k), new Color(20, 20, 20), String.valueOf(today.getDayOfMonth()), 40.0F * k, 66.0F * k);
-   }
-
-   /** App Store: blue tile with a white bag and a down arrow. */
-   public static void store(Graphics2D g, float s) {
-      vertical(g, s, new Color(24, 190, 250), new Color(18, 100, 240));
-      float k = s / 80.0F;
-      g.setColor(Color.WHITE);
-      g.setStroke(stroke(4.0F * k));
-      g.draw(Ui.arc(40.0F * k, 30.0F * k, 9.0F * k, 0.0F, 180.0F));
-      g.fill(Ui.round(18.0F * k, 28.0F * k, 44.0F * k, 38.0F * k, 7.0F * k));
-      g.setColor(new Color(22, 140, 245));
-      g.setStroke(stroke(4.0F * k));
-      g.draw(new Line2D.Float(40.0F * k, 36.0F * k, 40.0F * k, 56.0F * k));
-      Path2D.Float arrow = new Path2D.Float();
-      arrow.moveTo(32.0F * k, 49.0F * k);
-      arrow.lineTo(40.0F * k, 57.0F * k);
-      arrow.lineTo(48.0F * k, 49.0F * k);
-      g.draw(arrow);
    }
 
    // ------------------------------------------------------------------ symbols
@@ -552,6 +289,20 @@ public final class Icons {
       g.setStroke(stroke(size * 0.1F));
       g.draw(new Line2D.Float(cx - size * 0.08F, cy + size * 0.1F, cx + size * 0.42F, cy - size * 0.42F));
    };
+   /** A letter A made of dots. */
+   public static final Glyph LETTERS = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      String[] rows = {".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"};
+      float dot = size * 0.86F / 7.0F;
+      for (int y = 0; y < 7; y++) {
+         for (int x = 0; x < 5; x++) {
+            if (rows[y].charAt(x) == '#') {
+               g.fill(new java.awt.geom.Rectangle2D.Float(cx + (x - 2.5F) * dot, cy + (y - 3.5F) * dot, dot + 0.2F, dot + 0.2F));
+            }
+         }
+      }
+   };
+
    public static final Glyph GRID = (g, cx, cy, size, c) -> {
       g.setColor(c);
 
@@ -606,6 +357,37 @@ public final class Icons {
       p.lineTo(cx + size * 0.15F, cy + size * 0.35F);
       g.draw(p);
    };
+   public static final Glyph SHARE = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.085F));
+      Path2D.Float box = new Path2D.Float();
+      box.moveTo(cx - size * 0.16F, cy - size * 0.1F);
+      box.lineTo(cx - size * 0.34F, cy - size * 0.1F);
+      box.lineTo(cx - size * 0.34F, cy + size * 0.46F);
+      box.lineTo(cx + size * 0.34F, cy + size * 0.46F);
+      box.lineTo(cx + size * 0.34F, cy - size * 0.1F);
+      box.lineTo(cx + size * 0.16F, cy - size * 0.1F);
+      g.draw(box);
+      g.draw(new Line2D.Float(cx, cy + size * 0.2F, cx, cy - size * 0.46F));
+      Path2D.Float tip = new Path2D.Float();
+      tip.moveTo(cx - size * 0.17F, cy - size * 0.3F);
+      tip.lineTo(cx, cy - size * 0.47F);
+      tip.lineTo(cx + size * 0.17F, cy - size * 0.3F);
+      g.draw(tip);
+   };
+   /** A map pin; its tip is at the bottom, half a size below the middle. */
+   public static final Glyph PIN = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx, cy + size * 0.5F);
+      p.curveTo(cx - size * 0.1F, cy + size * 0.22F, cx - size * 0.34F, cy + size * 0.1F, cx - size * 0.34F, cy - size * 0.16F);
+      p.curveTo(cx - size * 0.34F, cy - size * 0.6F, cx + size * 0.34F, cy - size * 0.6F, cx + size * 0.34F, cy - size * 0.16F);
+      p.curveTo(cx + size * 0.34F, cy + size * 0.1F, cx + size * 0.1F, cy + size * 0.22F, cx, cy + size * 0.5F);
+      p.closePath();
+      g.fill(p);
+      g.setColor(Color.WHITE);
+      g.fill(new Ellipse2D.Float(cx - size * 0.13F, cy - size * 0.29F, size * 0.26F, size * 0.26F));
+   };
    public static final Glyph TRASH = (g, cx, cy, size, c) -> {
       g.setColor(c);
       g.setStroke(stroke(size * 0.08F));
@@ -639,40 +421,6 @@ public final class Icons {
       p.curveTo(-12 * u, 48 * u, -48 * u, 12 * u, -50 * u, -30 * u);
       p.closePath();
       return AffineTransform.getTranslateInstance(cx, cy).createTransformedShape(p);
-   }
-
-   /** Phone: a white handset on a teal-to-green diagonal. */
-   public static void phone(Graphics2D g, float s) {
-      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(64, 222, 160), s, s, new Color(18, 170, 96)));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      g.setColor(Color.WHITE);
-      g.fill(handset(s * 0.5F, s * 0.5F, s * 0.52F));
-   }
-
-   /** Contacts: a person on a soft grey card with coloured index tabs down the right edge. */
-   public static void contacts(Graphics2D g, float s) {
-      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(246, 246, 248), 0.0F, s, new Color(214, 214, 220)));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      Color[] tabs = {new Color(255, 94, 87), new Color(255, 189, 46), new Color(52, 199, 89), new Color(10, 132, 255)};
-      for (int i = 0; i < tabs.length; i++) {
-         g.setColor(tabs[i]);
-         g.fill(new RoundRectangle2D.Float(s * 0.84F, s * (0.2F + i * 0.16F), s * 0.1F, s * 0.12F, s * 0.04F, s * 0.04F));
-      }
-
-      g.setColor(new Color(142, 142, 150));
-      g.fill(new Ellipse2D.Float(s * 0.31F, s * 0.2F, s * 0.3F, s * 0.3F));
-      g.fill(new Ellipse2D.Float(s * 0.18F, s * 0.54F, s * 0.56F, s * 0.5F));
-   }
-
-   /** Messages: two overlapping speech bubbles on a sky-to-indigo gradient. */
-   public static void messages(Graphics2D g, float s) {
-      float k = s / 80.0F;
-      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(92, 190, 255), 0.0F, s, new Color(70, 96, 235)));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, s, s));
-      g.setColor(new Color(255, 255, 255, 150));
-      g.fill(bubble(30.0F * k, 46.0F * k, 40.0F * k, 28.0F * k, false));
-      g.setColor(Color.WHITE);
-      g.fill(bubble(46.0F * k, 32.0F * k, 46.0F * k, 32.0F * k, true));
    }
 
    /** Rounded bubble centered on (cx, cy) with a small tail at a bottom corner. */

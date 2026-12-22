@@ -3,6 +3,7 @@ package dev.ossphone.tiktok.web;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import dev.ossphone.web.CdpInput;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -266,6 +267,25 @@ public final class WebPage {
 		return result;
 	}
 
+	/** Tells whether there are pages to go back and forward to. A page itself only knows about those of its own site. */
+	public void history(java.util.function.BiConsumer<Boolean, Boolean> told) {
+		CdpConnection c;
+		String s;
+		synchronized (this) {
+			c = attached() ? connection : null;
+			s = sessionId;
+		}
+		if (c == null) {
+			return;
+		}
+		c.send(s, "Page.getNavigationHistory", new JsonObject()).thenAccept(o -> {
+			int at = o.get("currentIndex").getAsInt();
+			var entries = o.getAsJsonArray("entries");
+			// The empty page that it started with does not count.
+			told.accept(at > 0 && !entries.get(at - 1).getAsJsonObject().get("url").getAsString().equals("about:blank"), at < entries.size() - 1);
+		});
+	}
+
 	private void query(String js, int attempt, boolean mayRetry, CompletableFuture<String> result) {
 		CdpConnection c;
 		String s;
@@ -386,6 +406,24 @@ public final class WebPage {
 
 	public void wheel(double x, double y, double dx, double dy) {
 		mouse("mouseWheel", x, y, -1, dx, dy);
+	}
+
+	/** Types into the field that has the focus. */
+	public void insertText(String text) {
+		synchronized (this) {
+			if (attached() && !frozen) {
+				post("Input.insertText", CdpInput.text(text));
+			}
+		}
+	}
+
+	/** Presses a key by its name in the DOM; see CdpInput for the ones there are. */
+	public void key(String name) {
+		synchronized (this) {
+			if (attached() && !frozen) {
+				CdpInput.key(name).forEach(k -> post("Input.dispatchKeyEvent", k));
+			}
+		}
 	}
 
 	public void close() {

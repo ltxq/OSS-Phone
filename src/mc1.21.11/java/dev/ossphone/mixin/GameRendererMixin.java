@@ -7,7 +7,9 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Minecraft 1.21.11: steady hand view, and the phone in the selfie view. */
 @Mixin(GameRenderer.class)
@@ -26,5 +28,11 @@ public abstract class GameRendererMixin {
    @Redirect(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/CameraType;isFirstPerson()Z"))
    private boolean ossphone$phoneInSelfie(CameraType type) {
       return type.isFirstPerson() || PhoneRenderer.selfieView();
+   }
+
+   /** After the whole frame: the video call's front camera draws the player into its own small picture. */
+   @Inject(method = "render", at = @At("TAIL"))
+   private void ossphone$selfieCam(CallbackInfo ci) {
+      dev.ossphone.render.SelfieCam.renderFrame(net.minecraft.client.Minecraft.getInstance());
    }
 }

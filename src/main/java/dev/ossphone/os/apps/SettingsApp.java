@@ -4,6 +4,7 @@ import dev.ossphone.OssConfig;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
+import dev.ossphone.os.icons.AppIcons;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
@@ -24,6 +25,8 @@ public final class SettingsApp implements PhoneApp {
    private static final Color PAGE_BG = Ui.GROUPED_BG;
    private final Hits hits = new Hits();
    private final BufferedImage[] thumbs = new BufferedImage[Wallpapers.NAMES.length];
+   private final HoldPage holdPage = new HoldPage(this.hits);
+   private final SoundsPage soundsPage = new SoundsPage(this.hits);
    private String page = "main";
 
    private static OssConfig cfg() {
@@ -46,8 +49,21 @@ public final class SettingsApp implements PhoneApp {
       switch (this.page) {
          case "color" -> this.colorPage(g, os);
          case "hand" -> this.choicePage(g, os, "Hold Phone In", new String[]{"Off Hand (Automatic)", "Right Hand", "Left Hand"}, safe(() -> cfg().hand(), 0), i -> cfg().setHand(i));
+         case "position" -> {
+            this.header(g, os, "Phone Position");
+            this.holdPage.render(g, os);
+         }
          case "wallpaper" -> this.wallpaperPage(g, os);
          case "quality" -> this.choicePage(g, os, "Video Quality", QUALITY, safe(() -> cfg().tiktokQuality(), 2), i -> TikTokApp.get().setQuality(i));
+         case "icons" -> this.iconsPage(g, os);
+         case "font" -> this.fontPage(g, os);
+         case "alerts" -> this.alertsPage(g, os);
+         case "sounds" -> {
+            Ui.back(g, os, this.soundsPage.backTo(), Ui.BLUE);
+            Ui.center(g, os.fonts.semibold(22.0F), Ui.LABEL, this.soundsPage.title(), PhoneOS.W * 0.5F, 102.0F);
+            this.hits.add(0.0F, 66.0F, 200.0F, 58.0F, () -> this.back(os));
+            this.soundsPage.render(g, os);
+         }
          case "about" -> this.aboutPage(g, os);
          default -> this.mainPage(g, os, mx, my);
       }
@@ -68,30 +84,45 @@ public final class SettingsApp implements PhoneApp {
       Icons.CHEVRON_RIGHT.draw(g, PhoneOS.W - Ui.INSET - 22.0F, 290.0F, 20.0F, Ui.TERTIARY);
 
       float y = 364.0F;
-      Ui.card(g, y, Ui.ROW * 3.0F, Color.WHITE);
+      Ui.card(g, y, Ui.ROW * 6.0F, Color.WHITE);
       String color = OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
       String hand = new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
       String wall = Wallpapers.NAMES[safe(() -> cfg().wallpaper(), 0)];
       this.navRow(g, os, y, Ui.ORANGE, Icons.PALETTE, "Phone Color", color, "color", true);
       this.navRow(g, os, y + Ui.ROW, Ui.BLUE, Icons.HAND, "Hold Phone In", hand, "hand", true);
-      this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.TEAL, Icons.WALLPAPER, "Wallpaper", wall, "wallpaper", false);
-      y += Ui.ROW * 3.0F + 36.0F;
-      Ui.card(g, y, Ui.ROW, Color.WHITE);
-      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "TokTok Quality", QUALITY[safe(() -> cfg().tiktokQuality(), 2)], "quality", false);
-      y += Ui.ROW + 36.0F;
+      this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.RED, Icons.FLIP, "Phone Position", HoldPage.summary(), "position", true);
+      this.navRow(g, os, y + Ui.ROW * 3.0F, Ui.TEAL, Icons.WALLPAPER, "Wallpaper", wall, "wallpaper", true);
+      this.navRow(g, os, y + Ui.ROW * 4.0F, Ui.INDIGO, Icons.GRID, "App Icons", AppIcons.pack().label, "icons", true);
+      this.navRow(g, os, y + Ui.ROW * 5.0F, Ui.GREEN, Icons.LETTERS, "Font", FONT[safe(() -> cfg().font(), 0)], "font", false);
+      y += Ui.ROW * 6.0F + 36.0F;
+      Ui.card(g, y, Ui.ROW * 4.0F, Color.WHITE);
+      this.navRow(g, os, y, Ui.PINK, Icons.VIDEO, "TokTok Quality", QUALITY[safe(() -> cfg().tiktokQuality(), 2)], "quality", true);
+      float by = y + Ui.ROW;
+      Ui.row(g, os, by, Ui.TEAL, Icons.PERSON, "Blur Selfie Background", null, false, true, false);
+      Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, by + (Ui.ROW - 40.0F) * 0.5F, cfg().blurBackground());
+      this.hits.add(Ui.INSET, by, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setBlurBackground(!cfg().blurBackground()));
+      this.navRow(g, os, y + Ui.ROW * 2.0F, Ui.RED, Icons.ALARM, "Notifications", ALERTS[cfg().alerts()], "alerts", true);
+      this.navRow(g, os, y + Ui.ROW * 3.0F, Ui.PINK, Icons.SPEAKER, "Sounds & Mic", SoundsPage.summary(), "sounds", false);
+      y += Ui.ROW * 4.0F + 36.0F;
       Ui.card(g, y, Ui.ROW, Color.WHITE);
       this.navRow(g, os, y, Ui.GRAY, Icons.INFO, "About", null, "about", false);
    }
 
    private void navRow(Graphics2D g, PhoneOS os, float y, Color icon, Icons.Glyph glyph, String title, String value, String target, boolean separator) {
       Ui.row(g, os, y, icon, glyph, title, value, true, separator, false);
-      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> this.page = target);
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> {
+         this.soundsPage.open();
+         this.page = target;
+      });
    }
 
    private void header(Graphics2D g, PhoneOS os, String title) {
       Ui.back(g, os, "Settings", Ui.BLUE);
       Ui.center(g, os.fonts.semibold(22.0F), Ui.LABEL, title, PhoneOS.W * 0.5F, 102.0F);
-      this.hits.add(0.0F, 66.0F, 200.0F, 58.0F, () -> this.page = "main");
+      this.hits.add(0.0F, 66.0F, 200.0F, 58.0F, () -> {
+         Device.get().askCallKey(null);
+         this.page = "main";
+      });
    }
 
    private void colorPage(Graphics2D g, PhoneOS os) {
@@ -160,7 +191,94 @@ public final class SettingsApp implements PhoneApp {
       }
    }
 
-   private static void check(Graphics2D g, float cx, float cy) {
+   private static final String[] ALERTS = {"On Phone", "On Screen"};
+
+   private void alertsPage(Graphics2D g, PhoneOS os) {
+      this.choicePage(g, os, "Notifications", ALERTS, cfg().alerts(), i -> cfg().setAlerts(i));
+      float y = 160.0F + Ui.ROW * 2.0F + 32.0F;
+      boolean screen = cfg().alerts() == 1;
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, screen ? "Calls and messages show at the edge of the" : "Calls and messages show on the phone. It comes", Ui.INSET + 18.0F, y);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, screen ? "game while the phone is put away." : "up by itself when someone calls.", Ui.INSET + 18.0F, y + 24.0F);
+      y += 66.0F;
+      Ui.caption(g, os, "Keys for calls", y, false);
+      y += 14.0F;
+      Ui.card(g, y, Ui.ROW * 2.0F, Color.WHITE);
+      this.keyRow(g, os, y, Ui.GREEN, Icons.HANDSET, "Answer", "answer", true);
+      this.keyRow(g, os, y + Ui.ROW, Ui.RED, Icons.HANDSET_DOWN, "Hang Up", "hangup", false);
+      boolean asked = Device.get().askedCallKey() != null;
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, asked ? "Press the key you want. Esc: no key." : "They work while you play, without the phone.", Ui.INSET + 18.0F, y + Ui.ROW * 2.0F + 32.0F);
+   }
+
+   private void keyRow(Graphics2D g, PhoneOS os, float y, Color color, Icons.Glyph glyph, String title, String what, boolean line) {
+      boolean asked = what.equals(Device.get().askedCallKey());
+      String key = Device.get().callKey(what);
+      Ui.row(g, os, y, color, glyph, title, asked ? "Press a key" : key == null ? "Not set" : key, true, line, false);
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> Device.get().askCallKey(asked ? null : what));
+   }
+
+   /** Apps shown for each set of icons. */
+   private static final String[] SAMPLES = {"weather", "maps", "phone", "messages", "music", "camera", "metube", "rush", "photos", "settings"};
+
+   private void iconsPage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "App Icons");
+      float h = 274.0F;
+      float size = 72.0F;
+      float gap = (PhoneOS.W - Ui.INSET * 2.0F - 36.0F - size * 5.0F) / 4.0F;
+      AppIcons.Pack chosen = AppIcons.pack();
+      for (AppIcons.Pack pack : AppIcons.Pack.values()) {
+         float y = 146.0F + pack.ordinal() * (h + 18.0F);
+         Ui.card(g, y, h, Color.WHITE);
+         for (int i = 0; i < SAMPLES.length; i++) {
+            AppIcons.draw(g, pack, SAMPLES[i], Ui.INSET + 18.0F + i % 5 * (size + gap), y + 20.0F + i / 5 * (size + 16.0F), size);
+         }
+
+         Ui.text(g, os.fonts.semibold(22.0F), Ui.LABEL, pack.label, Ui.INSET + 18.0F, y + 222.0F);
+         Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, pack.about, Ui.INSET + 18.0F, y + 248.0F);
+         if (pack == chosen) {
+            check(g, PhoneOS.W - Ui.INSET - 32.0F, y + 226.0F);
+         }
+
+         this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, h, () -> cfg().setIconPack(pack.ordinal()));
+      }
+   }
+
+   private static final String[] FONT = {"System", "Minecraft"};
+
+   private void fontPage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "Font");
+      int chosen = safe(() -> cfg().font(), 0);
+      float h = 226.0F;
+      for (int i = 0; i < 2; i++) {
+         float y = 146.0F + i * (h + 18.0F);
+         int which = i;
+         Ui.card(g, y, h, Color.WHITE);
+         PhoneOS.Fonts system = os.fonts.system();
+         java.awt.Font big = i == 0 ? system.bold(34.0F) : os.fonts.sample(true, 34.0F);
+         java.awt.Font small = i == 0 ? system.regular(20.0F) : os.fonts.sample(false, 20.0F);
+         java.awt.Font thai = i == 0 ? system.thai(20.0F) : small;
+         float x = Ui.INSET + 22.0F;
+         if (big == null) {
+            Ui.text(g, system.regular(20.0F), Ui.SECONDARY, "Reading the game's letters…", x, y + 80.0F);
+         } else {
+            Ui.text(g, big, Ui.LABEL, "Hello 12:45", x, y + 56.0F);
+            Ui.text(g, small, Ui.LABEL, "The quick brown fox jumps", x, y + 92.0F);
+            Ui.text(g, thai, Ui.LABEL, "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 \u0e27\u0e31\u0e19\u0e19\u0e35\u0e49\u0e02\u0e38\u0e14\u0e40\u0e08\u0e2d\u0e40\u0e1e\u0e0a\u0e23", x, y + 126.0F);
+         }
+
+         g.setColor(Ui.SEPARATOR);
+         g.fill(new java.awt.geom.Rectangle2D.Float(x, y + 154.0F, PhoneOS.W - Ui.INSET * 2.0F - 22.0F, 1.0F));
+         Ui.text(g, os.fonts.semibold(22.0F), Ui.LABEL, FONT[i], x, y + 196.0F);
+         if (i == chosen) {
+            check(g, PhoneOS.W - Ui.INSET - 32.0F, y + 189.0F);
+         }
+
+         this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, h, () -> cfg().setFont(which));
+      }
+
+      Ui.caption(g, os, "From your own Minecraft", 146.0F + 2.0F * (h + 18.0F) + 12.0F, false);
+   }
+
+   static void check(Graphics2D g, float cx, float cy) {
       g.setColor(Ui.BLUE);
       g.setStroke(new BasicStroke(3.5F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       Path2D.Float p = new Path2D.Float();
@@ -272,12 +390,54 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
+      if (this.page.equals("position") && this.holdPage.press(x, y)) {
+         return true;
+      }
+
+      if (this.page.equals("sounds") && this.soundsPage.press(x, y)) {
+         return true;
+      }
+
       this.hits.press(x, y);
       return false;
    }
 
    @Override
+   public void drag(float x, float y, PhoneOS os) {
+      if (this.page.equals("sounds")) {
+         this.soundsPage.drag(x);
+      } else {
+         this.holdPage.drag(x, y);
+      }
+   }
+
+   @Override
+   public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.page.equals("sounds")) {
+         this.soundsPage.scroll(amount);
+      }
+   }
+
+   @Override
+   public void release(float x, float y, PhoneOS os) {
+      this.holdPage.release();
+      this.soundsPage.release();
+   }
+
+   @Override
+   public void closed() {
+      this.holdPage.release();
+      this.soundsPage.closed();
+      Device.get().askCallKey(null);
+   }
+
+   @Override
    public boolean back(PhoneOS os) {
+      Device.get().askCallKey(null);
+      if (this.page.equals("sounds") && this.soundsPage.back()) {
+         return true;
+      }
+
       if (!this.page.equals("main")) {
          this.page = "main";
          this.hits.bump();
@@ -294,6 +454,6 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      return this.hits.revision() * 31 + this.page.hashCode();
+      return (this.hits.revision() * 31 + this.page.hashCode()) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0);
    }
 }

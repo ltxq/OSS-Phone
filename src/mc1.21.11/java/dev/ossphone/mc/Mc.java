@@ -23,10 +23,16 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionfc;
 
 /**
- * Minecraft 1.21.11 versions of the calls in the 26.3 Mc (see src/mc26.3). First version: the phone body is drawn
- * the per-frame way (no GPU mesh) and the video call's front camera is off (see this folder's PhoneMesh, SelfieCam).
+ * Minecraft 1.21.11 versions of the calls in the 26.3 Mc (see src/mc26.3). The phone body is drawn the
+ * per-frame way (no GPU mesh, see this folder's PhoneMesh).
  */
 public final class Mc {
+   /** The picture a flat item is made of, or null. */
+   public static net.minecraft.client.renderer.texture.SpriteContents picture(net.minecraft.client.renderer.item.ItemStackRenderState model) {
+      var s = model.pickParticleIcon(net.minecraft.util.RandomSource.create());
+      return s == null ? null : s.contents();
+   }
+
    public static final String VERSION = "1.21.11";
 
    private Mc() {
@@ -108,19 +114,20 @@ public final class Mc {
       return new Matrix4f().perspective(fov * net.minecraft.util.Mth.DEG_TO_RAD, (float)window.getWidth() / window.getHeight(), 0.05F, 100.0F);
    }
 
-   /** Lets the player pick a picture file (wallpaper): the system's own dialog, off the game thread. */
-   public static void pickImage(Consumer<Path> done) {
+   /** Lets the player pick files of some kinds: the system's own dialog, off the game thread. */
+   public static void pickFiles(String label, String[] kinds, boolean many, Consumer<java.util.List<Path>> done) {
       Thread.ofVirtual().start(() -> {
          try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
-            org.lwjgl.PointerBuffer patterns = stack.mallocPointer(5);
-            for (String p : new String[]{"*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"}) {
-               patterns.put(stack.UTF8(p));
+            org.lwjgl.PointerBuffer patterns = stack.mallocPointer(kinds.length);
+            for (String kind : kinds) {
+               patterns.put(stack.UTF8("*." + kind));
             }
 
             patterns.flip();
-            String chosen = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Choose a picture", null, patterns, "Images", false);
-            if (chosen != null) {
-               done.accept(Path.of(chosen));
+            String chosen = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(label, null, patterns, label, many);
+            if (chosen != null && !chosen.isBlank()) {
+               // Several come in one line.
+               done.accept(java.util.Arrays.stream(many ? chosen.split("\\|") : new String[]{chosen}).map(Path::of).toList());
             }
          } catch (Throwable t) {
             OssPhone.LOGGER.warn("OSS Phone: could not open the file picker", t);

@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.air.AirItem;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
@@ -216,6 +217,8 @@ public final class PhotosApp implements PhoneApp {
       Ui.center(g, os.fonts.semibold(19.0F), Color.WHITE, when, PhoneOS.W * 0.5F, 100.0F);
       Ui.center(g, os.fonts.regular(15.0F), Ui.DARK_SECONDARY, (this.viewing + 1) + " of " + this.files.size(), PhoneOS.W * 0.5F, 124.0F);
       this.hits.add(0.0F, 66.0F, 110.0F, 70.0F, () -> this.viewing = -1);
+      Icons.SHARE.draw(g, PhoneOS.W - 38.0F, 98.0F, 30.0F, Color.WHITE);
+      this.hits.add(PhoneOS.W - 80.0F, 66.0F, 80.0F, 70.0F, () -> AirApp.share(os, AirItem.photo(p)));
       // Use as Wallpaper.
       float bw = 230.0F;
       float bx = (PhoneOS.W - bw) * 0.5F;
