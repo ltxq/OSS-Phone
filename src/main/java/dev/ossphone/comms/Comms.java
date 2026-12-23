@@ -868,6 +868,7 @@ public final class Comms {
                this.micUsed = o.get("using").getAsString();
                this.revision.incrementAndGet();
             }
+            case "nomic" -> this.say("No microphone — they can't hear you");
             case "miclevel" -> this.micLevel = o.get("v").getAsFloat();
             case "mictest" -> this.micTest = o.get("s").getAsString();
             case "note" -> this.onNote(o);
@@ -1091,7 +1092,13 @@ public final class Comms {
          UUID shown = uuid(s.shown.get("shown").getAsString());
          if (shown != null && this.store.contact(shown) != null && !this.store.now(shown).equals(peer) && s.theirKey.equals(s.shown.get("pub").getAsString())
             && id(peer).equals(s.shown.get("id").getAsString()) && Identity.verifyText(s.theirKey, s.shown.get("sig").getAsString(), movedText(id(shown), id(peer)))) {
+            UUID old = this.store.now(shown);
             this.store.move(shown, peer, s.theirKey);
+            if (shown.equals(this.callPeer) || old.equals(this.callPeer)) {
+               // The call goes on under the real id, or its picture and its end would be taken for somebody else's.
+               this.callPeer = peer;
+            }
+
             this.js("pp.moved", id(shown), id(peer));
          }
       }

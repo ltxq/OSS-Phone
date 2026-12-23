@@ -25,6 +25,7 @@
   let incoming = null;      // a ringing MediaConnection not answered yet
   let callTo = null;        // a call waiting for the link to be verified
   let early = null;         // { mc, timer }: a call that came in before its link finished the identity check
+  let tries = 0;            // links that came to nothing since the call began
   let callVideo = false;    // the call we are placing starts with the camera on
   let local = null;         // our mic stream
   let muted = false;
@@ -109,15 +110,20 @@
     const id = conn.peer;
     const old = links.get(id);
     if (old && old.conn !== conn && (old.conn.open || old.pending)) {
-      // Both sides dialed at once: keep the link started by the smaller id, so both keep the same one.
-      const keepOld = old.outgoing ? cfg.id < id : id < cfg.id;
+      // Both sides dialed at once: keep the link started by the smaller id, so both keep the same one. If ours is older
+      // than that, they have lost it (a new game, another network): then only the new one is any good.
+      const keepOld = performance.now() - old.at < 5000 && (old.outgoing ? cfg.id < id : id < cfg.id);
       if (keepOld) { try { conn.close(); } catch (e) {} return; }
+      clearTimeout(old.timer);
       try { old.conn.close(); } catch (e) {}
     }
     const link = { conn, outgoing, verified: false, pending: true, at: performance.now() };
     links.set(id, link);
+    // A link that never opens does not say so: left alone it would be in the way of every later one.
+    link.timer = setTimeout(() => failed(id, link), LINK_MS);
     conn.on('open', () => {
       if (links.get(id) !== link) return;
+      clearTimeout(link.timer);
       link.pending = false;
       toGame({ t: 'open', peer: id });
     });
@@ -132,6 +138,7 @@
           if (incoming && incoming.peer === id) { try { incoming.close(); } catch (e) {} incoming = null; }
           ended(id, d.k === 'hangup' ? 'hangup' : d.k);
         }
+        if (early && early.mc.peer === id) dropEarly();
         return;
       }
       toGame({ t: 'data', peer: id, d });
@@ -141,12 +148,28 @@
       links.delete(id);
       toGame({ t: 'closed', peer: id });
     });
-    conn.on('error', (e) => log('link ' + id + ': ' + e));
+    conn.on('error', (e) => { log('link ' + id + ': ' + e); if (link.pending) failed(id, link); });
+  }
+
+  /** How long a link may take to open. */
+  const LINK_MS = 12000;
+
+  /** This link came to nothing. A call that waits for it tries again, and then says why it can't be. */
+  function failed(id, link) {
+    if (links.get(id) !== link || !link.pending) return;
+    // They answered, so they are there, but there is no way through to them; or nobody answered at all.
+    const pc = link.conn.peerConnection;
+    const there = !!(pc && pc.remoteDescription);
+    log('link ' + id + ' did not open' + (there ? ', though they answered' : ''));
+    drop(id);
+    if (callTo !== id) return;
+    if (++tries < 3) open(id);
+    else { callTo = null; ended(id, there ? 'ice' : 'offline'); }
   }
 
   function drop(id) {
     const l = links.get(id);
-    if (l) { links.delete(id); try { l.conn.close(); } catch (e) {} }
+    if (l) { clearTimeout(l.timer); links.delete(id); try { l.conn.close(); } catch (e) {} }
   }
 
   function sendTo(id, d) {
@@ -692,10 +715,24 @@
       local = dest.stream;
     }
     if (!local) {
-      local = await openMic();
+      // Without a microphone one can still listen, and be seen.
+      local = await openMic().catch((e) => {
+        log('microphone: ' + e);
+        toGame({ t: 'nomic' });
+        return silence();
+      });
     }
     local.getAudioTracks().forEach((t) => { t.enabled = !muted; });
     return local;
+  }
+
+  function silence() {
+    const ac = new AudioContext();
+    const stream = ac.createMediaStreamDestination().stream;
+    const track = stream.getAudioTracks()[0];
+    const stop = track.stop.bind(track);
+    track.stop = () => { stop(); ac.close().catch(() => {}); };
+    return stream;
   }
 
   function stopMic() {
@@ -751,19 +788,30 @@
       const stream = await media();
       if (callPeer !== id) return; // hung up meanwhile
       const mc = peer.call(id, stream, { metadata: { video: !!video }, sdpTransform: clearVoice });
+      if (!mc) throw new Error('not online');
       watch(mc, id);
     } catch (e) {
-      ended(id, 'mic');
+      log('call: ' + e);
+      if (callPeer === id) ended(id, 'error');
     }
+  }
+
+  function dropEarly() {
+    const mc = early.mc;
+    clearTimeout(early.timer);
+    early = null;
+    try { mc.close(); } catch (e) {}
   }
 
   function ring(mc) {
     const id = mc.peer;
     const l = links.get(id);
     if (!l || !l.verified) {
-      // The offer comes through the server and can beat the check on the data link: wait for it a moment.
-      if (l && !early) {
-        early = { mc, timer: setTimeout(() => { if (early && early.mc === mc) { early = null; try { mc.close(); } catch (e) {} } }, 4000) };
+      // The offer comes through the server and can beat the check on the data link: wait for it a moment. No link at
+      // all: it broke on this side only, and they do not know it yet.
+      if (!early) {
+        early = { mc, timer: setTimeout(() => { if (early && early.mc === mc) dropEarly(); }, 10000) };
+        if (!l) open(id);
         return;
       }
       try { mc.close(); } catch (e) {}
@@ -811,7 +859,7 @@
       sendTo(id, { k: 'cam', on: camOn });
     });
     mc.on('close', () => { if (call === mc) ended(id, 'hangup'); });
-    mc.on('error', (e) => { if (call === mc) ended(id, 'error'); });
+    mc.on('error', (e) => { if (call === mc) ended(id, e && e.type === 'negotiation-failed' ? 'ice' : 'error'); });
     const pc = mc.peerConnection;
     if (pc) {
       pc.addEventListener('iceconnectionstatechange', () => {
@@ -1067,7 +1115,9 @@
       if (callPeer === from) callPeer = to;
       if (callTo === from) callTo = to;
       drop(from);
-      open(to);
+      const l = links.get(to);
+      if (callTo === to && l && l.verified && l.conn.open) startCall(to, callVideo);
+      else open(to);
     },
     start(c) {
       aliasStop();
@@ -1090,6 +1140,7 @@
       if (callPeer) return;
       callPeer = id;
       callVideo = !!video;
+      tries = 0;
       sound('out');
       toGame({ t: 'callstate', s: 'outgoing', peer: id });
       const l = links.get(id);
@@ -1107,7 +1158,10 @@
         watch(mc, mc.peer);
         mc.answer(stream, { sdpTransform: clearVoice });
       } catch (e) {
-        ended(mc.peer, 'mic');
+        log('answer: ' + e);
+        // They would go on ringing.
+        sendTo(mc.peer, { k: 'hangup' });
+        ended(mc.peer, 'error');
       }
     },
     hangup() {
