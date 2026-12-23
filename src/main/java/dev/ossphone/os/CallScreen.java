@@ -183,6 +183,10 @@ final class CallScreen {
       Ui.center(g, os.fonts.regular(19.0F), new Color(235, 235, 245, 200), status(c), tx, 148.0F);
       this.notice(g, os, c, 190.0F);
       this.playHint(g, os);
+      if (active && c.cameraOn()) {
+         this.quality(g, os, w - PIP_W - 22.0F, 70.0F + PIP_H + 10.0F);
+      }
+
       // Row: Mute, Speaker, Camera, Flip, Message.
       float rowY = 842.0F;
       float r = 31.0F;
@@ -200,6 +204,16 @@ final class CallScreen {
          }
       }, false);
       this.round(g, os, w / 2, 962.0F, Ui.RED, Icons.HANDSET_DOWN, null, c::hangUp);
+   }
+
+   /** How sharp the picture we send is, under our own small picture; a tap takes the next one. */
+   private void quality(Graphics2D g, PhoneOS os, float x, float y) {
+      dev.ossphone.comms.VideoQuality q = dev.ossphone.comms.VideoQuality.now();
+      g.setColor(new Color(0, 0, 0, 130));
+      g.fill(Ui.round(x, y, PIP_W, 54.0F, 18.0F));
+      Ui.center(g, os.fonts.regular(14.0F), new Color(235, 235, 245, 200), "You send", x + PIP_W / 2.0F, y + 20.0F);
+      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, q.label, x + PIP_W / 2.0F, y + 43.0F);
+      this.hits.add(x, y - 4.0F, PIP_W, 64.0F, () -> dev.ossphone.OssConfig.get().setCallQuality(q.next().ordinal()));
    }
 
    /** Draws an image to fill the box, cutting off what sticks out (like object-fit: cover). */

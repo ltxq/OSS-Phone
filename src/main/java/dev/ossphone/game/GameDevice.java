@@ -260,6 +260,11 @@ public final class GameDevice implements Device {
    }
 
    @Override
+   public BufferedImage callPicture() {
+      return dev.ossphone.comms.Comms.get().tryPicture();
+   }
+
+   @Override
    public dev.ossphone.camera.Lens.Depth depth() {
       return Lens.depth();
    }
@@ -278,6 +283,7 @@ public final class GameDevice implements Device {
 
    /** Render thread, before the phone is drawn, so the picture has the world but not the phone. */
    private void capturePreview() {
+      dev.ossphone.comms.Comms.get().sendPicture();
       long now = System.currentTimeMillis();
       // A copy that never came back (should not happen) must not stop the preview for good.
       if (this.viewPending && now - this.viewRequested > 1500L) {
@@ -297,6 +303,9 @@ public final class GameDevice implements Device {
 
          java.util.function.ObjLongConsumer<BufferedImage> to = this.film;
          boolean app = now - this.cameraAppAt < 500L;
+         dev.ossphone.comms.Comms comms = dev.ossphone.comms.Comms.get();
+         // The back camera of a call is as smooth as its quality says.
+         long gap = app ? 48L : comms.cameraOn() && !comms.frontCamera() ? dev.ossphone.comms.VideoQuality.now().gap() : 80L;
          if (to != null) {
             // Evenly, 24 times a second; the next one does not wait until the last has come back.
             if (now >= this.filmDue && this.filming.get() < 4) {
@@ -312,20 +321,20 @@ public final class GameDevice implements Device {
                   }
                });
             }
-         } else if (this.viewWanted && !this.viewPending && now - this.viewRequested >= (app ? 48L : 80L)) {
+         } else if (this.viewWanted && !this.viewPending && now - this.viewRequested >= gap - 8L) {
             this.viewWanted = false;
-            this.viewRequested = now;
+            this.viewRequested = Math.max(this.viewRequested + gap, now - 8L);
             this.viewPending = true;
-            // 720 pixels tall is as sharp as the camera needs it; a zoomed view, a video or a sharp call takes more.
-            int tall = dev.ossphone.comms.Comms.get().cameraOn() ? dev.ossphone.comms.VideoQuality.now().view : 720;
-            if (app) {
-               tall = Math.max(tall, Math.round(720.0F * this.viewZoom));
-            }
-
-            Lens.grab(tall, image -> {
+            // 720 pixels tall is as sharp as the camera needs it; a zoomed view or a video takes more.
+            Consumer<BufferedImage> keep = image -> {
                this.view = image;
                this.viewPending = false;
-            });
+            };
+            if (comms.cameraOn() && !app) {
+               Lens.upright(comms.viewHeight(), keep);
+            } else {
+               Lens.grab(app ? Math.max(720, Math.round(720.0F * this.viewZoom)) : 720, keep);
+            }
          }
       } catch (RuntimeException e) {
          if (!this.viewErrorLogged) {

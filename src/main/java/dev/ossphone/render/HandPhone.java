@@ -119,7 +119,8 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
 
    @Override
    public void submit(PoseStack pose, SubmitNodeCollector queue, int light, AvatarRenderState state, float yRot, float xRot) {
-      if (state.isInvisible || state.isSpectator) {
+      // A call shows what the phone sees, so never the phone.
+      if (state.isInvisible || state.isSpectator || SelfieCam.drawing()) {
          return;
       }
 

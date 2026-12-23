@@ -118,6 +118,37 @@ public final class Lens {
 
    // ------------------------------------------------------------ the frame
 
+   private static TextureTarget whole;
+   private static TextureTarget middle;
+
+   /**
+    * Render thread: the middle of the frame, 9:16 and so high, for a call. Scaled and cut on the graphics card, which
+    * leaves a third of the usual picture to bring back.
+    */
+   public static void upright(int h, Consumer<BufferedImage> done) {
+      RenderTarget main = Mc.mainTarget();
+      int all = Math.max(1, Math.round((float)main.width * h / main.height));
+      int w = Math.min(all, Math.round(h * 9.0F / 16.0F));
+      whole = sized(whole, "ossphone call view", all, h);
+      middle = sized(middle, "ossphone call picture", w, h);
+      Mc.copyColor(main, whole);
+      com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
+         .copyTextureToTexture(whole.getColorTexture(), middle.getColorTexture(), 0, 0, 0, (all - w) / 2, 0, w, h);
+      take(middle, done);
+   }
+
+   private static TextureTarget sized(TextureTarget t, String name, int w, int h) {
+      if (t == null) {
+         return Mc.colorTarget(name, w, h);
+      }
+
+      if (t.width != w || t.height != h) {
+         t.resize(w, h);
+      }
+
+      return t;
+   }
+
    /** Render thread: the frame as it is now, at most so high. {@code done} runs on a thread of its own. */
    public static void grab(int most, Consumer<BufferedImage> done) {
       RenderTarget main = Mc.mainTarget();
@@ -135,6 +166,10 @@ public final class Lens {
          from = small;
       }
 
+      take(from, done);
+   }
+
+   private static void take(RenderTarget from, Consumer<BufferedImage> done) {
       Screenshot.takeScreenshot(from, image -> {
          int w = image.getWidth();
          int h = image.getHeight();
@@ -145,7 +180,7 @@ public final class Lens {
 
          Thread.ofVirtual().start(() -> {
             BufferedImage all = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-            all.setRGB(0, 0, w, h, px, 0, w);
+            System.arraycopy(px, 0, ((java.awt.image.DataBufferInt)all.getRaster().getDataBuffer()).getData(), 0, w * h);
             done.accept(all);
          });
       });

@@ -14,7 +14,7 @@ import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.CachedOrthoProjectionMatrixBuffer;
+import net.minecraft.client.renderer.CachedPerspectiveProjectionMatrixBuffer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.CameraRenderState;
@@ -30,11 +30,13 @@ public final class SelfieCam {
    /** The size of the picture being drawn: follows the quality of video calls. */
    private static int w;
    private static int h;
-   private static final long MIN_GAP_MS = 60L;
    /** Cleared to this colour, then keyed out: the copy back from the GPU comes without transparency. */
    private static final int KEY_RGB = 0xFF00FF;
    private static TextureTarget target;
-   private static CachedOrthoProjectionMatrixBuffer projection;
+   private static CachedPerspectiveProjectionMatrixBuffer projection;
+   /** Where the lens is for the picture being drawn. */
+   private static SelfieAngle angle = SelfieAngle.USUAL;
+   private static boolean drawing;
    private static volatile boolean wanted;
    private static volatile boolean pending;
    private static volatile long pendingSince;
@@ -62,12 +64,13 @@ public final class SelfieCam {
          pending = false;
       }
 
-      if (!wanted || pending || mc.player == null || mc.level == null || now - lastAt < MIN_GAP_MS) {
+      long gap = dev.ossphone.comms.VideoQuality.now().gap();
+      if (!wanted || pending || mc.player == null || mc.level == null || now - lastAt < gap - 8L) {
          return;
       }
 
       wanted = false;
-      lastAt = now;
+      lastAt = Math.max(lastAt + gap, now - 8L);
       try {
          draw(mc, mc.player);
          pending = true;
@@ -102,7 +105,7 @@ public final class SelfieCam {
             }
 
             BufferedImage img = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_ARGB);
-            img.setRGB(0, 0, iw, ih, px, 0, iw);
+            System.arraycopy(px, 0, ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData(), 0, iw * ih);
             image = img;
          } finally {
             pending = false;
@@ -110,7 +113,27 @@ public final class SelfieCam {
       });
    }
 
+   /** Where the lens is for that picture. */
+   public static SelfieAngle angle() {
+      return angle;
+   }
+
+   /** The picture for a call is being drawn now: the arm holds the lens, and no phone is to be seen. Render thread. */
+   public static boolean drawing() {
+      return drawing;
+   }
+
    private static void draw(Minecraft mc, LocalPlayer p) {
+      angle = dev.ossphone.OssConfig.get().selfieAngle();
+      drawing = true;
+      try {
+         drawPlayer(mc, p);
+      } finally {
+         drawing = false;
+      }
+   }
+
+   private static void drawPlayer(Minecraft mc, LocalPlayer p) {
       dev.ossphone.comms.VideoQuality q = dev.ossphone.comms.VideoQuality.now();
       if (target != null && (w != q.w || h != q.h)) {
          target.destroyBuffers();
@@ -121,7 +144,7 @@ public final class SelfieCam {
       h = q.h;
       if (target == null) {
          target = new TextureTarget("ossphone selfie", w, h, true);
-         projection = new CachedOrthoProjectionMatrixBuffer("ossphone selfie", -1000.0F, 1000.0F, true);
+         projection = new CachedPerspectiveProjectionMatrixBuffer("ossphone selfie", 0.05F, 20.0F);
       }
 
       EntityRenderState state = extract(mc, p);
@@ -132,18 +155,21 @@ public final class SelfieCam {
       RenderSystem.outputColorTextureOverride = target.getColorTextureView();
       RenderSystem.outputDepthTextureOverride = target.getDepthTextureView();
       RenderSystem.backupProjectionMatrix();
-      RenderSystem.setProjectionMatrix(projection.getBuffer(w, h), ProjectionType.ORTHOGRAPHIC);
+      RenderSystem.setProjectionMatrix(projection.getBuffer(w, h, angle.view()), ProjectionType.PERSPECTIVE);
       Matrix4fStack modelView = RenderSystem.getModelViewStack();
       modelView.pushMatrix();
       modelView.identity();
+      modelView.scale(1.0F, -1.0F, 1.0F);
       try {
          mc.gameRenderer.getLighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
          PoseStack pose = new PoseStack();
-         // Head and shoulders fill the picture, like a phone held at arm's length.
-         float scale = Tune.get("vsc", 330.0F) * h / 480.0F;
-         pose.translate(w / 2.0F, h / 2.0F, 0.0F);
-         pose.scale(scale, scale, -scale);
-         pose.translate(Tune.get("vtx", 0.0F), Tune.get("vty", 1.42F), 0.0F);
+         // Head and shoulders fill the picture, as if the lens were at the end of the player's arm. Up is down here, as
+         // in the inventory, whose light is used; the view above turns it over.
+         pose.translate(0.0F, 0.0F, -angle.distance());
+         // Held up, the lens looks down; held to a side, it looks back.
+         Mc.rotate(pose, new Quaternionf().rotateX(-(float)Math.toRadians(angle.up())).rotateY((float)Math.toRadians(angle.side())));
+         pose.scale(1.0F, 1.0F, -1.0F);
+         pose.translate(0.0F, SelfieAngle.NECK, 0.0F);
          Mc.rotate(pose, new Quaternionf().rotateZ((float)Math.PI));
          CameraRenderState camera = new CameraRenderState();
          camera.orientation = new Quaternionf().rotateY((float)Math.PI);
@@ -172,14 +198,15 @@ public final class SelfieCam {
       try {
          float face = 180.0F;
          // A little of the real head turn (relative to the body) so the picture feels alive.
-         float turn = Math.max(-30.0F, Math.min(30.0F, net.minecraft.util.Mth.wrapDegrees(head - body))) * 0.5F;
+         float turn = Math.max(-30.0F, Math.min(30.0F, net.minecraft.util.Mth.wrapDegrees(head - body))) * 0.5F + angle.side();
          p.yBodyRot = face;
          p.yBodyRotO = face;
          p.setYRot(face + turn);
          p.yRotO = face + turn;
          p.yHeadRot = face + turn;
          p.yHeadRotO = face + turn;
-         float pitch = Math.max(-35.0F, Math.min(35.0F, xRot));
+         // Looking straight ahead is looking into the lens, wherever it is held.
+         float pitch = Math.max(-35.0F, Math.min(35.0F, xRot)) * 0.7F - angle.up() * 0.8F;
          p.setXRot(pitch);
          p.xRotO = pitch;
          EntityRenderState state = mc.getEntityRenderDispatcher().getRenderer(p).createRenderState(p, 1.0F);
@@ -187,6 +214,11 @@ public final class SelfieCam {
          state.outlineColor = 0;
          // Lit like a phone camera's own exposure: the face stays clear at night and in caves.
          state.lightCoords = 0xF000F0;
+         if (state instanceof net.minecraft.client.renderer.entity.state.ArmedEntityRenderState armed) {
+            // That hand is at the lens, holding the phone: nothing else is in it.
+            (dev.ossphone.OssConfig.get().leftHand() ? armed.leftHandItemState : armed.rightHandItemState).clear();
+         }
+
          return state;
       } finally {
          p.yBodyRot = body;

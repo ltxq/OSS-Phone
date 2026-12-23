@@ -65,8 +65,8 @@ public class CallTest extends PhoneTest {
       // The rows below the edge: the page is pulled up as far as it goes.
       this.ctx.runOnClient(mc -> PhoneRenderer.os().scroll(256.0F, 600.0F, -20.0));
       this.ctx.waitTicks(5);
-      float sounds = 934.0F - 186.0F;
-      this.tap(256.0F, 1016.0F - 186.0F + 58.0F * 0.5F);
+      float sounds = 934.0F - 244.0F;
+      this.tap(256.0F, 1016.0F - 244.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("settings_video");
       this.tap(256.0F, 194.0F + 58.0F * 0.5F);
@@ -225,6 +225,14 @@ public class CallTest extends PhoneTest {
       this.check("the answer key answers a video call", this.wait(200, () -> Comms.get().callState() == Comms.CallState.ACTIVE));
       this.check("the camera is on", this.ctx.computeOnClient(mc -> Comms.get().cameraOn()));
       this.check("they get a picture", this.wait(300, () -> !this.js("$('remote').videoWidth").equals("0")));
+      this.check("sharp from the start: " + this.js("$('remote').videoWidth"), this.wait(60, () -> this.js("$('remote').videoWidth").equals("576")));
+      this.ctx.waitTicks(20);
+      this.shot("video_call_start");
+      this.key(InputConstants.KEY_J, 20);
+      this.tap(512.0F - 22.0F - 66.0F, 70.0F + 234.0F + 10.0F + 27.0F);
+      this.ctx.waitTicks(5);
+      this.check("a tap under the own picture changes what we send", this.ctx.computeOnClient(mc -> OssConfig.get().callQuality()) == 0);
+      this.key(InputConstants.KEY_J, 20);
       for (int q : new int[]{2, 0, 1, 2}) {
          dev.ossphone.comms.VideoQuality want = dev.ossphone.comms.VideoQuality.values()[q];
          this.ctx.runOnClient(mc -> OssConfig.get().setCallQuality(want.ordinal()));
@@ -234,7 +242,7 @@ public class CallTest extends PhoneTest {
             return f != null && f.getWidth() == want.w;
          }));
          this.ctx.waitTicks(30);
-         OssPhone.LOGGER.info("[PHONETEST] quality {}: {} fps", want.label, this.ctx.computeOnClient(mc -> mc.getFps()));
+         this.pace("front " + want.label);
          this.shot("video_call_" + want.label);
       }
 
@@ -243,6 +251,8 @@ public class CallTest extends PhoneTest {
       this.look(120.0F, 10.0F);
       this.ctx.runOnClient(mc -> Comms.get().flipCamera());
       this.ctx.waitTicks(60);
+      this.pace("back High");
+      this.pace("back High again");
       this.shot("video_call_back");
       this.key(InputConstants.KEY_H, 5);
       this.check("the hang-up key ends the video call", this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE));
@@ -260,6 +270,31 @@ public class CallTest extends PhoneTest {
       this.bind(OssPhone.answerKey, InputConstants.UNKNOWN.getValue());
       this.bind(OssPhone.hangUpKey, InputConstants.UNKNOWN.getValue());
       this.ctx.runOnClient(mc -> this.tester.close());
+   }
+
+   /** How many pictures a second reach the other side, and what the game still manages. */
+   private void pace(String what) {
+      String count = "$('remote').getVideoPlaybackQuality().totalVideoFrames+' '+performance.now()";
+      String[] a = this.js(count).split(" ");
+      java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+      long end = System.nanoTime() + 5_000_000_000L;
+      Thread.ofPlatform().daemon(true).start(() -> {
+         Object last = null;
+         while (System.nanoTime() < end) {
+            Object now = Comms.get().localPreview();
+            if (now != last) {
+               last = now;
+               sent.incrementAndGet();
+            }
+
+            java.util.concurrent.locks.LockSupport.parkNanos(3_000_000L);
+         }
+      });
+      this.ctx.waitTicks(105);
+      String[] b = this.js(count).split(" ");
+      double rate = (Double.parseDouble(b[0]) - Double.parseDouble(a[0])) * 1000.0 / (Double.parseDouble(b[1]) - Double.parseDouble(a[1]));
+      OssPhone.LOGGER.info("[PHONETEST] {}: {} pictures a second of {} made, computer {}% busy, the game runs at {} fps", what, Math.round(rate * 10.0) / 10.0, sent.get() / 5.0,
+         Math.round(((com.sun.management.OperatingSystemMXBean)java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getCpuLoad() * 100.0), this.ctx.computeOnClient(mc -> mc.getFps()));
    }
 
    private void microphone() {

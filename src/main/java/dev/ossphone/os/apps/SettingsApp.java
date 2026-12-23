@@ -26,6 +26,7 @@ public final class SettingsApp implements PhoneApp {
    private final Hits hits = new Hits();
    private final BufferedImage[] thumbs = new BufferedImage[Wallpapers.NAMES.length];
    private final HoldPage holdPage = new HoldPage(this.hits);
+   private final AnglePage anglePage = new AnglePage(this.hits);
    private final SoundsPage soundsPage = new SoundsPage(this.hits);
    private String page = "main";
 
@@ -61,6 +62,10 @@ public final class SettingsApp implements PhoneApp {
             this.header(g, os, "Phone Position");
             this.holdPage.render(g, os);
          }
+         case "angle" -> {
+            this.header(g, os, "Video Call Angle");
+            this.anglePage.render(g, os);
+         }
          case "wallpaper" -> this.wallpaperPage(g, os);
          case "quality" -> this.videoPage(g, os);
          case "icons" -> this.iconsPage(g, os);
@@ -80,7 +85,7 @@ public final class SettingsApp implements PhoneApp {
    // ------------------------------------------------------------ first page and search
 
    /** The rows of the first page, card by card. */
-   private static final String[][] CARDS = {{"look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "blur"}, {"about"}};
+   private static final String[][] CARDS = {{"look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"about"}};
    private static final String[] LOOK = {"Light", "Dark", "Automatic"};
    private static final String[] QUIET = {"Off", "On", "In Fights"};
    private float mainScroll;
@@ -99,6 +104,7 @@ public final class SettingsApp implements PhoneApp {
          case "color" -> OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
          case "hand" -> new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
          case "position" -> HoldPage.summary();
+         case "angle" -> AnglePage.summary();
          case "wallpaper" -> cfg().customWallpaper(false) ? "Photo" : Wallpapers.NAMES[cfg().wallpaper()];
          case "icons" -> AppIcons.pack().label;
          case "font" -> FONT[safe(() -> cfg().font(), 0)];
@@ -135,6 +141,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Ringtones for People", "contacts own tone \u0e40\u0e2a\u0e35\u0e22\u0e07\u0e40\u0e23\u0e35\u0e22\u0e01\u0e40\u0e02\u0e49\u0e32\u0e41\u0e15\u0e48\u0e25\u0e30\u0e04\u0e19", "sounds", "people"),
       new Find("Microphone", "mic voice noise reduce hear yourself \u0e44\u0e21\u0e04\u0e4c \u0e44\u0e21\u0e42\u0e04\u0e23\u0e42\u0e1f\u0e19", "sounds", "mic"),
       new Find("Video Quality", "calls toktok low medium high \u0e04\u0e38\u0e13\u0e20\u0e32\u0e1e\u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d \u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d\u0e04\u0e2d\u0e25", "quality", null),
+      new Find("Video Call Angle", "facetime selfie front camera arm height distance zoom มุมกล้อง เฟซไทม์ วิดีโอคอล แขน ซูม", "angle", null),
       new Find("Blur Selfie Background", "camera call \u0e40\u0e1a\u0e25\u0e2d \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07", "blur", null),
       new Find("About", "version software owner name \u0e40\u0e01\u0e35\u0e48\u0e22\u0e27\u0e01\u0e31\u0e1a \u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e0a\u0e31\u0e19", "about", null)
    };
@@ -160,7 +167,7 @@ public final class SettingsApp implements PhoneApp {
    private static Color color(String page) {
       return switch (page) {
          case "color" -> Ui.ORANGE;
-         case "hand" -> Ui.BLUE;
+         case "hand", "angle" -> Ui.BLUE;
          case "position", "alerts" -> Ui.RED;
          case "wallpaper", "blur" -> Ui.TEAL;
          case "look", "icons", "quiet" -> Ui.INDIGO;
@@ -175,7 +182,7 @@ public final class SettingsApp implements PhoneApp {
          case "look" -> HALF;
          case "color" -> Icons.PALETTE;
          case "hand" -> Icons.HAND;
-         case "position" -> Icons.FLIP;
+         case "position", "angle" -> Icons.FLIP;
          case "wallpaper" -> Icons.WALLPAPER;
          case "icons" -> Icons.GRID;
          case "font" -> Icons.LETTERS;
@@ -541,6 +548,8 @@ public final class SettingsApp implements PhoneApp {
       float y = this.levels(g, os, 180.0F, "Video Calls", cfg().callQuality(), i -> cfg().setCallQuality(i));
       y = this.levels(g, os, y + 40.0F, "TokTok", safe(() -> cfg().tiktokQuality(), 2), i -> TikTokApp.get().setQuality(i));
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Lower quality uses less CPU and network.", Ui.INSET + 18.0F, y + 32.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "In a call this is the picture you send. How your", Ui.INSET + 18.0F, y + 62.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "friend looks to you is set on their phone.", Ui.INSET + 18.0F, y + 86.0F);
    }
 
    private float levels(Graphics2D g, PhoneOS os, float y, String title, int selected, java.util.function.IntConsumer pick) {
@@ -911,6 +920,10 @@ public final class SettingsApp implements PhoneApp {
          return true;
       }
 
+      if (this.page.equals("angle") && this.anglePage.press(x, y)) {
+         return true;
+      }
+
       if (this.page.equals("sounds") && this.soundsPage.press(x, y)) {
          return true;
       }
@@ -944,6 +957,8 @@ public final class SettingsApp implements PhoneApp {
          this.lastY = y;
       } else if (this.page.equals("sounds")) {
          this.soundsPage.drag(x);
+      } else if (this.page.equals("angle")) {
+         this.anglePage.drag(x, y);
       } else {
          this.holdPage.drag(x, y);
       }
@@ -982,6 +997,7 @@ public final class SettingsApp implements PhoneApp {
       }
 
       this.holdPage.release();
+      this.anglePage.release();
       this.soundsPage.release();
    }
 
@@ -990,6 +1006,7 @@ public final class SettingsApp implements PhoneApp {
       this.crop = null;
       this.pressed = false;
       this.holdPage.release();
+      this.anglePage.release();
       this.soundsPage.closed();
       Device.get().askCallKey(null);
    }
@@ -1035,6 +1052,6 @@ public final class SettingsApp implements PhoneApp {
    @Override
    public int stateHash() {
       WallpaperCrop crop = this.crop;
-      return (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0) + (this.typing() ? (int)(System.currentTimeMillis() / 530L) : 0) + (this.page.equals("quiet") ? contacts().size() * 17 : 0);
+      return (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0) + (this.page.equals("angle") ? this.anglePage.stateHash() : 0) + (this.typing() ? (int)(System.currentTimeMillis() / 530L) : 0) + (this.page.equals("quiet") ? contacts().size() * 17 : 0);
    }
 }

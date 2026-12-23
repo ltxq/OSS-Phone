@@ -36,6 +36,7 @@ tasks.register('testSources', Sync) {
     into tests
     filter { String line ->
         line.replace('getClientWorld().waitForChunksRender()', 'getConnection().waitForChunksRender()')
+            .replace('Type.KEYSYM', mc == '26.3' ? 'Type.KEYBOARD' : 'Type.KEYSYM')
             .replace('mc.screen ', 'dev.ossphone.mc.Mc.screen() ').replace('mc.setScreen(', 'dev.ossphone.mc.Mc.setScreen(')
     }
 }

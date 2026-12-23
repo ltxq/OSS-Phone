@@ -150,6 +150,7 @@ public final class Comms {
    private volatile boolean incomingVideo;
    private final java.util.concurrent.atomic.AtomicBoolean encoding = new java.util.concurrent.atomic.AtomicBoolean();
    private Object lastSent;
+   private volatile String pictureUrl;
    private volatile java.awt.image.BufferedImage localPreview;
    private boolean bigPage;
    private final dev.ossphone.tiktok.FrameImage remoteImage = new dev.ossphone.tiktok.FrameImage();
@@ -260,6 +261,7 @@ public final class Comms {
          this.js("pp.quality", q.w, q.h, q.rate);
          if (this.bigPage && this.page != null) {
             this.page.resize(q.w, q.h, 1.0);
+            this.page.setFrameRate(q.fps);
          }
       }
 
@@ -267,17 +269,23 @@ public final class Comms {
          this.bigPage = wantBig;
          if (wantBig) {
             this.page.resize(q.w, q.h, 1.0);
-            this.page.setFrameRate(15);
+            this.page.setFrameRate(q.fps);
          } else {
             this.page.resize(64, 64, 1.0);
             this.page.setFrameRate(1);
          }
       }
 
-      if (!inCall || !this.camOn) {
+      this.sendPicture();
+   }
+
+   /** The client thread, every tick and before each time the phone is drawn: a tick is too slow for a smooth picture. */
+   public void sendPicture() {
+      if (this.call != CallState.OUTGOING && this.call != CallState.ACTIVE || !this.camOn) {
          return;
       }
 
+      VideoQuality q = VideoQuality.now();
       // Front camera: the character drawn on its own (the game view stays as it is); back camera: the game view.
       java.awt.image.BufferedImage view = Device.get().viewfinder();
       java.awt.image.BufferedImage face = null;
@@ -299,10 +307,12 @@ public final class Comms {
          try {
             java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, view, dev.ossphone.OssConfig.get().blurBackground(), q) : portrait(view, q);
             this.localPreview = frame;
-            String b64 = java.util.Base64.getEncoder().encodeToString(jpeg(frame, q.jpeg));
-            WebPage p = this.page;
-            if (p != null && this.camOn) {
-               p.eval("pp.frame('" + b64 + "')");
+            LocalHttp http = this.http;
+            if (http != null && this.camOn) {
+               // One the page was too busy to fetch is not needed any more.
+               http.forget(this.pictureUrl);
+               this.pictureUrl = http.offer(rgba(frame));
+               this.js("pp.picture", this.pictureUrl, q.w, q.h);
             }
          } catch (Exception e) {
             LOGGER.debug("video frame failed", e);
@@ -312,29 +322,100 @@ public final class Comms {
       });
    }
 
+   private final java.util.concurrent.atomic.AtomicBoolean trying = new java.util.concurrent.atomic.AtomicBoolean();
+   private Object triedOf;
+   private volatile java.awt.image.BufferedImage tried;
+
+   /** The client thread: the picture the front camera would send, without a call too. Each time asks for the next one. */
+   public java.awt.image.BufferedImage tryPicture() {
+      boolean sending = (this.call == CallState.OUTGOING || this.call == CallState.ACTIVE) && this.camOn;
+      if (sending && this.frontCam) {
+         return this.localPreview;
+      }
+
+      VideoQuality q = VideoQuality.now();
+      dev.ossphone.render.SelfieCam.request();
+      java.awt.image.BufferedImage face = dev.ossphone.render.SelfieCam.latest();
+      // The back camera of a call has the game's view for itself.
+      java.awt.image.BufferedImage view = sending ? null : Device.get().viewfinder();
+      if (face != null && face != this.triedOf && this.trying.compareAndSet(false, true)) {
+         this.triedOf = face;
+         Thread.ofVirtual().start(() -> {
+            try {
+               this.tried = selfieFrame(face, view, dev.ossphone.OssConfig.get().blurBackground(), q);
+            } finally {
+               this.trying.set(false);
+            }
+         });
+      }
+
+      return this.tried;
+   }
+
+   /** How tall a picture of the game's view a call needs now: behind the player's own picture it may be a blur. */
+   public int viewHeight() {
+      return this.frontCam && dev.ossphone.OssConfig.get().blurBackground() ? VideoQuality.LOW.h : VideoQuality.now().h;
+   }
+
+   private record Behind(java.awt.image.BufferedImage of, boolean blur, VideoQuality q, int[] pixels) {
+   }
+
+   /** The surroundings change less often than the player's picture in front of them. */
+   private static volatile Behind behind;
+
+   private static int[] pixels(java.awt.image.BufferedImage img) {
+      return ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
+   }
+
    /** The character in front of the surroundings, the other way round as in a mirror. */
    static java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, java.awt.image.BufferedImage around, boolean blur, VideoQuality q) {
+      Behind b = behind;
+      if (b == null || b.of != around || b.blur != blur || b.q != q) {
+         b = new Behind(around, blur, q, pixels(surroundings(around, blur, q)));
+         behind = b;
+      }
+
+      java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(q.w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      int[] to = pixels(out);
+      System.arraycopy(b.pixels, 0, to, 0, to.length);
+      if (face.getWidth() == q.w && face.getHeight() == q.h) {
+         // Every pixel is the player's or it is not: no need to mix.
+         int[] from = pixels(face);
+         for (int i = 0; i < to.length; i++) {
+            if (from[i] < 0) {
+               to[i] = from[i] & 0xFFFFFF;
+            }
+         }
+      } else {
+         java.awt.Graphics2D g = out.createGraphics();
+         g.drawImage(face, 0, 0, q.w, q.h, null);
+         g.dispose();
+      }
+
+      return out;
+   }
+
+   private static java.awt.image.BufferedImage surroundings(java.awt.image.BufferedImage around, boolean blur, VideoQuality q) {
       java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(q.w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
       java.awt.Graphics2D g = out.createGraphics();
-      g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      if (around != null) {
-         java.awt.image.BufferedImage behind = portrait(around, q);
+      if (around == null) {
+         g.setPaint(new java.awt.GradientPaint(0, 0, new java.awt.Color(120, 168, 255), 0, q.h, new java.awt.Color(70, 110, 60)));
+         g.fillRect(0, 0, q.w, q.h);
+      } else {
+         java.awt.image.BufferedImage view = portrait(around, blur ? VideoQuality.LOW : q);
          if (blur) {
             // Shrink a lot, then stretch back up.
             java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(27, 48, java.awt.image.BufferedImage.TYPE_INT_RGB);
             java.awt.Graphics2D sg = small.createGraphics();
-            sg.drawImage(behind.getScaledInstance(27, 48, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
+            sg.drawImage(view.getScaledInstance(27, 48, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
             sg.dispose();
-            behind = small;
+            view = small;
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
          }
 
-         g.drawImage(behind, q.w, 0, -q.w, q.h, null);
-      } else {
-         g.setPaint(new java.awt.GradientPaint(0, 0, new java.awt.Color(120, 168, 255), 0, q.h, new java.awt.Color(70, 110, 60)));
-         g.fillRect(0, 0, q.w, q.h);
+         g.drawImage(view, q.w, 0, -q.w, q.h, null);
       }
 
-      g.drawImage(face, 0, 0, q.w, q.h, null);
       g.dispose();
       return out;
    }
@@ -343,6 +424,10 @@ public final class Comms {
    static java.awt.image.BufferedImage portrait(java.awt.image.BufferedImage src, VideoQuality q) {
       int w = src.getWidth();
       int h = src.getHeight();
+      if (w == q.w && h == q.h) {
+         return src;
+      }
+
       float want = (float)q.w / q.h;
       int cw = Math.min(w, Math.round(h * want));
       int ch = Math.min(h, Math.round(cw / want));
@@ -356,20 +441,19 @@ public final class Comms {
       return out;
    }
 
-   private static byte[] jpeg(java.awt.image.BufferedImage img, float quality) throws java.io.IOException {
-      javax.imageio.ImageWriter w = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next();
-      java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream(20000);
-      try (javax.imageio.stream.ImageOutputStream out = javax.imageio.ImageIO.createImageOutputStream(bytes)) {
-         w.setOutput(out);
-         javax.imageio.ImageWriteParam param = w.getDefaultWriteParam();
-         param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
-         param.setCompressionQuality(quality);
-         w.write(null, new javax.imageio.IIOImage(img, null, null), param);
-      } finally {
-         w.dispose();
+   /** Red, green, blue and 255 for each pixel, as a page's canvas takes them. Packing them as a JPEG takes far longer. */
+   static byte[] rgba(java.awt.image.BufferedImage img) {
+      int[] from = pixels(img);
+      byte[] to = new byte[from.length * 4];
+      for (int i = 0, k = 0; i < from.length; i++) {
+         int v = from[i];
+         to[k++] = (byte)(v >> 16);
+         to[k++] = (byte)(v >> 8);
+         to[k++] = (byte)v;
+         to[k++] = -1;
       }
 
-      return bytes.toByteArray();
+      return to;
    }
 
    private synchronized void start(Minecraft mc) {

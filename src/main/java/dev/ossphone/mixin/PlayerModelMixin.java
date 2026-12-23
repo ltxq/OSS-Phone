@@ -18,7 +18,8 @@ public abstract class PlayerModelMixin {
    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
    private void ossphone$holdPhone(AvatarRenderState state, CallbackInfo ci) {
       Minecraft mc = Minecraft.getInstance();
-      if (mc.player != null && state.id == mc.player.getId() && PhoneRenderer.holdingPose() && PhoneRenderer.selfieView()) {
+      boolean call = dev.ossphone.render.SelfieCam.drawing();
+      if (call || mc.player != null && state.id == mc.player.getId() && PhoneRenderer.holdingPose() && PhoneRenderer.selfieView()) {
          PlayerModel self = (PlayerModel)(Object)this;
          boolean left = OssConfig.get().leftHand();
          ModelPart arm = left ? self.leftArm : self.rightArm;
@@ -35,6 +36,15 @@ public abstract class PlayerModelMixin {
          // Stretched along its length (the sleeve is a child and stretches with it) so the hand reaches
          // the lens: the arm stays on the shoulder and runs off the edge of the picture.
          arm.yScale = dev.ossphone.render.Tune.get("als", 1.8F);
+         if (call) {
+            // The lens of a call stays where the player wants it while the head turns: the arm goes to it and past it, out
+            // of the picture.
+            float[] to = dev.ossphone.render.SelfieCam.angle().arm(arm.x, arm.y, arm.z, -side);
+            arm.xRot = to[0];
+            arm.yRot = to[1];
+            arm.yScale = to[2];
+         }
+
          return;
       }
 

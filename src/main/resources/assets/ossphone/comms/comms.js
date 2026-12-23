@@ -173,8 +173,11 @@
       head + rest.trim().split(';').filter((x) => !/^(maxaveragebitrate|stereo)=/.test(x)).concat('maxaveragebitrate=48000', 'stereo=0').join(';'));
   }
 
-  /** The voice goes first; the picture takes what is left. */
-  function voiceFirst(pc) {
+  /**
+   * The voice goes first; the picture takes what is left. It keeps its size: left alone the browser starts every call
+   * with a tiny picture that takes half a minute to grow, and on a slow line never does.
+   */
+  function voiceFirst(pc, half) {
     for (const s of pc.getSenders()) {
       if (!s.track) continue;
       const p = s.getParameters();
@@ -182,9 +185,42 @@
       const voice = s.track.kind === 'audio';
       p.encodings[0].priority = voice ? 'high' : 'low';
       p.encodings[0].networkPriority = voice ? 'high' : 'low';
-      if (!voice) p.encodings[0].maxBitrate = vsize.rate;
+      if (!voice) {
+        p.encodings[0].maxBitrate = vsize.rate;
+        p.degradationPreference = 'maintain-resolution';
+        p.encodings[0].scaleResolutionDownBy = half ? 2 : 1;
+      }
       s.setParameters(p).catch((e) => log('call quality: ' + e));
     }
+  }
+
+  /**
+   * On a line too thin for the picture's size it would all but stand still: half the size then, until the line has
+   * been good enough for a while. Looks every two seconds as long as the call is on.
+   */
+  function fitLine(mc) {
+    let half = false;
+    let turns = 0;
+    let began = 0;
+    const timer = setInterval(async () => {
+      if (call !== mc) { clearInterval(timer); return; }
+      const pc = mc.peerConnection;
+      const v = pc && pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (!v || !camOn) { began = 0; return; }
+      // The browser first has to find out what the line can take.
+      if (began++ < 3) return;
+      const enough = 300000 * vsize.w * vsize.h / (576 * 1024);
+      let line = 0;
+      for (const x of (await v.getStats()).values()) if (x.type === 'outbound-rtp') line = x.targetBitrate || 0;
+      if (!line || call !== mc) return;
+      turns = half ? (line > enough * 1.5 ? turns + 1 : 0) : (line < enough ? turns + 1 : 0);
+      if (turns >= (half ? 5 : 2)) {
+        half = !half;
+        turns = 0;
+        voiceFirst(pc, half);
+      }
+    }, 2000);
+    mc.halved = () => half;
   }
 
   // ------------------------------------------------------------ which microphone
@@ -681,7 +717,7 @@
     if (!vtrack) {
       vctx.fillStyle = '#000';
       vctx.fillRect(0, 0, vcanvas.width, vcanvas.height);
-      vtrack = vcanvas.captureStream(15).getVideoTracks()[0];
+      vtrack = vcanvas.captureStream(30).getVideoTracks()[0];
     }
     vtrack.enabled = camOn;
     if (cfg.testPattern && !pattern) pattern = setInterval(drawPattern, 66);
@@ -770,6 +806,7 @@
       v.play().catch((e) => log('voice: ' + e));
       sound(null);
       if (mc.peerConnection) voiceFirst(mc.peerConnection);
+      if (!mc.halved) fitLine(mc);
       toGame({ t: 'callstate', s: 'active', peer: id });
       sendTo(id, { k: 'cam', on: camOn });
     });
@@ -1085,16 +1122,15 @@
     quality(w, h, rate) {
       vsize = { w, h, rate };
       if (vcanvas && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; }
-      if (call && call.peerConnection) voiceFirst(call.peerConnection);
+      if (call && call.peerConnection) voiceFirst(call.peerConnection, call.halved && call.halved());
     },
-    /** A JPEG frame (base64) of the game's view, drawn into the outgoing video. */
-    frame(b64) {
+    /** The newest picture for the outgoing video, its pixels at that address. */
+    picture(url, w, h) {
       if (!vctx || !camOn || frameBusy) return;
       frameBusy = true;
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      createImageBitmap(new Blob([bytes], { type: 'image/jpeg' })).then((img) => {
-        vctx.drawImage(img, 0, 0, vcanvas.width, vcanvas.height);
-        img.close();
+      fetch(url).then((r) => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then((b) => {
+        // Of another size: the quality was changed just now, the next one fits.
+        if (vcanvas.width === w && vcanvas.height === h) vctx.putImageData(new ImageData(new Uint8ClampedArray(b), w, h), 0, 0);
       }).catch(() => {}).finally(() => { frameBusy = false; });
     },
     mute(on) {

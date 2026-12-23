@@ -222,4 +222,9 @@ public interface Device {
       private Holder() {
       }
    }
+
+   /** The picture of the player a friend would see in a video call, now; null until there is one. Asking keeps it going. */
+   default BufferedImage callPicture() {
+      return null;
+   }
 }

@@ -76,7 +76,12 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   verified", since anybody can use their name. Phone > Network > Verified Accounts Only turns away strangers without one.
 - Video calls: the front camera draws your own character into a separate picture, so the game view never turns
   around; once a call connects, the mouse and keys go back to the game and you can keep playing. The picture behind you is
-  sharp; Settings ▸ Blur Selfie Background softens it.
+  sharp; Settings ▸ Blur Selfie Background softens it. The picture is taken as if you held the phone out: your arm goes to the
+  lens, and no phone is in it. Settings ▸ Video Call Angle sets how high, how far to a side, how far away and how close up,
+  on a live picture you can drag.
+- Settings ▸ Video Quality, or a tap on "You send" under your own picture in a call: how sharp and smooth the picture you
+  send is (Low 288x512 at 15 a second, Medium 432x768 at 20, High 576x1024 at 24). What you see of a friend is set on
+  their phone. It keeps its size on a slow line, and is halved only where it would stand still otherwise.
 - Settings has a search field (English or Thai words, such as "ringtone" or "โหมดมืด").
 - Settings ▸ Appearance: light, dark, or automatic (dark at night in your world).
 - Settings ▸ Do Not Disturb: off, on, or only in fights (near a boss, or against another player). Calls do not ring, messages

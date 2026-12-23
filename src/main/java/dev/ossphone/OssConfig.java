@@ -63,6 +63,9 @@ public final class OssConfig {
    private float[] upright;
    private float[] sideways;
    private transient dev.ossphone.render.Hold.Way[] ways;
+   /** Where the lens of a video call is (see render/SelfieAngle); null = the usual. */
+   private float[] selfie;
+   private transient dev.ossphone.render.SelfieAngle selfieAngle;
    /** A picture (from Photos or the computer) is the wallpaper; it is kept in {@link #customWallpaperFile()}. */
    private boolean customWallpaper;
    private long wallpaperStamp;
@@ -329,6 +332,24 @@ public final class OssConfig {
    public void setBlurBackground(boolean on) {
       this.blurBackground = on;
       this.save();
+   }
+
+   /** Where the player wants the lens of a video call. */
+   public synchronized dev.ossphone.render.SelfieAngle selfieAngle() {
+      if (this.selfieAngle == null) {
+         this.selfieAngle = dev.ossphone.render.SelfieAngle.of(this.selfie);
+      }
+
+      return this.selfieAngle;
+   }
+
+   /** Takes effect at once; {@code keep} also writes it to the settings file (not on every step of a drag). */
+   public synchronized void setSelfieAngle(dev.ossphone.render.SelfieAngle angle, boolean keep) {
+      this.selfieAngle = angle;
+      this.selfie = angle.equals(dev.ossphone.render.SelfieAngle.USUAL) ? null : angle.numbers();
+      if (keep) {
+         this.save();
+      }
    }
 
    /** How the player wants to hold the phone. */
