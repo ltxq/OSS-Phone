@@ -145,7 +145,7 @@ public interface Device {
    }
 
    /**
-    * The game's own music an app wants to hear, over and over: called again and again while it should play, and it
+    * The game's own music ("music.menu") or a piece of the mod's ("ossphone:pool.lobby_time") an app wants to hear, over and over: called again and again while it should play, and it
     * fades away soon after the last call. Null: none.
     */
    default void music(String name, float volume) {

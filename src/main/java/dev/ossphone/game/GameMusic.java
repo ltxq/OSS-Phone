@@ -57,7 +57,7 @@ final class GameMusic {
       private float want;
 
       private Song(String name, float volume, SoundSource source) {
-         super(SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace(name)), source, RandomSource.create());
+         super(SoundEvent.createVariableRangeEvent(Identifier.parse(name)), source, RandomSource.create());
          this.name = name;
          this.want = volume;
          this.volume = volume;

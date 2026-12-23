@@ -34,7 +34,7 @@ public final class AppStoreApp implements PhoneApp {
       Map.entry("weather", new String[]{"The sky above your world", "Weather"}),
       Map.entry("air", new String[]{"Friends within 100 blocks", "Social"}),
       Map.entry("rush", new String[]{"Run the rails as yourself", "Games"}),
-      Map.entry("pool", new String[]{"Eight-ball with a friend", "Games"}),
+      Map.entry("pool", new String[]{"Pool, snooker and billiards", "Games"}),
       Map.entry("chess", new String[]{"Your move, or a friend's", "Games"}),
       Map.entry("maps", new String[]{"Remembers where you go", "Navigation"}),
       Map.entry("notes", new String[]{"Write it down, keep it safe", "Productivity"}),

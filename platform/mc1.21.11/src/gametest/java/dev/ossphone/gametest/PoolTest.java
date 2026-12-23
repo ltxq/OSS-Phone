@@ -38,6 +38,20 @@ public final class PoolTest extends CallTest {
       this.ctx.waitTicks(3);
    }
 
+   /** The piece of music that can be heard now, or nothing. */
+   private String playing() {
+      return this.ctx.computeOnClient(mc -> {
+         try {
+            Object music = field(dev.ossphone.game.GameDevice.class, dev.ossphone.os.Device.get(), "music");
+            Object song = field(music.getClass(), music, "song");
+            var sound = (net.minecraft.client.resources.sounds.SoundInstance)song;
+            return sound != null && mc.getSoundManager().isActive(sound) ? sound.getIdentifier().getPath() : "";
+         } catch (RuntimeException e) {
+            return "?" + e;
+         }
+      });
+   }
+
    private void touch(float x, float y) {
       this.tap(y, 1092.0F - x);
       this.ctx.waitTicks(6);
@@ -63,6 +77,14 @@ public final class PoolTest extends CallTest {
          context.waitTicks(30);
          this.key(InputConstants.KEY_Z, 40);
          this.check("the phone turns sideways for it", context.computeOnClient(mc -> PhoneRenderer.os().landscapeActive()));
+         context.waitTicks(30);
+         this.check("jazz plays " + this.playing(), this.playing().startsWith("pool."));
+         this.touch(866.0F, 445.0F);
+         this.check("the bar makes it quieter", context.computeOnClient(mc -> dev.ossphone.OssConfig.get().poolMusic()) == 4);
+         String one = this.playing();
+         this.touch(998.0F, 412.0F);
+         context.waitTicks(60);
+         this.check("the next piece: " + this.playing(), this.playing().startsWith("pool.") && !this.playing().equals(one));
          this.shot("pool_home");
          this.touch(140.0F, 340.0F);
          this.shot("pool_friends");
@@ -71,6 +93,21 @@ public final class PoolTest extends CallTest {
          context.waitTicks(20);
          this.check("a game is on, and it is on me to break", this.game(g -> g.mine() && !g.broken && g.hand));
          this.shot("pool_break");
+         this.touch(1026.0F, 192.0F);
+         context.waitTicks(40);
+         this.check("the button beside the table turns the music off", this.playing().isEmpty());
+         this.touch(1026.0F, 192.0F);
+         context.waitTicks(60);
+         this.check("and on again", this.playing().startsWith("pool.") && context.computeOnClient(mc -> dev.ossphone.OssConfig.get().poolMusic()) == 4);
+         double left = context.computeOnClient(mc -> pool.game().left);
+         context.waitTicks(20);
+         this.check("the turn's time runs", this.game(g -> g.left < left && g.left > 5.0));
+         context.runOnClient(mc -> pool.game().left = 0.6);
+         context.waitTicks(30);
+         this.check("out of time: the bot has the ball in hand", this.game(g -> !g.mine() && g.saidMore.startsWith("Out of time")));
+         this.shot("pool_late");
+         context.runOnClient(mc -> pool.playBot(1));
+         context.waitTicks(10);
          double aim = context.computeOnClient(mc -> pool.game().aim);
          this.pull(700.0F, 200.0F, 700.0F, 215.0F, null);
          this.check("the cue turns with the mouse", this.game(g -> Math.abs(g.aim - aim) > 0.01 && Math.abs(g.aim - aim) < 0.2));

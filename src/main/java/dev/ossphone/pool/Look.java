@@ -1,5 +1,6 @@
 package dev.ossphone.pool;
 
+import dev.ossphone.os.Wood;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -8,10 +9,13 @@ import java.awt.Graphics2D;
 import java.awt.LinearGradientPaint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
@@ -29,6 +33,17 @@ public final class Look {
    private static final int SHINE = 0x4F8FD8;
    private static final int[] WHITE = {246, 244, 236};
 
+   /** Balls without a number, behind the sixteen of pool: snooker's red and colours (yellow to black), then those without pockets. */
+   static final int RED = 16;
+   static final int SECOND = 23;
+   static final int SPOTTED = 24;
+   private static final int[] PLAIN = {0xC4202B, 0xF4C52A, 0x15803F, 0x7E4A24, 0x1F5FD0, 0xF08DA6, 0x1B1C20, 0xF7C823, 0xD02A2E};
+   private static final double[] UPRIGHT = {1, 0, 0, 0};
+
+   public static Color color(int face) {
+      return new Color(face >= RED ? PLAIN[face - RED] : COLORS[face > 8 ? face - 8 : face]);
+   }
+
    private record Still(int n, int size, double lx, double ly, String lie) {
    }
 
@@ -37,7 +52,8 @@ public final class Look {
    private final Map<Still, BufferedImage> stills = new HashMap<>();
    private final BufferedImage[] rolling = new BufferedImage[16];
    private final long[] drawn = new long[16];
-   private BufferedImage table;
+   private final Map<Mode, BufferedImage> tables = new java.util.EnumMap<>(Mode.class);
+   private volatile boolean painting;
 
    public Look(Function<Float, Font> bold) {
       this.bold = bold;
@@ -75,20 +91,28 @@ public final class Look {
 
    /** @param r radius in real pixels; lx, ly: where the lamp is, seen from the ball */
    private BufferedImage sphere(int n, double[] q, double r, double lx, double ly, BufferedImage into) {
-      int d = (int)Math.ceil(2 * r) + 2;
-      BufferedImage img = into != null && into.getWidth() == d ? into : new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
-      int[] px = new int[d * d];
-      int z = r > 60 ? 320 : 48;
-      int[] tex = n == 0 ? null : this.digit(n, z);
-      int[] base = rgb(COLORS[n > 8 ? n - 8 : n]);
-      int[] back = rgb(SHINE);
       double w = q[0];
       double a = q[1];
       double b = q[2];
       double e = q[3];
       double[] m = {1 - 2 * (b * b + e * e), 2 * (a * b + w * e), 2 * (a * e - w * b), 2 * (a * b - w * e), 1 - 2 * (a * a + e * e), 2 * (b * e + w * a), 2 * (a * e + w * b), 2 * (b * e - w * a), 1 - 2 * (a * a + b * b)};
+      return this.sphere(n, m, r, new double[]{lx, ly, 0.8, lx * 0.55, ly * 0.55, 0.943}, rgb(SHINE), into);
+   }
+
+   private BufferedImage sphere(int n, double[] m, double r, double[] lamp, int[] back, BufferedImage into) {
+      double lx = lamp[0];
+      double ly = lamp[1];
+      double lz = lamp[2];
+      int d = (int)Math.ceil(2 * r) + 2;
+      BufferedImage img = into != null && into.getWidth() == d ? into : new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
+      int[] px = new int[d * d];
+      int z = r > 60 ? 320 : 48;
+      boolean plain = n >= RED;
+      boolean dots = n == 0 || n >= SECOND;
+      int[] tex = dots || plain ? null : this.digit(n, z);
+      int[] base = rgb(color(n).getRGB());
       double mid = d / 2.0;
-      for (int j = 0; j < d; j++) {
+      java.util.function.IntConsumer row = j -> {
          for (int i = 0; i < d; i++) {
             double nx = (i + 0.5 - mid) / r;
             double ny = (j + 0.5 - mid) / r;
@@ -111,20 +135,20 @@ public final class Look {
             double cr = base[0];
             double cg = base[1];
             double cb = base[2];
-            if (n > 8) {
+            if (n > 8 && !plain) {
                double k = Math.max(0.0, Math.min(1.0, (Math.abs(oy) - 0.56) * r + 0.5));
                cr += (WHITE[0] - cr) * k;
                cg += (WHITE[1] - cg) * k;
                cb += (WHITE[2] - cb) * k;
             }
 
-            if (n == 0) {
+            if (dots) {
                if (ox * ox + oy * oy < 0.0256 && oz > 0 || ox * ox + oz * oz < 0.0169) {
-                  cr = 214;
-                  cg = 60;
-                  cb = 52;
+                  cr = n == 0 ? 214 : cr * 0.45;
+                  cg = n == 0 ? 60 : cg * 0.4;
+                  cb = n == 0 ? 52 : cb * 0.4;
                }
-            } else {
+            } else if (!plain) {
                double s = Math.sqrt(ox * ox + oy * oy);
                if (s < 0.5) {
                   int tx = (int)Math.floor((0.5 + (oz > 0 ? ox : -ox) * 0.96) * z);
@@ -137,8 +161,8 @@ public final class Look {
                }
             }
 
-            double light = Math.max(0.0, lx * nx + ly * ny + 0.8 * nz);
-            double hx = Math.max(0.0, lx * 0.55 * nx + ly * 0.55 * ny + 0.943 * nz);
+            double light = Math.max(0.0, lx * nx + ly * ny + lz * nz);
+            double hx = Math.max(0.0, lamp[3] * nx + lamp[4] * ny + lamp[5] * nz);
             double h2 = hx * hx;
             double h8 = h2 * h2 * h2 * h2;
             double h14 = h8 * h2 * h2 * h2;
@@ -148,8 +172,9 @@ public final class Look {
             double rim = (1 - nz) * (1 - nz) * 0.16;
             px[j * d + i] = (int)(255 * cover) << 24 | byteOf(cr * k + sp + back[0] * rim) << 16 | byteOf(cg * k + sp + back[1] * rim) << 8 | byteOf(cb * k + sp + back[2] * rim);
          }
-      }
-
+      };
+      java.util.stream.IntStream rows = java.util.stream.IntStream.range(0, d);
+      (d > 44 ? rows.parallel() : rows).forEach(row);
       img.setRGB(0, 0, d, d, px, 0, d);
       return img;
    }
@@ -173,19 +198,19 @@ public final class Look {
    }
 
    /** A ball that lies on the table (g: the upright screen). */
-   public void ball(Graphics2D g, Ball b) {
+   public void ball(Graphics2D g, Ball b, int face) {
       double s = scale(g);
       double r = Table.R * K * s;
       double sink = b.out ? 1.0 - 0.35 * b.gone : 1.0;
       if (b.out) {
-         stampFading(g, this.sphere(b.n, b.lie, r * sink, -0.46, 0.38, null), b, (float)(1.0 - b.gone));
+         stampFading(g, this.sphere(face, b.lie, r * sink, -0.46, 0.38, null), b, (float)(1.0 - b.gone));
          return;
       }
 
-      long key = b.turned * 1000003L + Math.round(r * 64);
+      long key = (b.turned * 31L + face) * 1000003L + Math.round(r * 64);
       if (this.rolling[b.n] == null || this.drawn[b.n] != key) {
          // The lamp is at the top left of the screen turned sideways.
-         this.rolling[b.n] = this.sphere(b.n, b.lie, r, -0.46, 0.38, this.rolling[b.n]);
+         this.rolling[b.n] = this.sphere(face, b.lie, r, -0.46, 0.38, this.rolling[b.n]);
          this.drawn[b.n] = key;
       }
 
@@ -207,7 +232,11 @@ public final class Look {
    /** A ball beside a name, upright for somebody who sees the screen sideways (g: the screen turned sideways). */
    public void small(Graphics2D g, int n, double x, double y, double r) {
       double s = scale(g);
-      BufferedImage img = this.stills.computeIfAbsent(new Still(n, (int)Math.round(r * s * 16), 0, 0, ""), k -> turned(this.sphere(n, new double[]{1, 0, 0, 0}, r * s, -0.38, -0.46, null), g.getTransform()));
+      if (this.stills.size() > 90) {
+         this.stills.clear();
+      }
+
+      BufferedImage img = this.stills.computeIfAbsent(new Still(n, (int)Math.round(r * s * 16), 0, 0, Math.signum(g.getTransform().getShearX()) + ""), k -> turned(this.sphere(n, UPRIGHT, r * s, -0.38, -0.46, null), g.getTransform()));
       stamp(g, img, x, y);
    }
 
@@ -220,31 +249,43 @@ public final class Look {
       int d = img.getWidth();
       boolean left = t.getShearX() > 0;
       BufferedImage to = new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
+      int[] from = img.getRGB(0, 0, d, d, null, 0, d);
+      int[] px = new int[d * d];
       for (int j = 0; j < d; j++) {
          for (int i = 0; i < d; i++) {
-            to.setRGB(left ? j : d - 1 - j, left ? d - 1 - i : i, img.getRGB(i, j));
+            px[(left ? d - 1 - i : i) * d + (left ? j : d - 1 - j)] = from[j * d + i];
          }
       }
 
+      to.setRGB(0, 0, d, d, px, 0, d);
       return to;
    }
 
-   /** The first page: big balls on blue cloth (g: the screen turned sideways). */
-   public void poster(Graphics2D g) {
-      g.setPaint(new RadialGradientPaint(764.0F, 260.0F, 690.0F, new float[]{0.0F, 0.45F, 1.0F}, new Color[]{new Color(0x3A86DC), new Color(0x1C4F92), new Color(0x0B1526)}));
-      g.fillRect(-2, -2, 1096, 516);
-      Object[][] balls = {{11, 940, 120, 88, new double[]{0.93, -0.22, 0.2, -0.16}}, {3, 640, 118, 62, new double[]{0.95, 0.2, 0.22, 0.1}}, {8, 800, 296, 168, new double[]{0.97, 0.12, -0.2, 0.05}}, {0, 1010, 430, 96, new double[]{0.93, -0.22, 0.2, -0.16}}};
-      for (Object[] b : balls) {
-         int x = (Integer)b[1];
-         int y = (Integer)b[2];
-         int r = (Integer)b[3];
-         g.setColor(new Color(3, 12, 28, 97));
-         AffineTransform t = g.getTransform();
-         g.translate(x + r * 0.2, y + r * 0.34);
-         g.rotate(0.3);
-         g.fill(new Ellipse2D.Double(-r * 1.03, -r * 0.95, r * 2.06, r * 1.9));
-         g.setTransform(t);
-         stamp(g, turned(this.sphere((Integer)b[0], Ball.unit((double[])b[4]), r * scale(g), -0.38, -0.46, null), t), x, y);
+   /**
+    * A ball in the hall: {@code m} takes a direction seen by the camera (right, down, towards it) to the ball's own.
+    * {@code light}: where the light comes from and where it shines brightest; fine: below 1 it is worked out smaller.
+    */
+   void solid(Graphics2D g, int face, double[] m, double x, double y, double r, double[] light, Color back, double fine) {
+      AffineTransform t = g.getTransform();
+      double s = scale(g);
+      BufferedImage img = turned(this.sphere(face, m, r * s * fine, light, rgb(back.getRGB()), null), t);
+      if (fine >= 1.0) {
+         stamp(g, img, x, y);
+         return;
+      }
+
+      double[] p = {x, y};
+      t.transform(p, 0, p, 0, 1);
+      double k = 1.0 / fine;
+      Object how = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      AffineTransform to = AffineTransform.getTranslateInstance(p[0] - img.getWidth() * k / 2.0, p[1] - img.getHeight() * k / 2.0);
+      to.scale(k, k);
+      g.setTransform(to);
+      g.drawImage(img, 0, 0, null);
+      g.setTransform(t);
+      if (how != null) {
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, how);
       }
    }
 
@@ -276,77 +317,297 @@ public final class Look {
    }
 
    /** The room and the empty table (g: the upright screen). */
-   public void room(Graphics2D g) {
+   public void room(Graphics2D g, Mode mode) {
       AffineTransform t = g.getTransform();
       double s = scale(g);
       int w = (int)Math.round(512 * s);
       int h = (int)Math.round(1092 * s);
-      if (this.table == null || this.table.getWidth() != w || this.table.getHeight() != h) {
-         this.table = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-         Graphics2D q = this.table.createGraphics();
-         q.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-         q.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-         q.scale(s, s);
-         paint(q);
-         q.dispose();
+      BufferedImage img = this.table(mode);
+      if (img == null || img.getWidth() != w || img.getHeight() != h) {
+         img = empty(s, w, h, mode);
+         this.keep(mode, img);
       }
 
       g.setTransform(AffineTransform.getTranslateInstance(Math.round(t.getTranslateX()), Math.round(t.getTranslateY())));
-      g.drawImage(this.table, 0, 0, null);
+      g.drawImage(img, 0, 0, null);
       g.setTransform(t);
    }
 
-   private static void paint(Graphics2D g) {
-      g.setPaint(new RadialGradientPaint(236.0F, 546.0F, 640.0F, new float[]{0.0F, 0.62F, 1.0F}, new Color[]{new Color(0x3A2F2A), new Color(0x191517), new Color(0x0C0B0D)}));
-      g.fillRect(0, 0, 512, 1092);
+   private BufferedImage table(Mode mode) {
+      synchronized (this.tables) {
+         return this.tables.get(mode);
+      }
+   }
+
+   /** Two at most: they are big. */
+   private void keep(Mode mode, BufferedImage img) {
+      synchronized (this.tables) {
+         if (this.tables.size() > 1 && !this.tables.containsKey(mode)) {
+            this.tables.clear();
+         }
+
+         this.tables.put(mode, img);
+      }
+   }
+
+   private static BufferedImage empty(double s, int w, int h, Mode mode) {
+      BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+      Graphics2D q = img.createGraphics();
+      q.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      q.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+      q.scale(s, s);
+      paint(q, mode);
+      q.dispose();
+      return img;
+   }
+
+   /** Paints the table ahead of time, away from the screen, while the first page is shown. */
+   public void prepare(double s, Mode mode) {
+      int w = (int)Math.round(512 * s);
+      int h = (int)Math.round(1092 * s);
+      BufferedImage img = this.table(mode);
+      if (this.painting || img != null && img.getWidth() == w && img.getHeight() == h) {
+         return;
+      }
+
+      this.painting = true;
+      Thread t = new Thread(() -> {
+         try {
+            this.keep(mode, empty(s, w, h, mode));
+         } finally {
+            this.painting = false;
+         }
+      }, "OSS Phone pool table");
+      t.setDaemon(true);
+      t.start();
+   }
+
+   private static void paint(Graphics2D g, Mode mode) {
+      double s = scale(g);
+      // Dark boards under the lamp.
+      BufferedImage floor = Wood.make((int)(512 * s) + 1, (int)(1092 * s) + 1, s * 0.8, 5, new Color(0x1E1512), new Color(0x3A2A20), true);
+      g.drawImage(floor, 0, 0, 513, 1093, null);
+      for (int x = 0; x < 512; x += 46) {
+         g.setColor(new Color(0, 0, 0, 120));
+         g.fill(new Rectangle2D.Double(x, 0, 1.4, 1092));
+         g.setColor(new Color(255, 220, 170, 10));
+         g.fill(new Rectangle2D.Double(x + 1.4, 0, 1, 1092));
+         for (int y = x * 37 % 300; y < 1092; y += 300) {
+            g.setColor(new Color(0, 0, 0, 110));
+            g.fill(new Rectangle2D.Double(x, y, 46, 1.3));
+         }
+      }
+
+      g.setPaint(new RadialGradientPaint(268.0F, 540.0F, 660.0F, new float[]{0.0F, 0.55F, 1.0F}, new Color[]{new Color(10, 7, 8, 40), new Color(10, 7, 8, 150), new Color(6, 5, 8, 245)}));
+      g.fillRect(0, 0, 513, 1093);
       onTable(g);
       double e = 34;
       double w = Table.W;
       double h = Table.H;
-      for (int i = 22; i > 0; i -= 2) {
-         g.setColor(new Color(0, 0, 0, 16));
-         g.fill(round(-e - i + 10, -e - i, w + 2 * e + 2 * i, h + 2 * e + 2 * i, 26 + i));
+      for (int i = 30; i > 0; i -= 2) {
+         g.setColor(new Color(0, 0, 0, 15));
+         g.fill(round(-e - i + 12, -e - i - 2, w + 2 * e + 2 * i, h + 2 * e + 2 * i, 24 + i));
       }
 
-      g.setPaint(new LinearGradientPaint((float)-e, (float)-e, (float)(w + e), (float)(h + e), new float[]{0.0F, 0.5F, 1.0F}, new Color[]{new Color(0x2A1A14), new Color(0x4B2D20), new Color(0x2A1A14)}));
-      g.fill(round(-e, -e, w + 2 * e, h + 2 * e, 26));
-      g.setColor(new Color(233, 196, 130, 140));
-      g.setStroke(new BasicStroke(1.4F));
-      g.draw(round(-e + 5, -e + 5, w + 2 * e - 10, h + 2 * e - 10, 21));
-      g.setPaint(new RadialGradientPaint((float)(w / 2), (float)(h / 2), (float)(h * 0.6), new float[]{0.06F, 0.5F, 1.0F}, new Color[]{new Color(0x2F74C4), new Color(0x1F57A0), new Color(0x143C74)}));
-      g.fill(round(-17, -17, w + 34, h + 34, 8));
-      for (double[] p : Table.POCKETS) {
-         g.setColor(new Color(0xC79F5E));
-         g.fill(disc(p[0], p[1], p[2] + 3.5));
-         g.setPaint(new RadialGradientPaint((float)p[0], (float)p[1], (float)p[2] + 1.0F, new float[]{0.0F, 0.8F, 1.0F}, new Color[]{Color.BLACK, new Color(0x060709), new Color(0x16181B)}));
-         g.fill(disc(p[0], p[1], p[2] + 0.5));
+      RoundRectangle2D frame = round(-e, -e, w + 2 * e, h + 2 * e, 24);
+      Rectangle2D inside = new Rectangle2D.Double(-17, -17, w + 34, h + 34);
+      rails(g, s, frame, inside);
+      cloth(g, s, inside, mode);
+      Area felt = new Area();
+      for (double[] p : mode.pockets ? Table.CUSHIONS : Table.CLOSED) {
+         cushion(g, p, mode);
+         felt.add(new Area(path(p)));
       }
 
-      for (double[] p : Table.CUSHIONS) {
-         Path2D s = path(p);
-         for (int i = 4; i > 0; i--) {
-            g.setColor(new Color(0, 0, 0, 22));
-            g.setStroke(new BasicStroke(i * 2.4F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(s);
-         }
-
-         g.setColor(new Color(0x1D5298));
-         g.fill(s);
-         g.setColor(new Color(170, 210, 255, 115));
-         g.setStroke(new BasicStroke(1.5F));
-         g.draw(new Line2D.Double(p[2], p[3], p[4], p[5]));
+      for (double[] p : mode.pockets ? Table.POCKETS : new double[0][]) {
+         pocket(g, p, frame, inside, felt, mode);
       }
 
-      g.setColor(new Color(240, 210, 150, 230));
+      // Inlays of mother-of-pearl.
       for (double q : new double[]{0.25, 0.5, 0.75}) {
-         g.fill(disc(w * q, -26, 2));
-         g.fill(disc(w * q, h + 26, 2));
+         inlay(g, w * q, -25.5);
+         inlay(g, w * q, h + 25.5);
       }
 
       for (int q : new int[]{1, 2, 3, 5, 6, 7}) {
-         g.fill(disc(-26, h * q / 8, 2));
-         g.fill(disc(w + 26, h * q / 8, 2));
+         inlay(g, -25.5, h * q / 8);
+         inlay(g, w + 25.5, h * q / 8);
       }
+   }
+
+   private static void rails(Graphics2D g, double s, RoundRectangle2D frame, Rectangle2D inside) {
+      double e = 34;
+      double w = Table.W;
+      double h = Table.H;
+      Shape clip = g.getClip();
+      Color dark = new Color(0x3A170E);
+      Color light = new Color(0x86432A);
+      BufferedImage along = Wood.make((int)(60 * s), (int)((h + 2 * e) * s), s, 11, dark, light, true);
+      BufferedImage across = Wood.make((int)((w + 2 * e) * s), (int)(60 * s), s, 23, dark, light, false);
+      g.clip(frame);
+      g.drawImage(along, (int)-e, (int)-e, 60, (int)(h + 2 * e), null);
+      g.drawImage(along, (int)(w + e) - 60, (int)-e, 60, (int)(h + 2 * e), null);
+      Shape all = g.getClip();
+      // The short sides, mitred at the corners.
+      for (int side = 0; side < 2; side++) {
+         double y = side == 0 ? -e : h + e;
+         double in = side == 0 ? 60 : -60;
+         g.setClip(all);
+         g.clip(path(new double[]{-e, y, w + e, y, w + e - 60, y + in, -e + 60, y + in}));
+         g.drawImage(across, (int)-e, (int)(side == 0 ? -e : h + e - 60), (int)(w + 2 * e), 60, null);
+      }
+
+      g.setClip(all);
+      // Rounded off towards the outside, polished on top.
+      for (int i = 0; i < 7; i++) {
+         g.setColor(new Color(0, 0, 0, 120 - i * 17));
+         g.setStroke(new BasicStroke(1.2F));
+         g.draw(round(-e + i * 0.9, -e + i * 0.9, w + 2 * e - i * 1.8, h + 2 * e - i * 1.8, 24 - i * 0.9));
+      }
+
+      g.setColor(new Color(255, 214, 170, 90));
+      g.setStroke(new BasicStroke(1.6F));
+      g.draw(round(-e + 7.5, -e + 7.5, w + 2 * e - 15, h + 2 * e - 15, 17));
+      g.setPaint(new RadialGradientPaint((float)(w * 0.5), (float)(h * 0.5), (float)(h * 0.62), new float[]{0.0F, 0.45F, 1.0F}, new Color[]{new Color(255, 205, 150, 60), new Color(255, 205, 150, 34), new Color(0, 0, 0, 90)}));
+      g.fill(frame);
+      // The strip that holds the cloth.
+      g.setColor(new Color(0x160A07));
+      g.fill(new Rectangle2D.Double(inside.getX() - 1.6, inside.getY() - 1.6, inside.getWidth() + 3.2, inside.getHeight() + 3.2));
+      g.setClip(clip);
+   }
+
+   private static Color shade(Color c, double k, int alpha) {
+      return new Color(byteOf(c.getRed() * k), byteOf(c.getGreen() * k), byteOf(c.getBlue() * k), alpha);
+   }
+
+   private static void cloth(Graphics2D g, double s, Rectangle2D inside, Mode mode) {
+      double w = Table.W;
+      double h = Table.H;
+      g.setPaint(new RadialGradientPaint((float)(w / 2), (float)(h / 2), (float)(h * 0.58), new float[]{0.0F, 0.45F, 1.0F}, new Color[]{mode.light, mode.cloth, mode.dark}));
+      g.fill(inside);
+      // Fibres, too fine to be seen one by one.
+      int pw = (int)(inside.getWidth() * s);
+      int ph = (int)(inside.getHeight() * s);
+      BufferedImage nap = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_ARGB);
+      java.util.Random r = new java.util.Random(7);
+      int[] px = new int[pw * ph];
+      for (int i = 0; i < px.length; i++) {
+         int a = r.nextInt(34);
+         px[i] = (a & 1) == 0 ? a >> 1 << 24 | 0xFFFFFF : a >> 1 << 24;
+      }
+
+      nap.setRGB(0, 0, pw, ph, px, 0, pw);
+
+      g.drawImage(nap, new AffineTransform(inside.getWidth() / pw, 0, 0, inside.getHeight() / ph, inside.getX(), inside.getY()), null);
+      g.setColor(new Color(255, 255, 255, 46));
+      g.setStroke(new BasicStroke(1.5F));
+      if (mode.pockets) {
+         g.draw(new Line2D.Double(0, Table.LINE, w, Table.LINE));
+      }
+
+      if (mode == Mode.SNOOKER) {
+         g.draw(new java.awt.geom.Arc2D.Double(w / 2 - 62, Table.LINE - 62, 124, 124, 180, 180, java.awt.geom.Arc2D.OPEN));
+         g.setColor(new Color(255, 255, 255, 110));
+         for (int n = 7; n <= 12; n++) {
+            g.fill(disc(Rules.spot(n)[0], Rules.spot(n)[1], 2.4));
+         }
+
+         return;
+      }
+
+      g.setColor(new Color(255, 255, 255, 90));
+      g.fill(disc(w / 2, mode.pockets ? Table.LINE : h * 0.76, 2.6));
+      g.fill(disc(w / 2, h * 0.25, 2.6));
+      if (!mode.pockets) {
+         g.fill(disc(w / 2, h * 0.5, 2.6));
+      }
+   }
+
+   /** One cushion: it rises from the frame to its nose, and throws a shadow on the cloth. */
+   private static void cushion(Graphics2D g, double[] p, Mode mode) {
+      Path2D shape = path(p);
+      // p: the back, the nose, the nose, the back.
+      double nx = Math.abs(p[2] - p[4]) < 0.01 ? Math.signum(p[2] - p[0]) : 0.0;
+      double ny = nx == 0.0 ? Math.signum(p[3] - p[1]) : 0.0;
+      Shape clip = g.getClip();
+      for (int i = 6; i > 0; i--) {
+         AffineTransform t = g.getTransform();
+         g.translate(nx * i * 1.1 + 0.8, ny * i * 1.1 - 0.4);
+         g.setColor(new Color(0, 8, 24, 26));
+         g.fill(shape);
+         g.setTransform(t);
+      }
+
+      float bx = (float)p[0];
+      float by = (float)p[1];
+      g.setPaint(new LinearGradientPaint(bx, by, bx + (float)(nx * 17.0), by + (float)(ny * 17.0), new float[]{0.0F, 0.18F, 0.7F, 0.86F, 1.0F}, new Color[]{shade(mode.dark, 0.84, 255), shade(mode.cloth, 0.8, 255), shade(mode.cloth, 1.12, 255), shade(mode.light, 1.12, 255), shade(mode.cloth, 0.77, 255)}));
+      g.fill(shape);
+      g.clip(shape);
+      // The ends turn away from the lamp.
+      g.setStroke(new BasicStroke(5.0F));
+      g.setColor(shade(mode.dark, 0.35, 90));
+      g.draw(new Line2D.Double(p[0], p[1], p[2], p[3]));
+      g.draw(new Line2D.Double(p[4], p[5], p[6], p[7]));
+      g.setClip(clip);
+   }
+
+   /** A hole cut through the cloth right where the cushions end, set in brass on the wooden side. */
+   private static void pocket(Graphics2D g, double[] p, RoundRectangle2D frame, Rectangle2D inside, Area cushions, Mode mode) {
+      double x = p[0];
+      double y = p[1];
+      double r = p[2];
+      boolean corner = r > 20;
+      double rim = corner ? 6.5 : 4.6;
+      double dx = Table.W / 2 - x;
+      double dy = corner ? Table.H / 2 - y : 0.0;
+      dy = Math.signum(dy);
+      dx = Math.signum(dx);
+      double n = Math.hypot(dx, dy);
+      dx /= n;
+      dy /= n;
+      Shape clip = g.getClip();
+      // Cloth goes over the edge and down: darker the nearer to the hole.
+      Area lip = new Area(disc(x, y, r + 5));
+      lip.intersect(new Area(inside));
+      lip.subtract(cushions);
+      g.clip(lip);
+      for (int i = 5; i > 0; i--) {
+         g.setColor(shade(mode.dark, 0.35, 42));
+         g.fill(disc(x, y, r + i));
+      }
+
+      g.setClip(clip);
+      Area brass = new Area(disc(x, y, r + rim));
+      brass.subtract(new Area(inside));
+      brass.intersect(new Area(frame));
+      g.setPaint(new LinearGradientPaint((float)(x - r - rim), (float)(y - r - rim), (float)(x + r + rim), (float)(y + r + rim), new float[]{0.0F, 0.3F, 0.5F, 0.72F, 1.0F}, new Color[]{new Color(0x8A6430), new Color(0xF3D491), new Color(0xB58743), new Color(0xF0CF8A), new Color(0x7A5526)}));
+      g.fill(brass);
+      g.setColor(new Color(40, 20, 8, 200));
+      g.setStroke(new BasicStroke(1.0F));
+      g.draw(brass);
+      Ellipse2D hole = disc(x, y, r);
+      g.setColor(new Color(0x2B1A12));
+      g.fill(hole);
+      g.clip(hole);
+      // From above the far wall of the hole can be seen, and nothing below it.
+      for (int i = 0; i < 6; i++) {
+         g.setColor(new Color(0, 0, 0, 95));
+         g.fill(disc(x + dx * (3.5 + i * 0.5), y + dy * (3.5 + i * 0.5), r - i * 0.6));
+      }
+
+      g.setClip(clip);
+      g.setColor(new Color(0, 0, 0, 170));
+      g.setStroke(new BasicStroke(1.3F));
+      g.draw(hole);
+   }
+
+   private static void inlay(Graphics2D g, double x, double y) {
+      Path2D d = path(new double[]{x, y - 4.2, x + 2.7, y, x, y + 4.2, x - 2.7, y});
+      g.setColor(new Color(0, 0, 0, 120));
+      g.setStroke(new BasicStroke(1.6F));
+      g.draw(d);
+      g.setPaint(new LinearGradientPaint((float)x - 3, (float)y - 4, (float)x + 3, (float)y + 4, new float[]{0.0F, 0.5F, 1.0F}, new Color[]{new Color(0xFFFFFF), new Color(0xDCE8F2), new Color(0xF6E6D8)}));
+      g.fill(d);
    }
 
    /** The cue behind the white ball, its tip {@code gap} away (g: on the table). */

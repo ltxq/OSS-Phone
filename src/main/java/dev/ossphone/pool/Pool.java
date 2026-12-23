@@ -64,6 +64,7 @@ public final class Pool {
    // Asking somebody.
    private UUID asking;
    private String askId;
+   private Mode askMode = Mode.EIGHT;
    private long askAt;
    private long linkedAt;
    private boolean ringing;
@@ -71,11 +72,14 @@ public final class Pool {
    // Being asked.
    private UUID asker;
    private String askerId;
+   private Mode askerMode = Mode.EIGHT;
    private long askedAt;
    private String declined = "";
    private long notedAt;
    private long now;
    private long drawnAt;
+   private long seenAt;
+   private long timeAt;
    private long lastNanos;
    private int revision;
 
@@ -101,9 +105,23 @@ public final class Pool {
       return this.game;
    }
 
+   /** Against the bot, or alone where the game is for one. */
+   public synchronized void play(Mode mode, int level) {
+      this.begin(mode, level, null);
+   }
+
+   /** The coach shows how it is done. */
+   public synchronized void learn(Lesson lesson) {
+      this.begin(lesson.mode, 1, lesson);
+   }
+
    public synchronized void playBot(int level) {
+      this.begin(Mode.EIGHT, level, null);
+   }
+
+   private void begin(Mode mode, int level, Lesson lesson) {
       this.leave();
-      this.game = new Game(0, null, level);
+      this.game = new Game(0, null, level, mode, lesson);
       this.game.ears = this.ears;
       this.game.next();
       this.revision++;
@@ -122,7 +140,12 @@ public final class Pool {
    }
 
    public synchronized void ask(UUID who) {
+      this.ask(who, Mode.EIGHT);
+   }
+
+   public synchronized void ask(UUID who, Mode mode) {
       this.stopAsking();
+      this.askMode = mode;
       this.asking = this.line.now(who);
       this.askId = UUID.randomUUID().toString();
       this.now = this.askAt = this.clock.getAsLong();
@@ -167,6 +190,11 @@ public final class Pool {
       return this.asker == null ? null : this.line.name(this.asker);
    }
 
+   /** Which game they want to play. */
+   public synchronized Mode askerMode() {
+      return this.askerMode;
+   }
+
    public synchronized void answer(boolean yes) {
       UUID from = this.asker;
       if (from == null) {
@@ -177,7 +205,7 @@ public final class Pool {
       if (yes) {
          this.stopAsking();
          this.leave();
-         this.start(from, this.askerId, false);
+         this.start(from, this.askerId, false, this.askerMode);
          this.send(from, "yes", this.id);
       } else {
          this.declined = this.askerId;
@@ -246,9 +274,11 @@ public final class Pool {
    }
 
    public synchronized int stateHash() {
+      this.seenAt = this.clock.getAsLong();
       int h = this.revision;
       Game g = this.game;
       if (g != null) {
+         h = 31 * h + (g.timed() ? (int)(g.left * 5.0) : 0) + (g.mode.solo() ? (int)(g.elapsed * 10.0) : 0) + (g.lesson == null ? 0 : g.lesson.hash());
          h = 31 * h + (g.moving() ? (int)(System.nanoTime() / 8_000_000L) : 0);
          h = 31 * h + Double.hashCode(g.aim) + Double.hashCode(g.power) * 7 + Double.hashCode(g.spinX) * 11 + Double.hashCode(g.spinY) * 13;
          h = 31 * h + Double.hashCode(g.balls.get(0).x) + Double.hashCode(g.balls.get(0).y) * 3 + g.phase.ordinal() + g.moves * 17;
@@ -283,6 +313,7 @@ public final class Pool {
             this.game.finish();
          }
 
+         this.timeOn();
          this.askOn();
          if (this.asker != null && this.now - this.askedAt > 10_000L) {
             this.asker = null;
@@ -296,6 +327,23 @@ public final class Pool {
 
       if (!say.isEmpty() && !this.line.watching()) {
          say.forEach(n -> this.line.notify(n[0], n[1]));
+      }
+   }
+
+   /** Against the bot the time stands still while nobody looks, and with a friend while their phone is not there. */
+   private void timeOn() {
+      double dt = Math.max(0.0, Math.min(1.0, (this.now - this.timeAt) / 1000.0));
+      this.timeAt = this.now;
+      if (this.game == null || this.gone) {
+         return;
+      }
+
+      if (this.friend == null ? this.now - this.seenAt < 600L : !this.friendAway() && this.line.linked(this.friend)) {
+         int turn = this.game.turn;
+         this.game.pass(dt);
+         if (this.game.turn != turn) {
+            this.revision++;
+         }
       }
    }
 
@@ -325,7 +373,12 @@ public final class Pool {
 
       if (this.now - this.hereAt > HERE_MS) {
          this.hereAt = this.now;
-         this.send(this.asking, "invite", this.askId);
+         JsonObject d = new JsonObject();
+         d.addProperty("k", "pool");
+         d.addProperty("a", "invite");
+         d.addProperty("g", this.askId);
+         d.addProperty("mode", this.askMode.name());
+         this.line.send(this.asking, d);
       }
 
       if (!this.ringing && this.now - this.linkedAt > 12_000L) {
@@ -375,17 +428,18 @@ public final class Pool {
       JsonObject d = new JsonObject();
       d.addProperty("n", this.game.moves);
       d.addProperty("again", this.game.again[this.game.me]);
+      d.addProperty("timed", true);
       this.send("here", d);
    }
 
-   private void start(UUID with, String id, boolean host) {
+   private void start(UUID with, String id, boolean host, Mode mode) {
       this.friend = with;
       this.id = id;
       this.host = host;
       this.gone = false;
       this.heardAt = this.now;
       this.hereAt = 0L;
-      this.game = new Game(host ? 0 : 1, this.line.name(with), 0);
+      this.game = new Game(host ? 0 : 1, this.line.name(with), 0, mode, null);
       this.game.ears = this.ears;
       this.game.settled = () -> this.send("state", this.game.state());
       if (host) {
@@ -419,6 +473,8 @@ public final class Pool {
       d.addProperty("k", "pool");
       d.addProperty("a", what);
       d.addProperty("g", id);
+      // This phone knows all the games, older ones only eight-ball.
+      d.addProperty("modes", true);
       this.line.send(to, d);
    }
 
@@ -434,19 +490,26 @@ public final class Pool {
       }
 
       if (what.equals("invite")) {
-         this.invited(from, g);
+         this.invited(from, g, d.has("mode") ? Mode.of(d.get("mode").getAsString()) : Mode.EIGHT);
          return;
       }
 
       if (from.equals(this.asking) && g.equals(this.askId)) {
          switch (what) {
-            case "ring" -> this.ringing = true;
+            case "ring" -> {
+               this.ringing = true;
+               if (this.askMode != Mode.EIGHT && !d.has("modes")) {
+                  // An older phone would put up a table for eight-ball.
+                  this.send(from, "bye", this.askId);
+                  this.refuse(this.line.name(from) + " needs a newer OSS Phone for " + this.askMode.label);
+               }
+            }
             case "yes" -> {
                UUID with = this.asking;
                this.asking = null;
                this.leave();
-               this.start(with, g, true);
-               this.note(from, "Let's play Pool");
+               this.start(with, g, true, d.has("modes") ? this.askMode : Mode.EIGHT);
+               this.note(from, "Let's play " + this.game.mode.label);
             }
             case "no" -> this.refuse(this.line.name(from) + " can't play now");
             case "busy" -> this.refuse(this.line.name(from) + " is in a game");
@@ -475,10 +538,11 @@ public final class Pool {
          case "state" -> {
             int round = game.round;
             if (game.take(d) && (game.mine() || game.phase == Game.Phase.OVER && game.round == round)) {
-               this.note(from, game.mine() ? "Your turn in Pool" : game.winner == game.me ? "You win" : "Won the game of Pool");
+               this.note(from, game.mine() ? "Your turn in " + game.mode.label : game.winner == game.me ? "You win" : "Won the game of " + game.mode.label);
             }
          }
          case "here" -> {
+            game.friendTimed = d.has("timed") && d.get("timed").getAsBoolean();
             boolean again = d.get("again").getAsBoolean();
             if (game.phase == Game.Phase.OVER && again != game.again[1 - game.me] && d.get("n").getAsInt() == game.moves) {
                game.again[1 - game.me] = again;
@@ -495,7 +559,7 @@ public final class Pool {
       this.revision++;
    }
 
-   private void invited(UUID from, String g) {
+   private void invited(UUID from, String g, Mode mode) {
       if (from.equals(this.friend) && g.equals(this.id)) {
          // The answer got lost.
          this.send(from, "yes", g);
@@ -508,17 +572,18 @@ public final class Pool {
          if (g.compareTo(this.askId) < 0) {
             this.asking = null;
             this.leave();
-            this.start(from, g, false);
+            this.start(from, g, false, mode);
             this.send(from, "yes", g);
          }
       } else {
          if (this.asker == null || !g.equals(this.askerId)) {
             this.asker = from;
             this.askerId = g;
+            this.askerMode = mode;
             this.revision++;
             if (this.now - this.notedAt > 8000L) {
                this.notedAt = this.now;
-               this.note(from, "Wants to play Pool with you");
+               this.note(from, "Wants to play " + mode.label + " with you");
             }
          }
 

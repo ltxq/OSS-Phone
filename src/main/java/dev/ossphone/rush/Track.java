@@ -45,6 +45,13 @@ public final class Track {
    private final Warden warden;
    private final Sparks sparks = new Sparks();
    private double trail;
+   /** Seconds since a firework rocket was lit for the elytra, or less than 0. */
+   private double rocket = -1.0;
+   private int blasts;
+   /** Bangs that were not heard yet. */
+   public int bangs;
+   private static final double[][] STARS = {{0.95, 0.0, 12.0, 17.0}, {1.45, -5.0, 10.5, 20.0}, {1.85, 5.5, 11.5, 21.0}};
+   private static final String[][] STAR_COLORS = {{"FFD84A", "FF8A2A", "FFFFFF"}, {"5EC8FF", "8E6BFF", "FFFFFF"}, {"FF5E8A", "7FE07A", "FFFFFF"}};
    /** The camera steps back while something is right behind the player. */
    private float chased;
    private final Map<String, Tex> textures = new HashMap<>();
@@ -164,7 +171,7 @@ public final class Track {
          shake += (float)(Math.sin(now * 80.0) * 0.045 * (1.0 - fright / 0.9));
       }
 
-      this.r.camera(x * (0.8F + 0.2F * ease) - (float)Math.sin(yaw) * away + shake, this.eyeY * 0.75F + high, z - (float)Math.cos(yaw) * away, yaw, 0.3F - ease * 0.2F, 285.0F);
+      this.r.camera(x * (0.8F + 0.2F * ease) - (float)Math.sin(yaw) * away + shake, this.eyeY * 0.75F + high, z - (float)Math.cos(yaw) * away, yaw, 0.3F - ease * 0.2F, 285.0F - this.boost());
       Place here = Place.at(run.z);
       this.r.begin(here.sky, here.haze, here.fogFrom, here.fogTo);
       if (here == Place.END) {
@@ -244,9 +251,93 @@ public final class Track {
       return all;
    }
 
+   /** The rocket that carries the player up, as in the game: lit in the hand, a tail of sparks, and stars in the sky. */
+   public void launch(Run run) {
+      this.rocket = 0.0;
+      this.blasts = 0;
+      double pace = Run.speed(run.z);
+      Sparks s = this.sparks;
+      for (int i = 0; i < 26; i++) {
+         s.add(run.x + s.any(0.4), run.y + 0.4, run.z + s.any(0.4), 0.16 + s.random.nextDouble() * 0.14, 0.7, row("particle/generic_", 7, 0, i % 2 == 0 ? "FFFFFF" : "C8C8C8")).speed(s.any(3.0), s.any(0.8), pace * 0.8 + s.any(3.0)).falls(0.0, 2.0);
+      }
+   }
+
+   /** The picture widens while the rocket pushes. */
+   private float boost() {
+      if (this.rocket < 0.0 || this.rocket > 1.5) {
+         return 0.0F;
+      }
+
+      double k = Math.min(1.0, this.rocket * 5.0) * Math.min(1.0, (1.5 - this.rocket) / 0.7);
+      return (float)(62.0 * k * k * (3.0 - 2.0 * k));
+   }
+
+   private void rocket(Run run, double dt) {
+      if (this.rocket < 0.0 || dt <= 0.0) {
+         return;
+      }
+
+      this.rocket += dt;
+      double pace = Run.speed(run.z);
+      Sparks s = this.sparks;
+      if (this.rocket < 1.1 && run.flying()) {
+         // The tail: the more pictures a second, the fewer each time.
+         int n = (int)(dt * 130.0 + s.random.nextDouble());
+         for (int i = 0; i < n; i++) {
+            s.add(run.x + 0.35 + s.any(0.12), run.y + 0.7 + s.any(0.12), run.z - 0.5 - s.random.nextDouble() * 0.5, 0.09 + s.random.nextDouble() * 0.08, 0.45 + s.random.nextDouble() * 0.3, row("particle/spark_", 7, 0, i % 3 == 0 ? "FFFFFF" : i % 3 == 1 ? "FFE08A" : "FFA94A"))
+               .speed(s.any(1.3), -1.2 + s.any(1.0), pace * 0.6).falls(2.0, 1.0).light(1.6);
+         }
+
+         this.r.sprite(this.tex("item/firework_rocket"), 1.3F, (float)(run.x + 0.42), (float)(run.y + 1.0 + Math.sin(this.rocket * 40.0) * 0.03), (float)(run.z - this.origin) + 0.3F, 0.34F, 0.0F, 0.0F, 1.0F);
+      }
+
+      for (int i = 0; i < STARS.length; i++) {
+         double[] star = STARS[i];
+         // Each climbs for a while before it opens.
+         double t = this.rocket - (star[0] - 0.7);
+         if (t > 0.0 && t < 0.7) {
+            double k = t / 0.7;
+            double sx = run.x * (1.0 - k) + star[1] * k;
+            double sy = run.y + 1.0 + (star[2] - run.y - 1.0) * (1.0 - (1.0 - k) * (1.0 - k));
+            double sz = run.z + 1.0 + (star[3] - 1.0) * k;
+            this.r.sprite(this.tex("item/firework_rocket"), 1.3F, (float)sx, (float)sy, (float)(sz - this.origin), 0.3F, 0.0F, 0.0F, 1.0F);
+            if (s.random.nextDouble() < dt * 60.0) {
+               s.add(sx, sy - 0.3, sz, 0.12, 0.5, row("particle/spark_", 7, 0, "FFE9B0")).speed(s.any(0.4), -1.0, pace * 0.9).light(1.6);
+            }
+         }
+
+         if (this.rocket >= star[0] && this.blasts == i) {
+            this.blasts++;
+            this.bangs++;
+            this.star(star[1], star[2], run.z + star[3], pace, STAR_COLORS[i]);
+         }
+      }
+
+      if (this.rocket > 4.0) {
+         this.rocket = -1.0;
+      }
+   }
+
+   /** A ball of sparks that opens quickly, hangs for a moment and sinks. */
+   private void star(double x, double y, double z, double pace, String[] colors) {
+      Sparks s = this.sparks;
+      s.add(x, y, z, 2.6, 0.16, "particle/flash#" + colors[0]).speed(0.0, 0.0, pace).light(1.6);
+      int n = 84;
+      for (int i = 0; i < n; i++) {
+         // Evenly over a ball.
+         double h = 1.0 - 2.0 * (i + 0.5) / n;
+         double r = Math.sqrt(1.0 - h * h);
+         double a = i * 2.39996;
+         double v = i % 4 == 0 ? 6.0 : 11.0;
+         s.add(x, y, z, 0.27 + s.random.nextDouble() * 0.1, 1.1 + s.random.nextDouble() * 0.6, row("particle/spark_", 7, 0, colors[i % 4 == 0 ? 2 : i % 2])).speed(Math.cos(a) * r * v, h * v, Math.sin(a) * r * v * 0.6).along(pace).falls(1.6, 2.3).light(1.2);
+      }
+   }
+
    /** @param chased the camera stands where it stands during a chase */
    public void clear(boolean chased) {
       this.sparks.clear();
+      this.rocket = -1.0;
+      this.bangs = 0;
       this.chased = chased ? 1.0F : 0.0F;
    }
 
@@ -445,6 +536,7 @@ public final class Track {
          }
       }
 
+      this.rocket(run, dt);
       if (this.skin()) {
          this.runner.draw(this.skin, this.slim, x, y, z, pose, this.mover.spread > 0.03F ? this.tex("entity/equipment/wings/elytra") : null, this.mover.spread, (float)Math.sin(now * 5.0) * 0.07F);
       }

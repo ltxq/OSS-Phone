@@ -1,15 +1,21 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.OssConfig;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
 import dev.ossphone.os.Device;
+import dev.ossphone.os.Fx;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import dev.ossphone.pool.Ball;
+import dev.ossphone.pool.Coach;
 import dev.ossphone.pool.Game;
+import dev.ossphone.pool.Hall;
+import dev.ossphone.pool.Lesson;
 import dev.ossphone.pool.Look;
+import dev.ossphone.pool.Mode;
 import dev.ossphone.pool.Pool;
 import dev.ossphone.pool.Table;
 import java.awt.AlphaComposite;
@@ -22,16 +28,17 @@ import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
-import java.awt.image.BufferedImage;
+import java.awt.geom.Path2D;
 import java.util.List;
 import java.util.UUID;
 
-/** Eight-ball against the bot or a friend. The phone is turned sideways for it. */
+/** Cue Sports: several games with balls and a cue, against the bot, a friend or the clock. The phone is turned sideways for it. */
 public final class PoolApp implements PhoneApp {
    private static final Color INK = new Color(0xF4EFE6);
    private static final Color FAINT = new Color(255, 255, 255, 140);
    private static final Color GOLD = new Color(0xF2CF8D);
    private static final String[] LEVELS = {"Easy", "Normal", "Hard"};
+   private static final int[] COUNTS = {5, 9, 15};
    private static final float MID = PhoneOS.LW / 2.0F;
    private static final float LEFT = 88.0F;
    /** The power groove, and what of the screen belongs to it. */
@@ -45,13 +52,34 @@ public final class PoolApp implements PhoneApp {
 
    private enum Page { HOME, FRIENDS, GAME }
 
-   private enum Drag { NONE, POWER, AIM, PLACE, SPIN, LIST }
+   private enum Drag { NONE, POWER, AIM, PLACE, SPIN, LIST, MUSIC, PAGE }
 
    private final Hits hits = new Hits();
    private Look look;
-   private BufferedImage poster;
+   private Hall hall;
+   /** The page that is turned to, and how far that has come. */
+   private int at;
+   private float place;
+   private float placeFrom;
+   private int left = -1;
+   private float flightFrom;
+   private long flightAt;
+   private boolean sharp;
+   private long sceneAt;
+   private long scrolledAt;
+   // The coach.
+   private Lesson lessonWas;
+   private Lesson spoken;
+   private double spokeWas = -1.0;
+   private long spokeAt;
+   /** The ball the cue points at, or -1. */
+   private int aimed = -1;
+   private final int[] scoreWas = new int[2];
+   private int bestWas;
    private Page page = Page.HOME;
    private int level = 1;
+   /** Speed run: which of {@link #COUNTS}. */
+   private int count = 1;
    private boolean spinOpen;
    private boolean leaving;
    /** The player has shot once: they know how. */
@@ -70,6 +98,92 @@ public final class PoolApp implements PhoneApp {
    private boolean onButton;
    private boolean wasLandscape;
    private long soundAt;
+   private final dev.ossphone.pool.Lounge lounge = new dev.ossphone.pool.Lounge();
+   private int musicBefore = 6;
+   // What moves besides the balls.
+   private final Fx under = new Fx();
+   private final Fx fx = new Fx();
+   private long awakeUntil;
+   private long pageAt;
+   private Page shown;
+   private long rackAt;
+   private Game racked;
+   private Game.Phase phaseWas;
+   private final boolean[] outWas = new boolean[16];
+   private final double[][] was = new double[16][2];
+   private String sheetWas;
+   private boolean sheetSeen;
+   private long sheetAt;
+   private float rise;
+
+   private static Color color(Game game, int n) {
+      return Look.color(game.mode.face(n, game.turn));
+   }
+
+   /** Draws on for so long. */
+   private void wake(double seconds) {
+      this.awakeUntil = Math.max(this.awakeUntil, System.nanoTime() + (long)(seconds * 1.0E9));
+   }
+
+   /** Sparks at a pocket, trails behind quick balls, paper for the winner. */
+   private void effects(Game game) {
+      boolean fresh = this.racked != game || this.phaseWas == Game.Phase.OVER && game.phase != Game.Phase.OVER;
+      if (fresh) {
+         this.racked = game;
+         this.rackAt = game.broken ? 0L : System.nanoTime();
+         this.fx.clear();
+         this.under.clear();
+         this.wake(1.0);
+      } else if (this.phaseWas != Game.Phase.OVER && game.phase == Game.Phase.OVER && game.winner == game.me) {
+         this.fx.paper(PhoneOS.LW, PhoneOS.LH);
+         if (game.mode.solo()) {
+            this.bestWas = OssConfig.get().poolBest(game.level);
+            OssConfig.get().poolDone(game.level, (int)(game.elapsed * 10.0));
+         }
+      }
+
+      for (int p = 0; p < 2; p++) {
+         int more = game.score[p] - this.scoreWas[p];
+         if (!fresh && more != 0) {
+            this.fx.text(0.0, p == game.me ? 250.0 : PhoneOS.LW - 250.0, 104.0, (more > 0 ? "+" : "\u2212") + Math.abs(more), more > 0 ? GOLD : new Color(0xFF8A7A));
+         }
+
+         this.scoreWas[p] = game.score[p];
+      }
+
+      this.phaseWas = game.phase;
+      for (Ball b : game.balls()) {
+         double x = screenX(b.y);
+         double y = screenY(b.x);
+         double[] w = this.was[b.n];
+         if (!fresh) {
+            double d = Math.hypot(x - w[0], y - w[1]);
+            if (b.out && !this.outWas[b.n]) {
+               Color c = color(game, b.n);
+               this.fx.ring(0.05, x, y, 10.0, 46.0, 0.5, b.n == 0 ? new Color(0xFF5A4A) : c.brighter());
+               this.fx.sparks(0.05, x, y, 18, 190.0, 5.0, c.brighter(), Color.WHITE, GOLD);
+               if (b.n == 0) {
+                  this.fx.text(0.1, x < MID ? x + 60.0 : x - 60.0, Math.max(120.0, y), "Oops", new Color(0xFF8A7A));
+               }
+            } else if (!b.out && game.phase == Game.Phase.ROLL && d > 4.0 && d < 90.0) {
+               this.under.streak(w[0], w[1], x, y, Table.R * Look.K * 1.5, color(game, b.n));
+            }
+         }
+
+         this.outWas[b.n] = b.out;
+         w[0] = x;
+         w[1] = y;
+      }
+   }
+
+   /** The table's places on the screen turned sideways. */
+   private static double screenX(double tableY) {
+      return Look.SIDE + (Table.H - tableY) * Look.K;
+   }
+
+   private static double screenY(double tableX) {
+      return Look.TOP + tableX * Look.K;
+   }
 
    private static Pool pool() {
       return Comms.get().pool();
@@ -141,7 +255,7 @@ public final class PoolApp implements PhoneApp {
       if (g != null && !g.bot() && g.phase != Game.Phase.OVER && !pool().friendLeft()) {
          this.leaving = true;
       } else {
-         if (g != null && (!g.bot() || g.phase == Game.Phase.OVER)) {
+         if (g != null && (!g.bot() || g.phase == Game.Phase.OVER || g.lesson != null)) {
             pool().leave();
          }
 
@@ -151,7 +265,41 @@ public final class PoolApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      return 31 * (31 * pool().stateHash() + this.hits.revision()) + this.page.ordinal() * 7 + (this.spinOpen ? 1 : 0) + (this.leaving ? 2 : 0) + Math.round(this.scroll) * 131;
+      // Asked for all the time the app is to be seen; a table on which nothing moves is not drawn.
+      this.music();
+      return 31 * (31 * pool().stateHash() + this.hits.revision()) + this.page.ordinal() * 7 + (this.spinOpen ? 1 : 0) + (this.leaving ? 2 : 0) + Math.round(this.scroll) * 131 + this.at * 37 + OssConfig.get().poolMusic() * 1009 + this.lounge.now().hashCode()
+         + (this.fx.busy() || this.under.busy() || System.nanoTime() < this.awakeUntil ? (int)(System.nanoTime() / 8_000_000L) : 0);
+   }
+
+   /** A puff where the cue hits. */
+   private void chalk(double force) {
+      Game game = pool().game();
+      if (game != null) {
+         Ball white = game.balls().get(0);
+         double x = screenX(white.y);
+         double y = screenY(white.x);
+         this.fx.sparks(0.0, x, y, 6 + (int)(10.0 * force), 60.0 + 120.0 * force, 4.0, new Color(0x9CC8FF), Color.WHITE);
+         this.fx.ring(0.0, x, y, 8.0, 20.0 + 26.0 * force, 0.3, new Color(255, 255, 255, 170));
+      }
+   }
+
+   private void music() {
+      int loud = OssConfig.get().poolMusic();
+      if (loud > 0) {
+         Device.get().music(this.lounge.play(System.nanoTime()).sound(), loud / 10.0F);
+      } else {
+         Device.get().music(null, 0.0F);
+      }
+   }
+
+   /** On or off, as loud as before. */
+   private void switchMusic() {
+      int loud = OssConfig.get().poolMusic();
+      if (loud > 0) {
+         this.musicBefore = loud;
+      }
+
+      OssConfig.get().setPoolMusic(loud > 0 ? 0 : this.musicBefore, true);
    }
 
    private void hear(Table.Sound s, double force) {
@@ -164,11 +312,15 @@ public final class PoolApp implements PhoneApp {
       this.soundAt = now;
       float v = (float)Math.sqrt(Math.min(1.0, force));
       switch (s) {
-         case CUE -> Device.get().sound("block.bamboo_wood.hit", 0.5F + 0.4F * v, 1.5F);
+         case CUE -> {
+            this.chalk(force);
+            Device.get().sound("block.bamboo_wood.hit", 0.5F + 0.4F * v, 1.5F);
+         }
          case BALL -> Device.get().sound("block.bone_block.place", 0.75F * v, 1.75F + 0.2F * v);
          case RAIL -> Device.get().sound("block.wool.hit", 0.6F * v, 0.7F);
          case POT -> Device.get().sound("block.decorated_pot.insert", 0.8F, 0.8F);
          case WIN -> Device.get().sound("entity.player.levelup", 0.6F, 1.2F);
+         case TICK -> Device.get().sound("block.note_block.hat", 0.6F, 1.0F);
          case LOSE -> Device.get().sound("block.note_block.bass", 0.7F, 0.6F);
       }
    }
@@ -179,6 +331,7 @@ public final class PoolApp implements PhoneApp {
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       if (this.look == null) {
          this.look = new Look(os.fonts::bold);
+         this.hall = new Hall(this.look, os.fonts::bold);
       }
 
       Pool pool = pool();
@@ -208,11 +361,23 @@ public final class PoolApp implements PhoneApp {
          this.page = Page.GAME;
       }
 
+      if (this.page != this.shown) {
+         this.shown = this.page;
+         this.pageAt = System.nanoTime();
+         this.wake(0.9);
+         if (this.page == Page.HOME) {
+            this.sceneAt = System.nanoTime();
+            this.wake(Hall.LENGTH + 0.4);
+         }
+      }
+
+      this.sheetSeen = false;
       synchronized (pool) {
          if (this.page == Page.GAME) {
+            this.effects(game);
             this.game(g, os, game, up, side);
          } else {
-            this.poster(g, up, side);
+            this.pages(g, os, up, side);
             g.setTransform(side);
             if (this.page == Page.HOME) {
                this.home(g, os);
@@ -223,6 +388,13 @@ public final class PoolApp implements PhoneApp {
 
          g.setTransform(side);
          this.questions(g, os, pool);
+         if (!this.sheetSeen) {
+            this.sheetWas = null;
+         }
+
+         if (this.page == Page.GAME) {
+            this.fx.draw(g, os.fonts.bold(24.0F));
+         }
       }
 
       g.setTransform(was);
@@ -232,54 +404,331 @@ public final class PoolApp implements PhoneApp {
       }
    }
 
-   private void poster(Graphics2D g, AffineTransform up, AffineTransform side) {
-      double s = Math.sqrt(Math.abs(up.getDeterminant()));
-      int w = (int)Math.round(PhoneOS.W * s);
-      int h = (int)Math.round(PhoneOS.H * s);
-      if (this.poster == null || this.poster.getWidth() != w || this.poster.getHeight() != h) {
-         this.poster = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-         Graphics2D q = this.poster.createGraphics();
-         q.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-         q.scale(s, s);
-         q.translate(0.0, PhoneOS.H);
-         q.rotate(-Math.PI / 2.0);
-         this.look.poster(q);
-         q.dispose();
+   private static final Mode[] MODES = Mode.values();
+
+   private Mode mode() {
+      return MODES[this.at];
+   }
+
+   /** How long the camera takes from one table to the next. */
+   private static final double FLIGHT = 1.15;
+
+   /** To another table: what happens there begins when the camera is nearly there. */
+   private void turn(int to) {
+      to = Math.max(0, Math.min(MODES.length - 1, to));
+      if (to != this.at) {
+         this.left = this.at;
+         this.at = to;
+         this.sceneAt = System.nanoTime() + (long)(FLIGHT * 0.62E9);
+         this.wake(FLIGHT + Hall.LENGTH + 0.6);
+         Device.get().sound("entity.phantom.flap", 0.5F, 0.8F);
       }
 
-      g.setTransform(AffineTransform.getTranslateInstance(Math.round(up.getTranslateX()), Math.round(up.getTranslateY())));
-      g.drawImage(this.poster, 0, 0, null);
+      this.flightFrom = this.place;
+      this.flightAt = System.nanoTime();
+      this.wake(FLIGHT + 0.4);
+   }
+
+   private boolean resting() {
+      return Math.abs(this.place - this.at) < 0.01F;
+   }
+
+   /** The hall with the tables; the camera flies to the one that was chosen. */
+   private void pages(Graphics2D g, PhoneOS os, AffineTransform up, AffineTransform side) {
+      if (this.drag != Drag.PAGE || this.moved < 8.0F) {
+         double p = Math.min(1.0, Fx.since(this.flightAt) / FLIGHT);
+         p = p * p * p * (p * (p * 6.0 - 15.0) + 10.0);
+         this.place = p >= 1.0 ? this.at : this.flightFrom + (this.at - this.flightFrom) * (float)p;
+      }
+
+      g.setTransform(side);
+      this.hall.draw(g, up, this.at, this.left, this.place, this.page == Page.HOME ? Fx.since(this.sceneAt) : 60.0);
+      if (!this.hall.still()) {
+         this.wake(0.12);
+      } else if (!this.sharp) {
+         // Once more, sharp.
+         this.wake(0.1);
+      }
+
+      this.sharp = this.hall.still();
+      // Like in the cinema while the camera is on its way.
+      float bars = 40.0F * (float)Math.sin(Math.PI * Math.min(1.0, Math.abs(this.place - Math.rint(this.place)) * 2.0) / 2.0);
+      if (bars > 0.5F) {
+         g.setColor(Color.BLACK);
+         g.fill(new java.awt.geom.Rectangle2D.Float(-1.0F, -1.0F, PhoneOS.LW + 2.0F, bars + 1.0F));
+         g.fill(new java.awt.geom.Rectangle2D.Float(-1.0F, PhoneOS.LH - bars, PhoneOS.LW + 2.0F, bars + 1.0F));
+      }
+
+      this.look.prepare(Math.sqrt(Math.abs(up.getDeterminant())), this.mode());
+   }
+
+   private void title(Graphics2D g, PhoneOS os, Mode mode, float dx) {
+      float size = Math.min(78.0F, 78.0F * 430.0F / Ui.width(g, os.fonts.bold(78.0F), mode.label));
+      Ui.text(g, os.fonts.bold(size), new Color(0, 0, 0, 120), mode.label, LEFT + dx, 154.0F);
+      Ui.text(g, os.fonts.bold(size), Color.WHITE, mode.label, LEFT - 3.0F + dx, 150.0F);
+      Ui.text(g, os.fonts.regular(20.0F), new Color(255, 255, 255, 215), mode.line, LEFT + dx, 183.0F);
    }
 
    private void home(Graphics2D g, PhoneOS os) {
       Pool pool = pool();
-      Ui.text(g, os.fonts.bold(92.0F), Color.WHITE, "Pool", LEFT - 4.0F, 150.0F);
-      this.line(g, os, 238.0F, "Play the bot", () -> {
-         pool.playBot(this.level);
-         this.page = Page.GAME;
-      });
-      float x = LEFT;
-      for (int i = 0; i < 3; i++) {
-         Font f = i == this.level ? os.fonts.semibold(21.0F) : os.fonts.regular(21.0F);
-         float w = Ui.width(g, f, LEVELS[i]);
-         Ui.text(g, f, i == this.level ? GOLD : FAINT, LEVELS[i], x, 277.0F);
-         int l = i;
-         this.hits.add(x - 12.0F, 253.0F, w + 24.0F, 38.0F, () -> this.level = l);
-         x += w + 28.0F;
+      Mode mode = this.mode();
+      // The words go away for the flight, and those of the new table come.
+      float off = Math.min(1.0F, Math.abs(this.place - Math.round(this.place)) * 3.2F);
+      java.awt.Composite full = g.getComposite();
+      g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0F - off));
+      this.title(g, os, MODES[Math.round(this.place)], (Math.round(this.place) - this.place) * 260.0F);
+      Ui.text(g, os.fonts.semibold(20.0F), GOLD, "Cue Sports", LEFT, 66.0F);
+      g.setComposite(full);
+      if (this.resting() && this.drag != Drag.PAGE) {
+         boolean solo = mode.solo();
+         this.line(g, os, 252.0F, solo ? "Start" : "Play the bot", () -> {
+            pool.play(mode, solo ? this.count : this.level);
+            this.page = Page.GAME;
+         });
+         float x = LEFT;
+         for (int i = 0; i < 3; i++) {
+            boolean on = i == (solo ? this.count : this.level);
+            String text = solo ? COUNTS[i] + " balls" : LEVELS[i];
+            Font f = on ? os.fonts.semibold(21.0F) : os.fonts.regular(21.0F);
+            float w = Ui.width(g, f, text);
+            Ui.text(g, f, on ? GOLD : FAINT, text, x, 289.0F);
+            int l = i;
+            this.hits.add(x - 12.0F, 266.0F, w + 24.0F, 36.0F, () -> {
+               if (solo) {
+                  this.count = l;
+               } else {
+                  this.level = l;
+               }
+            });
+            x += w + 28.0F;
+         }
+
+         float y = 350.0F;
+         if (solo) {
+            int best = OssConfig.get().poolBest(this.count);
+            Ui.text(g, os.fonts.semibold(24.0F), INK, best > 0 ? "Best " + clock(best / 10.0) : "No time yet", LEFT, y - 3.0F);
+         } else {
+            this.line(g, os, y, "Play a friend", () -> {
+               this.page = Page.FRIENDS;
+               this.scroll = 0.0F;
+            });
+         }
+
+         this.line(g, os, 402.0F, "How to play", () -> this.learn(Lesson.of(mode)));
+         if (pool.game() != null) {
+            this.line(g, os, 454.0F, "Go on with " + pool.game().mode.label, () -> this.page = Page.GAME);
+         }
       }
 
-      this.line(g, os, 352.0F, "Play a friend", () -> {
-         this.page = Page.FRIENDS;
-         this.scroll = 0.0F;
-      });
-      Ui.text(g, os.fonts.regular(18.0F), FAINT, "Someone from your contacts", LEFT, 384.0F);
-      if (pool.game() != null) {
-         this.line(g, os, 452.0F, "Go on", () -> this.page = Page.GAME);
+      // Which page it is.
+      for (int i = 0; i < MODES.length; i++) {
+         float near = Math.max(0.0F, 1.0F - Math.abs(i - this.place));
+         float w = 9.0F + 17.0F * near;
+         float x = MID + (i - (MODES.length - 1) / 2.0F) * 25.0F;
+         g.setColor(new Color(255, 255, 255, 90 + Math.round(165.0F * near)));
+         g.fill(Ui.round(x - w / 2.0F, 483.0F, w, 9.0F, 9.0F));
+      }
+
+      if (this.at > 0) {
+         this.arrow(g, MID - 106.0F, -1.0F);
+         this.hits.add(MID - 150.0F, 462.0F, 76.0F, 50.0F, () -> this.turn(this.at - 1));
+      }
+
+      if (this.at < MODES.length - 1) {
+         this.arrow(g, MID + 106.0F, 1.0F);
+         this.hits.add(MID + 74.0F, 462.0F, 76.0F, 50.0F, () -> this.turn(this.at + 1));
+      }
+
+      if (off >= 1.0F) {
+         return;
+      }
+
+      g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0F - off));
+      g.setColor(new Color(6, 12, 24, 150));
+      g.fill(Ui.round(772.0F, 18.0F, 270.0F, 56.0F, 24.0F));
+      Ui.right(g, os.fonts.semibold(20.0F), INK, "Learn the basics", 960.0F, 52.0F);
+      Coach.draw(g, 1006.0, 46.0, 50.0, 60.0, 0.0, false);
+      this.hits.add(790.0F, 12.0F, 262.0F, 62.0F, () -> this.learn(Lesson.basics()));
+      this.player(g, os);
+      g.setComposite(full);
+   }
+
+   private void arrow(Graphics2D g, float x, float to) {
+      g.setColor(INK);
+      g.setStroke(new BasicStroke(3.4F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new Line2D.Float(x - 5.0F * to, 478.0F, x + 5.0F * to, 487.5F));
+      g.draw(new Line2D.Float(x + 5.0F * to, 487.5F, x - 5.0F * to, 497.0F));
+   }
+
+   private void learn(Lesson lesson) {
+      pool().learn(lesson);
+      this.spinOpen = false;
+      this.page = Page.GAME;
+   }
+
+   private static String clock(double seconds) {
+      int tenths = (int)Math.floor(seconds * 10.0 + 1.0E-6);
+      return tenths / 600 + (tenths / 10 % 60 < 10 ? ":0" : ":") + tenths / 10 % 60 + "." + tenths % 10;
+   }
+
+   // ------------------------------------------------------------ the coach
+
+   private double talk() {
+      Lesson l = pool().game() == null ? null : pool().game().lesson;
+      return l == null ? 0.0 : l.text().length() / 62.0;
+   }
+
+   /** Chalky and what they say, above the table; what it is about has a ring around it. */
+   private void coach(Graphics2D g, PhoneOS os, Game game) {
+      Lesson lesson = game.lesson;
+      if (this.spokeWas != lesson.spokeAt || this.lessonWas != lesson) {
+         this.spokeWas = lesson.spokeAt;
+         this.lessonWas = lesson;
+         this.spokeAt = System.nanoTime();
+         this.wake(Math.max(1.3, this.talk() + 0.4));
+      }
+
+      double t = Fx.since(this.spokeAt);
+      float x = 176.0F;
+      float w = 806.0F;
+      float in = Fx.out(t / 0.25);
+      g.setColor(new Color(0, 0, 0, 90));
+      g.fill(Ui.round(x + 2.0F, 8.0F, w, 72.0F, 22.0F));
+      Color paper = new Color(0xFBF7EC);
+      g.setColor(paper);
+      g.fill(Ui.round(x, 5.0F, w, 72.0F, 22.0F));
+      Path2D.Float tip = new Path2D.Float();
+      tip.moveTo(x + 4.0F, 30.0F);
+      tip.lineTo(x - 15.0F, 42.0F);
+      tip.lineTo(x + 4.0F, 52.0F);
+      g.fill(tip);
+      Font f = os.fonts.semibold(20.0F);
+      Color ink = new Color(0x2A2226);
+      String all = lesson.text();
+      // Broken once for good, then written letter by letter.
+      int cut = all.length();
+      if (Ui.width(g, f, all) > w - 66.0F) {
+         cut = 0;
+         for (int i = all.indexOf(' '); i > 0; i = all.indexOf(' ', i + 1)) {
+            if (Ui.width(g, f, all.substring(0, i)) <= w - 66.0F) {
+               cut = i;
+            }
+         }
+      }
+
+      int seen = Math.min(all.length(), (int)(t * 62.0));
+      boolean one = cut == all.length();
+      Ui.text(g, f, ink, all.substring(0, Math.min(seen, cut)), x + 20.0F, one ? 48.0F : 35.0F);
+      if (seen > cut + 1) {
+         Ui.text(g, f, ink, all.substring(cut + 1, seen), x + 20.0F, 62.0F);
+      }
+
+      if (lesson.waits() && seen >= all.length()) {
+         g.setColor(new Color(0xC98A2C));
+         Path2D.Float next = new Path2D.Float();
+         next.moveTo(x + w - 32.0F, 33.0F);
+         next.lineTo(x + w - 18.0F, 41.0F);
+         next.lineTo(x + w - 32.0F, 49.0F);
+         next.closePath();
+         g.fill(next);
+      }
+
+      Coach.draw(g, 122.0, 44.0 + 40.0 * (1.0F - in) * (this.spoken == lesson ? 0.0 : 1.0), 62.0, t, this.talk(), lesson.glad());
+      if (in >= 1.0F) {
+         this.spoken = lesson;
+      }
+
+      for (int i = 0; i < lesson.steps(); i++) {
+         g.setColor(i <= lesson.step() ? GOLD : new Color(255, 255, 255, 80));
+         g.fill(disc(MID + (i - (lesson.steps() - 1) / 2.0) * 20.0, 494.0, i == lesson.step() ? 5.0 : 3.5));
+      }
+
+      g.setColor(GOLD);
+      g.setStroke(new BasicStroke(3.0F));
+      switch (lesson.hint(game)) {
+         case 2 -> g.draw(Ui.round(GROOVE - 7.0F, 89.0F, 44.0F, 374.0F, 22.0F));
+         case 3 -> g.draw(disc(KEYS, SPIN_Y, 28.0));
+         case 4 -> g.draw(disc(screenX(game.balls().get(0).y), screenY(game.balls().get(0).x), 27.0));
+         default -> {
+         }
+      }
+
+      if (lesson.waits()) {
+         this.hits.add(140.0F, 0.0F, 850.0F, PhoneOS.LH, () -> {
+            lesson.tap(game);
+            if (lesson.over()) {
+               pool().leave();
+               this.page = Page.HOME;
+               this.sceneAt = System.nanoTime();
+               this.wake(Hall.LENGTH + 0.4);
+            }
+         });
       }
    }
 
+   private static final float PLAYER_X = 712.0F;
+   private static final float PLAYER_Y = 404.0F;
+   private static final float BAR_X = PLAYER_X + 58.0F;
+   private static final float BAR_W = 240.0F;
+
+   /** What plays, the next piece, and how loud. */
+   private void player(Graphics2D g, PhoneOS os) {
+      int loud = OssConfig.get().poolMusic();
+      g.setColor(new Color(6, 12, 24, 165));
+      g.fill(Ui.round(PLAYER_X - 16.0F, PLAYER_Y - 14.0F, 330.0F, 100.0F, 24.0F));
+      this.note(g, PLAYER_X + 20.0F, PLAYER_Y + 22.0F, loud > 0);
+      this.hits.add(PLAYER_X - 16.0F, PLAYER_Y - 14.0F, 66.0F, 78.0F, this::switchMusic);
+      Ui.text(g, os.fonts.semibold(20.0F), loud > 0 ? Color.WHITE : FAINT, loud > 0 ? this.lounge.now().title() : "Music off", BAR_X, PLAYER_Y + 15.0F);
+      if (loud > 0) {
+         float x = BAR_X + BAR_W - 10.0F;
+         float y = PLAYER_Y + 8.0F;
+         g.setColor(INK);
+         java.awt.geom.Path2D.Float next = new java.awt.geom.Path2D.Float();
+         next.moveTo(x - 9.0F, y - 8.0F);
+         next.lineTo(x + 3.0F, y);
+         next.lineTo(x - 9.0F, y + 8.0F);
+         next.closePath();
+         g.fill(next);
+         g.fill(Ui.round(x + 4.0F, y - 8.0F, 3.5F, 16.0F, 2.0F));
+         this.hits.add(BAR_X, PLAYER_Y - 14.0F, BAR_W + 14.0F, 40.0F, this.lounge::skip);
+      }
+
+      g.setColor(new Color(255, 255, 255, 60));
+      g.fill(Ui.round(BAR_X, PLAYER_Y + 38.0F, BAR_W, 6.0F, 6.0F));
+      g.setColor(GOLD);
+      g.fill(Ui.round(BAR_X, PLAYER_Y + 38.0F, BAR_W * loud / 10.0F, 6.0F, 6.0F));
+      g.setColor(Color.WHITE);
+      g.fill(disc(BAR_X + BAR_W * loud / 10.0F, PLAYER_Y + 41.0F, 9.0));
+      Ui.text(g, os.fonts.regular(13.0F), FAINT, "Kevin MacLeod (incompetech.com) \u00b7 CC BY 4.0", PLAYER_X, PLAYER_Y + 73.0F);
+   }
+
+   private void note(Graphics2D g, float x, float y, boolean on) {
+      g.setColor(on ? GOLD : FAINT);
+      g.fill(new Ellipse2D.Float(x - 11.0F, y + 4.0F, 11.0F, 8.5F));
+      g.fill(new Ellipse2D.Float(x + 3.0F, y + 1.0F, 11.0F, 8.5F));
+      g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new Line2D.Float(x - 1.6F, y + 7.0F, x - 1.6F, y - 10.0F));
+      g.draw(new Line2D.Float(x + 12.4F, y + 4.0F, x + 12.4F, y - 13.0F));
+      g.setStroke(new BasicStroke(4.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new Line2D.Float(x - 0.8F, y - 10.0F, x + 11.6F, y - 13.0F));
+      if (!on) {
+         g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.draw(new Line2D.Float(x - 13.0F, y - 14.0F, x + 15.0F, y + 13.0F));
+      }
+   }
+
+   private boolean onBar(float x, float y) {
+      return this.page == Page.HOME && x > BAR_X - 14.0F && x < BAR_X + BAR_W + 14.0F && Math.abs(y - PLAYER_Y - 41.0F) < 15.0F;
+   }
+
+   private void loud(float x, boolean keep) {
+      OssConfig.get().setPoolMusic(Math.round((x - BAR_X) / BAR_W * 10.0F), keep);
+   }
+
    private void line(Graphics2D g, PhoneOS os, float y, String text, Runnable action) {
-      Ui.text(g, os.fonts.semibold(31.0F), Color.WHITE, text, LEFT, y);
+      // The lines come in from the left, one after the other.
+      float in = Fx.out((Fx.since(this.pageAt) - y * 0.0007) / 0.4);
+      Ui.text(g, os.fonts.semibold(31.0F), new Color(255, 255, 255, Math.round(255.0F * in)), text, LEFT - 70.0F * (1.0F - in), y);
       this.hits.add(LEFT - 18.0F, y - 40.0F, 380.0F, 54.0F, action);
    }
 
@@ -288,7 +737,7 @@ public final class PoolApp implements PhoneApp {
       g.fill(new java.awt.geom.Rectangle2D.Float(-1.0F, -1.0F, PhoneOS.LW + 2.0F, PhoneOS.LH + 2.0F));
       this.chevron(g, LEFT + 6.0F, 74.0F);
       this.hits.add(LEFT - 20.0F, 40.0F, 60.0F, 64.0F, () -> this.page = Page.HOME);
-      Ui.text(g, os.fonts.bold(38.0F), Color.WHITE, "Play a friend", LEFT + 36.0F, 88.0F);
+      Ui.text(g, os.fonts.bold(38.0F), Color.WHITE, this.mode().label + " with a friend", LEFT + 36.0F, 88.0F);
       Comms comms = Comms.get();
       CommsStore store = comms.store();
       List<CommsStore.Contact> all = store == null ? List.of() : store.contacts();
@@ -317,7 +766,7 @@ public final class PoolApp implements PhoneApp {
          g.setColor(new Color(255, 255, 255, 30));
          g.fill(new java.awt.geom.Rectangle2D.Float(LEFT, y + ROW - 1.0F, 1010.0F - LEFT, 1.0F));
          if (y > LIST - ROW && y < PhoneOS.LH) {
-            this.hits.add(LEFT - 20.0F, Math.max(LIST - 14.0F, y), 960.0F, ROW, () -> pool().ask(id));
+            this.hits.add(LEFT - 20.0F, Math.max(LIST - 14.0F, y), 960.0F, ROW, () -> pool().ask(id, this.mode()));
          }
 
          y += ROW;
@@ -342,7 +791,7 @@ public final class PoolApp implements PhoneApp {
    private void game(Graphics2D g, PhoneOS os, Game game, AffineTransform up, AffineTransform side) {
       Pool pool = pool();
       g.setTransform(up);
-      this.look.room(g);
+      this.look.room(g, game.mode);
       List<Ball> balls = game.balls();
       Ball white = balls.get(0);
       Look.onTable(g);
@@ -354,14 +803,35 @@ public final class PoolApp implements PhoneApp {
       }
 
       boolean aiming = game.phase == Game.Phase.AIM && !white.out && (!game.bot() || game.mine() || game.botAims());
+      this.aimed = -1;
       if (aiming) {
          this.guide(g, game, white);
       }
 
+      g.setTransform(side);
+      this.under.draw(g, null);
       g.setTransform(up);
+      double since = Fx.since(this.rackAt);
       for (Ball b : balls) {
          if (!b.out || b.gone < 1.0) {
-            this.look.ball(g, b);
+            if (since < 0.9 && b.n != 0) {
+               // The rack is put up ball by ball, from the front.
+               float in = Fx.over((since - (Table.H * 0.27 - b.y) * 0.0035) / 0.3);
+               if (in <= 0.02F) {
+                  continue;
+               }
+
+               double cx = Look.TOP + b.x * Look.K;
+               double cy = Look.y(b.y);
+               g.translate(cx, cy);
+               g.scale(in, in);
+               g.translate(-cx, -cy);
+               this.look.ball(g, b, game.mode.face(b.n, game.turn));
+               g.setTransform(up);
+               continue;
+            }
+
+            this.look.ball(g, b, game.mode.face(b.n, game.turn));
          }
       }
 
@@ -372,21 +842,29 @@ public final class PoolApp implements PhoneApp {
          g.draw(disc(white.x, white.y, Table.R + 7.0));
       }
 
-      double since = game.clock - game.hitAt;
+      double hit = game.clock - game.hitAt;
       if (aiming) {
          this.cueX = white.x;
          this.cueY = white.y;
          Look.cue(g, white.x, white.y, game.aim, Table.R + 5.0 + game.power * 92.0);
-      } else if (game.phase == Game.Phase.ROLL && since < 0.28) {
+      } else if (game.phase == Game.Phase.ROLL && hit < 0.28) {
          java.awt.Composite c = g.getComposite();
-         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float)(1.0 - since / 0.28)));
+         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float)(1.0 - hit / 0.28)));
          Look.cue(g, this.cueX, this.cueY, game.aim, Table.R - 4.0);
          g.setComposite(c);
       }
 
       g.setTransform(side);
       this.hud(g, os, game);
-      if (this.spinOpen && game.mine()) {
+      if (game.lesson != null) {
+         game.lesson.watch(game, this.aimed, this.drag != Drag.NONE);
+      }
+
+      if (this.spinOpen && !game.mine()) {
+         this.spinOpen = false;
+      }
+
+      if (this.spinOpen) {
          this.spin(g, os, game);
       }
 
@@ -441,6 +919,7 @@ public final class PoolApp implements PhoneApp {
          b = null;
       }
 
+      this.aimed = b == null ? -1 : b.n;
       double x = white.x + dx * t;
       double y = white.y + dy * t;
       boolean own = b == null || game.allowed(b);
@@ -471,11 +950,49 @@ public final class PoolApp implements PhoneApp {
       }
    }
 
+   /** Where a player's row of balls ends. */
+   private final float[] ends = new float[2];
+
+   /** Dark glass behind both players and the score; the one whose turn it is has a gold edge. */
+   private void glass(Graphics2D g, PhoneOS os, Game game) {
+      if (game.mode.solo()) {
+         g.setColor(new Color(24, 18, 18, 215));
+         g.fill(Ui.round(138.0F, 9.0F, PhoneOS.LW - 276.0F, 43.0F, 15.0F));
+         return;
+      }
+
+      Font f = os.fonts.thaiBold(21.0F);
+      for (int p = 0; p < 2; p++) {
+         int who = p == 0 ? game.me : 1 - game.me;
+         float w = Ui.width(g, f, Ui.fit(g, f, game.name(who), 150.0F)) + 254.0F;
+         float x = p == 0 ? 138.0F : PhoneOS.LW - 138.0F - w;
+         boolean turn = game.turn == who && game.phase != Game.Phase.OVER;
+         java.awt.Shape s = Ui.round(x, 9.0F, w, 43.0F, 15.0F);
+         g.setPaint(new java.awt.GradientPaint(0.0F, 9.0F, new Color(58, 44, 38, 215), 0.0F, 52.0F, new Color(24, 18, 18, 215)));
+         g.fill(s);
+         g.setColor(turn ? new Color(242, 207, 141, 220) : new Color(255, 255, 255, 26));
+         g.setStroke(new BasicStroke(turn ? 1.8F : 1.1F));
+         g.draw(s);
+      }
+
+      g.setColor(new Color(12, 9, 10, 190));
+      g.fill(Ui.round(MID - 44.0F, 13.0F, 88.0F, 35.0F, 17.0F));
+   }
+
    private void hud(Graphics2D g, PhoneOS os, Game game) {
       Pool pool = pool();
-      boolean live = game.mine();
+      boolean live = game.mine() && (game.lesson == null || game.lesson.mayShoot());
+      boolean two = game.lesson == null && !game.mode.solo();
       java.awt.Composite full = g.getComposite();
-      for (int p = 0; p < 2; p++) {
+      if (game.lesson == null) {
+         this.glass(g, os, game);
+      }
+
+      if (game.mode.solo() && game.lesson == null) {
+         this.race(g, os, game);
+      }
+
+      for (int p = 0; two && p < 2; p++) {
          // The player of this phone is always on the left.
          int who = p == 0 ? game.me : 1 - game.me;
          float side = p == 0 ? 1.0F : -1.0F;
@@ -485,26 +1002,44 @@ public final class PoolApp implements PhoneApp {
          Font f = os.fonts.thaiBold(21.0F);
          String name = Ui.fit(g, f, game.name(who), 150.0F);
          if (p == 0) {
-            Ui.text(g, f, INK, name, x, 39.0F);
+            Ui.text(g, f, INK, name, x, 36.0F);
          } else {
-            Ui.right(g, f, INK, name, x, 39.0F);
+            Ui.right(g, f, INK, name, x, 36.0F);
          }
 
          float from = x + side * (Ui.width(g, f, name) + 20.0F);
+         this.ends[p] = from + side * 178.0F;
          int[] left = game.left(who);
-         for (int i = 0; i < 7; i++) {
+         if (!game.mode.pockets) {
+            // Their own ball, and a place for every point that is needed.
+            this.look.small(g, game.mode.face(who, 0), from + side * 10.0F, 28.5, 10.0);
+            for (int i = 0; i < game.mode.target; i++) {
+               g.setColor(i < game.score[who] ? GOLD : new Color(244, 239, 230, 56));
+               g.fill(disc(from + side * (42.0F + i * 25.0F), 28.5, i < game.score[who] ? 7.5 : 4.0));
+            }
+         }
+
+         for (int i = 0; game.mode.pockets && i < 7; i++) {
             float bx = from + side * (10.0F + i * 25.0F);
             if (left != null && i < left.length && left[i] > 0) {
-               this.look.small(g, left[i], bx, 32.0, 10.0);
+               this.look.small(g, left[i], bx, 28.5, 10.0);
             } else if (left == null || left.length > 1) {
                g.setColor(new Color(244, 239, 230, 56));
-               g.fill(disc(bx, 32.0, 3.0));
+               g.fill(disc(bx, 28.5, 3.0));
             }
          }
       }
 
       g.setComposite(full);
-      Ui.center(g, os.fonts.bold(21.0F), INK, game.wins[game.me] + " : " + game.wins[1 - game.me], MID, 39.0F);
+      if (game.timed() && !pool.starting() && !pool.friendLeft()) {
+         this.time(g, os, game);
+      }
+
+      if (two) {
+         int[] n = game.mode == Mode.SNOOKER ? game.score : game.wins;
+         Ui.center(g, os.fonts.bold(21.0F), game.mode == Mode.SNOOKER ? GOLD : INK, n[game.me] + " : " + n[1 - game.me], MID, 38.0F);
+      }
+
       g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, live ? 1.0F : 0.35F));
       Look.power(g, GROOVE, game.power);
       g.setColor(new Color(0xF3F1E8));
@@ -512,13 +1047,19 @@ public final class PoolApp implements PhoneApp {
       g.setColor(new Color(0xD9483C));
       g.fill(disc(KEYS + game.spinX * 12.0, SPIN_Y - game.spinY * 12.0, 4.5));
       g.setComposite(full);
+      if (game.lesson != null) {
+         this.coach(g, os, game);
+      }
+
       if (live) {
          this.hits.add(KEYS - 36.0F, SPIN_Y - 36.0F, 72.0F, 72.0F, () -> this.spinOpen = true);
       }
 
+      this.note(g, KEYS - 1.0F, 192.0F, OssConfig.get().poolMusic() > 0);
+      this.hits.add(KEYS - 36.0F, 156.0F, 72.0F, 72.0F, this::switchMusic);
       this.chevron(g, KEYS, 106.0F);
       this.hits.add(KEYS - 36.0F, 70.0F, 72.0F, 72.0F, this::goBack);
-      if (game.phase == Game.Phase.OVER || pool.friendLeft()) {
+      if (game.phase == Game.Phase.OVER || pool.friendLeft() || game.lesson != null) {
          return;
       }
 
@@ -535,9 +1076,47 @@ public final class PoolApp implements PhoneApp {
       }
    }
 
+   /** Alone against the clock: what is still on the table, the time, and the best one so far. */
+   private void race(Graphics2D g, PhoneOS os, Game game) {
+      int i = 0;
+      for (Ball b : game.balls()) {
+         if (b.n != 0 && !b.out) {
+            this.look.small(g, b.n, 164.0F + i++ * 22.0F, 30.5, 9.5);
+         }
+      }
+
+      Ui.center(g, os.fonts.bold(27.0F), game.broken ? GOLD : INK, clock(game.elapsed), MID + 8.0F, 40.0F);
+      int best = OssConfig.get().poolBest(game.level);
+      Ui.right(g, os.fonts.semibold(19.0F), FAINT, best > 0 ? "Best " + clock(best / 10.0) : "No best time yet", PhoneOS.LW - 158.0F, 37.0F);
+   }
+
+   /** What is left of the turn, under the name of the one whose turn it is. */
+   private void time(Graphics2D g, PhoneOS os, Game game) {
+      boolean own = game.turn == game.me;
+      float w = Math.abs(this.ends[own ? 0 : 1] - (own ? 154.0F : PhoneOS.LW - 154.0F));
+      float x = own ? 154.0F : PhoneOS.LW - 154.0F - w;
+      float part = (float)Math.max(0.0, Math.min(1.0, game.left / Game.LIMIT));
+      Color c = game.left < 5.0 ? new Color(0xFF5A4A) : game.left < 10.0 ? new Color(0xFFB347) : new Color(0x8FD3A8);
+      g.setColor(new Color(255, 255, 255, 46));
+      g.fill(Ui.round(x, 44.0F, w, 3.5F, 3.5F));
+      g.setColor(c);
+      g.fill(Ui.round(own ? x : x + w * (1.0F - part), 44.0F, w * part, 3.5F, 3.5F));
+      String s = String.valueOf((int)Math.ceil(game.left));
+      if (own) {
+         Ui.center(g, os.fonts.semibold(18.0F), c, s, this.ends[0] + 16.0F, 37.0F);
+      } else {
+         Ui.center(g, os.fonts.semibold(18.0F), c, s, this.ends[1] - 16.0F, 37.0F);
+      }
+   }
+
    /** Said once, over the middle of the table. */
    private void words(Graphics2D g, PhoneOS os, String a, String b, float alpha) {
       boolean two = !b.isEmpty();
+      AffineTransform at = g.getTransform();
+      double k = 1.0 + 0.3 * Math.exp(-Math.max(0.0, pool().game() == null ? 1.0 : pool().game().clock - pool().game().saidAt) * 13.0);
+      g.translate(MID, 270.0);
+      g.scale(k, k);
+      g.translate(-MID, -270.0);
       Font big = os.fonts.thaiBold(40.0F);
       for (int i = 0; i < 2; i++) {
          Color c = i == 0 ? new Color(0, 0, 0, (int)(110 * alpha)) : new Color(255, 255, 255, (int)(255 * alpha));
@@ -547,6 +1126,8 @@ public final class PoolApp implements PhoneApp {
             Ui.center(g, os.fonts.regular(20.0F), c, b, MID, 295.0F + d * 0.6F);
          }
       }
+
+      g.setTransform(at);
    }
 
    private void spin(Graphics2D g, PhoneOS os, Game game) {
@@ -565,7 +1146,14 @@ public final class PoolApp implements PhoneApp {
    }
 
    private void over(Graphics2D g, PhoneOS os, Game game, Pool pool) {
-      this.sheet(g, os, game.winner == game.me ? "You win" : game.name(game.winner) + " wins", game.wins[game.me] + " : " + game.wins[1 - game.me], 66.0F);
+      if (game.mode.solo()) {
+         boolean best = this.bestWas == 0 || (int)(game.elapsed * 10.0) < this.bestWas;
+         this.sheet(g, os, "Cleared in " + clock(game.elapsed), best ? "Your best time!" : "Best " + clock(this.bestWas / 10.0), 60.0F);
+      } else {
+         int[] n = game.mode.points() ? game.score : game.wins;
+         this.sheet(g, os, game.winner == game.me ? "You win" : game.name(game.winner) + " wins", n[game.me] + " : " + n[1 - game.me], 66.0F);
+      }
+
       int again = pool.again();
       if (!game.bot() && again == 1) {
          Ui.center(g, os.fonts.regular(21.0F), INK, "Waiting for " + game.friend, MID, 311.0F);
@@ -584,7 +1172,7 @@ public final class PoolApp implements PhoneApp {
    private void questions(Graphics2D g, PhoneOS os, Pool pool) {
       String asker = pool.askerName();
       if (asker != null) {
-         this.sheet(g, os, asker + " wants to play", null, 48.0F);
+         this.sheet(g, os, asker + " wants to play", pool.askerMode().label, 48.0F);
          this.button(g, os, "Play", 270.0F, true, () -> {
             this.leaving = false;
             this.spinOpen = false;
@@ -609,21 +1197,30 @@ public final class PoolApp implements PhoneApp {
 
    private void sheet(Graphics2D g, PhoneOS os, String title, String more, float size) {
       this.hits.clear();
-      this.shade(g, 205);
+      this.sheetSeen = true;
+      if (!title.equals(this.sheetWas)) {
+         this.sheetWas = title;
+         this.sheetAt = System.nanoTime();
+         this.wake(0.5);
+      }
+
+      float in = Fx.out(Fx.since(this.sheetAt) / 0.35);
+      this.rise = 46.0F * (1.0F - in);
+      this.shade(g, Math.round(205.0F * in));
       Font f = os.fonts.thaiBold(size);
-      Ui.center(g, f, INK, Ui.fit(g, f, title, 900.0F), MID, more == null ? 206.0F : 182.0F);
+      Ui.center(g, f, INK, Ui.fit(g, f, title, 900.0F), MID, (more == null ? 206.0F : 182.0F) - this.rise);
       if (more != null) {
-         Ui.center(g, os.fonts.semibold(26.0F), GOLD, more, MID, 230.0F);
+         Ui.center(g, os.fonts.semibold(26.0F), GOLD, more, MID, 230.0F - this.rise);
       }
    }
 
    private void button(Graphics2D g, PhoneOS os, String text, float y, boolean filled, Runnable action) {
       if (filled) {
          g.setColor(INK);
-         g.fill(Ui.round(MID - 150.0F, y, 300.0F, 66.0F, 22.0F));
+         g.fill(Ui.round(MID - 150.0F, y + this.rise, 300.0F, 66.0F, 22.0F));
       }
 
-      Ui.center(g, os.fonts.semibold(23.0F), filled ? new Color(0x17110F) : INK, text, MID, y + 41.0F);
+      Ui.center(g, os.fonts.semibold(23.0F), filled ? new Color(0x17110F) : INK, text, MID, y + 41.0F + this.rise);
       this.hits.add(MID - 150.0F, y, 300.0F, 66.0F, action);
    }
 
@@ -672,9 +1269,22 @@ public final class PoolApp implements PhoneApp {
             return true;
          }
 
+         if (!asked && this.onBar(x, y)) {
+            this.drag = Drag.MUSIC;
+            this.loud(x, false);
+            return true;
+         }
+
          if (this.page == Page.FRIENDS && !asked && y > LIST - 14.0F) {
             // A tap asks, a pull moves the list.
             this.drag = Drag.LIST;
+            return true;
+         }
+
+         if (this.page == Page.HOME && !asked) {
+            // A tap does something, a pull turns the page.
+            this.drag = Drag.PAGE;
+            this.placeFrom = this.place;
             return true;
          }
 
@@ -715,8 +1325,25 @@ public final class PoolApp implements PhoneApp {
          this.scroll = Math.max(0.0F, Math.min(this.scrollMax, this.scroll - (y - this.lastY)));
       }
 
+      if (this.drag == Drag.PAGE) {
+         if (this.moved >= 8.0F) {
+            float to = this.placeFrom - (x - this.pressX) / PhoneOS.LW;
+            this.place = Math.max(-0.12F, Math.min(MODES.length - 0.88F, to));
+            this.wake(0.2);
+         }
+
+         this.lastX = x;
+         this.lastY = y;
+         return;
+      }
+
       this.lastX = x;
       this.lastY = y;
+      if (this.drag == Drag.MUSIC) {
+         this.loud(x, false);
+         return;
+      }
+
       Pool pool = pool();
       synchronized (pool) {
          Game game = pool.game();
@@ -750,7 +1377,19 @@ public final class PoolApp implements PhoneApp {
    public void release(float px, float py, PhoneOS os) {
       Drag d = this.drag;
       this.drag = Drag.NONE;
-      if (d == Drag.LIST && this.moved < 8.0F) {
+      if (d == Drag.MUSIC) {
+         this.loud(this.lastX, true);
+         return;
+      }
+
+      if (d == Drag.PAGE && this.moved >= 8.0F) {
+         float by = this.pressX - this.lastX;
+         this.turn(this.at + (by > 60.0F ? 1 : by < -60.0F ? -1 : 0));
+         this.hits.bump();
+         return;
+      }
+
+      if ((d == Drag.LIST || d == Drag.PAGE) && this.moved < 8.0F) {
          this.hits.press(this.pressX, this.pressY);
          return;
       }
@@ -763,7 +1402,7 @@ public final class PoolApp implements PhoneApp {
          }
 
          if (d == Drag.POWER) {
-            if (game.power > 0.03) {
+            if (game.power > 0.03 && (game.lesson == null || game.lesson.mayShoot())) {
                this.learned = true;
                this.spinOpen = false;
                pool.shoot();
@@ -783,7 +1422,10 @@ public final class PoolApp implements PhoneApp {
       Pool pool = pool();
       synchronized (pool) {
          Game game = pool.game();
-         if (this.page == Page.FRIENDS) {
+         if (this.page == Page.HOME && System.nanoTime() - this.scrolledAt > 350_000_000L) {
+            this.scrolledAt = System.nanoTime();
+            this.turn(this.at + (amount < 0.0 ? 1 : -1));
+         } else if (this.page == Page.FRIENDS) {
             this.scroll = Math.max(0.0F, Math.min(this.scrollMax, this.scroll - (float)amount * 40.0F));
          } else if (this.page == Page.GAME && game != null && game.mine() && this.drag == Drag.NONE) {
             game.aim += Math.signum(amount) * 0.0035;

@@ -256,6 +256,10 @@ public final class RushApp implements PhoneApp {
                this.play(this.run.got == Power.ELYTRA ? "item.armor.equip_elytra" : "entity.player.levelup", 0.6F, 1.3F);
                this.track.burst(Track.Burst.POWER, this.run);
                this.say(this.run.got.label, 1.4);
+               if (this.run.got == Power.ELYTRA) {
+                  this.play("entity.firework_rocket.launch", 1.0F, 1.0F);
+                  this.track.launch(this.run);
+               }
             }
             case SAVED -> {
                this.play("item.totem.use", 1.0F, 1.0F);
@@ -374,6 +378,11 @@ public final class RushApp implements PhoneApp {
       this.time();
       this.music();
       this.track.draw(this.run, this.hunter, this.front, (float)this.fall, System.nanoTime() / 1.0E9 % 10000.0, this.dt);
+      for (; this.track.bangs > 0; this.track.bangs--) {
+         this.play("entity.firework_rocket.blast", 0.8F, 0.9F + 0.1F * this.track.bangs);
+         this.play("entity.firework_rocket.twinkle", 0.5F, 1.0F);
+      }
+
       Object was = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
       g.drawImage(this.track.image(), 0, 0, PhoneOS.W, PhoneOS.H, null);

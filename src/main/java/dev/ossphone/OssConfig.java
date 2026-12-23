@@ -55,6 +55,10 @@ public final class OssConfig {
    private java.util.Map<String, String> peopleTones;
    /** The front camera of a video call blurs what is behind the player. */
    private boolean blurBackground;
+   /** How loud the music of Pool is, 0 to 10. */
+   private int poolMusic = 6;
+   /** Speed Run: the best times with 5, 9 and 15 balls in tenths of a second, 0 for none. */
+   private int[] poolBest;
    /** The newest first. */
    private java.util.List<String> recentEmoji;
    /** Video calls: 0 = low, 1 = medium, 2 = high (see comms/VideoQuality). */
@@ -323,6 +327,33 @@ public final class OssConfig {
    public void setAlerts(int where) {
       this.alerts = where == 1 ? 1 : 0;
       this.save();
+   }
+
+   public int poolBest(int which) {
+      return this.poolBest == null || which < 0 || which >= this.poolBest.length ? 0 : Math.max(0, this.poolBest[which]);
+   }
+
+   /** The table was cleared; kept if it was quicker than ever. */
+   public void poolDone(int which, int tenths) {
+      int best = this.poolBest(which);
+      if (which >= 0 && which < 3 && tenths > 0 && (best == 0 || tenths < best)) {
+         int[] all = {this.poolBest(0), this.poolBest(1), this.poolBest(2)};
+         all[which] = tenths;
+         this.poolBest = all;
+         this.save();
+      }
+   }
+
+   public int poolMusic() {
+      return Math.max(0, Math.min(10, this.poolMusic));
+   }
+
+   /** {@code keep} also writes it to the settings file (not on every step of a drag). */
+   public void setPoolMusic(int volume, boolean keep) {
+      this.poolMusic = Math.max(0, Math.min(10, volume));
+      if (keep) {
+         this.save();
+      }
    }
 
    public boolean blurBackground() {

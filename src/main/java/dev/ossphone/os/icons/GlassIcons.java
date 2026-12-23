@@ -359,7 +359,7 @@ final class GlassIcons {
       // Four squares of a board behind the knight.
       this.fill(box(50.0, 0.0, 50.0, 50.0, 0.0), 0xFFFFFF, 34);
       this.fill(box(0.0, 50.0, 50.0, 50.0, 0.0), 0xFFFFFF, 34);
-      Area knight = new Area(dev.ossphone.chess.Pieces.shape(dev.ossphone.chess.Board.KNIGHT));
+      Area knight = new Area(dev.ossphone.chess.Pieces.knight());
       this.lift(knight.createTransformedArea(new java.awt.geom.AffineTransform(0.84, 0.0, 0.0, 0.84, 8.5, 7.5)), c(0xFFFDF6), c(0xE2CFAE), 160, 90);
    }
 

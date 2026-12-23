@@ -27,9 +27,12 @@ public final class Table {
    /** Outline of each cushion: its front edge runs from the second to the third point. */
    public static final double[][] CUSHIONS = cushions();
    private static final double[][] WALLS = walls();
+   /** The same for a table without pockets. */
+   public static final double[][] CLOSED = {{-17, -17, 0, 0, W, 0, W + 17, -17}, {-17, H + 17, 0, H, W, H, W + 17, H + 17}, {-17, -17, 0, 0, 0, H, -17, H + 17}, {W + 17, -17, W, 0, W, H, W + 17, H + 17}};
+   private static final double[][] CLOSED_WALLS = {{0, 0, W, 0}, {0, H, W, H}, {0, 0, 0, H}, {W, 0, W, H}};
 
    /** What can be heard, with how hard it was (0 to 1 and more). */
-   public enum Sound { CUE, BALL, RAIL, POT, WIN, LOSE }
+   public enum Sound { CUE, BALL, RAIL, POT, WIN, LOSE, TICK }
 
    public interface Ears {
       void hear(Sound sound, double force);
@@ -40,8 +43,23 @@ public final class Table {
       /** The first ball the white one touched, or -1. */
       int first = -1;
       boolean rail;
+      /** A table without pockets. */
+      final boolean closed;
+      /** Balls the white one has touched, one bit each. */
+      int touched;
+      /** Cushions the white one has met, and how many of them before it touched its second ball. */
+      int cushions;
+      int before;
       final List<Integer> potted = new ArrayList<>();
       Ears ears;
+
+      Shot() {
+         this(false);
+      }
+
+      Shot(boolean closed) {
+         this.closed = closed;
+      }
 
       void hear(Sound s, double force) {
          if (this.ears != null) {
@@ -152,7 +170,7 @@ public final class Table {
    }
 
    private static void edge(Ball b, Shot shot) {
-      for (double[] p : POCKETS) {
+      for (double[] p : shot.closed ? new double[0][] : POCKETS) {
          double dx = b.x - p[0];
          double dy = b.y - p[1];
          if (dx * dx + dy * dy < p[2] * p[2]) {
@@ -165,7 +183,7 @@ public final class Table {
          }
       }
 
-      for (double[] w : WALLS) {
+      for (double[] w : shot.closed ? CLOSED_WALLS : WALLS) {
          double dx = w[2] - w[0];
          double dy = w[3] - w[1];
          double t = Math.max(0.0, Math.min(1.0, ((b.x - w[0]) * dx + (b.y - w[1]) * dy) / (dx * dx + dy * dy)));
@@ -193,6 +211,10 @@ public final class Table {
          b.wx *= 0.55;
          b.wy *= 0.55;
          shot.rail |= shot.first >= 0;
+         if (b.n == 0) {
+            shot.cushions++;
+         }
+
          shot.hear(Sound.RAIL, vn / 900.0);
       }
    }
@@ -226,6 +248,15 @@ public final class Table {
       a.on = b.on = true;
       if (shot.first < 0 && a.n * b.n == 0) {
          shot.first = a.n + b.n;
+      }
+
+      if (a.n * b.n == 0) {
+         int bit = 1 << a.n + b.n;
+         if (shot.touched != 0 && (shot.touched & bit) == 0 && shot.before == 0) {
+            shot.before = shot.cushions;
+         }
+
+         shot.touched |= bit;
       }
 
       shot.hear(Sound.BALL, v / 900.0);

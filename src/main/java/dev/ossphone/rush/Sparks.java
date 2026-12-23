@@ -6,7 +6,7 @@ import java.util.Random;
 
 /** Small things that fly about for a moment: glitter, dust, crumbs of blocks. The pictures are the game's particles. */
 final class Sparks {
-   private static final int MOST = 420;
+   private static final int MOST = 700;
    private final List<Spark> all = new ArrayList<>();
    final Random random = new Random();
 
@@ -18,6 +18,8 @@ final class Sparks {
       double vy;
       double vz;
       double falls;
+      /** Goes on ahead at this pace, whatever slows it. */
+      double along;
       double slows;
       double age;
       double life;
@@ -39,6 +41,11 @@ final class Sparks {
       Spark falls(double falls, double slows) {
          this.falls = falls;
          this.slows = slows;
+         return this;
+      }
+
+      Spark along(double pace) {
+         this.along = pace;
          return this;
       }
 
@@ -91,7 +98,7 @@ final class Sparks {
          s.vz *= k;
          s.x += s.vx * dt;
          s.y += s.vy * dt;
-         s.z += s.vz * dt;
+         s.z += (s.vz + s.along) * dt;
          if (s.falls > 0.0 && s.y < s.size && s.vy < 0.0) {
             s.y = s.size;
             s.vy *= -0.25;

@@ -46,13 +46,18 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Maps**: a live map that remembers where you have been, for each world and dimension, also while the phone is put
   away. Pins mark places (the cross in the middle shows where a new one goes); `<minecraft>/ossphone/maps` holds it all
 - **Rush** (Minecart Rush; Store > Games): run down three lanes of rails as yourself, in your own skin, through a ravine,
-  a mine, the Nether and the End, with a Warden on your heels: bump into something and it catches up. Magnet, jump boots, nether star, elytra and totem help on the way; the gold improves
+  a mine, the Nether and the End, with a Warden on your heels: bump into something and it catches up. Magnet, jump boots, nether star, elytra (carried up by a firework rocket) and totem help on the way; the gold improves
   them in the game's shop. Arrow keys or mouse swipes, and Minecraft's own music (Pigstep in the Nether); music and sounds each have a volume bar. It pauses when
   you put the phone away or something hurts you.
   Gold is only the game's own: it has nothing to do with items in your world
-- **Pool** (Store > Games): eight-ball on a phone turned sideways, against the bot (Easy, Normal, Hard) or a friend from
-  Contacts, whichever Minecraft version they play. Drag to aim, pull the bar on the left and let go to shoot; the white
-  dot at the right is where the cue hits. A friend needs OSS Phone 0.7.0-beta.4 or newer; the game waits if one of you drops out
+- **Cue Sports** (Store > Games): six games on a phone turned sideways: 8-Ball, 9-Ball, Speed Run (clear the table against
+  the clock; your best times are kept), Snooker with six reds, and two without pockets, Four-Ball and Three-Cushion. Swipe
+  or tap the arrows and a camera flies through the hall to the next table. Play the bot (Easy, Normal, Hard) or a friend
+  from Contacts, whichever Minecraft version they play. Chalky, a cube of cue chalk, teaches the basics and every game
+  step by step. Drag to aim, pull the bar on the left and let go to shoot; the white dot at the right is where the cue
+  hits. A turn may take 30 seconds. Jazz plays along, with a volume bar on the first page and a button beside the table.
+  For 8-Ball a friend needs OSS Phone 0.7.0-beta.4 or newer, for the other games this version; the game waits if one of
+  you drops out
 - **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend
   from Contacts, whichever Minecraft version they play. Tap or drag a piece; the dots show where it may go. A friend needs
   OSS Phone 0.7.0-beta.6 or newer; the game waits if one of you drops out
@@ -153,8 +158,8 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
 - `rush/`: the running game: rules (`Run`), a small 3D painter in plain Java (`Raster`), the places
   (`Place`, drawn by `Track`), what can be picked up (`Power`) and the body made from the player's skin (`Runner`). Pictures
   and sounds are the game's own, none are in the jar; `game/GameLooks` reads the skin and block pictures from the game
-- `pool/`: the pool game: how balls move (`Table`), rules and turns (`Game`), the bot (`Bot`), its pictures (`Look`), and
-  asking and playing friends (`Pool`, over the link of `comms/`). Both phones work out every shot themselves, so `Table`
+- `pool/`: Cue Sports: how balls move (`Table`), the games (`Mode`), rules and turns (`Game`, `Rules`), the bot (`Bot`), its
+  pictures (`Look`), the 3D hall of the first page (`Hall`), the lessons (`Lesson`, `Coach`), and asking and playing friends (`Pool`, over the link of `comms/`). Both phones work out every shot themselves, so `Table`
   must give the same numbers on every computer; `platform/talk.sh` compares them between two versions
 - `chess/`: rules (`Board`), the bot (`Bot`), a game as it goes (`Match`), the pieces (`Pieces`), and asking and playing
   friends (`Chess`). Each phone checks the other's moves by the rules; what gets lost on the way is sent again
@@ -193,6 +198,10 @@ Third-party parts keep their own licenses:
   (https://sketchfab.com/3d-models/iphone-14-adc4ea80bf314a14b8addcb687e6506a), CC BY 4.0. It was simplified,
   the logo was removed, it was recoloured and scaled to 146.7 x 71.5 x 7.8 mm. `tools/glb2phone.py` does the
   conversion.
+
+- The music of Cue Sports: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Silence at the ends was cut, and they were made equally loud and
+  smaller (`assets/ossphone/sounds/pool/CREDITS.txt`).
 
 There are three sets of app icons (Settings ▸ App Icons): Glass, Craft and Neon. They are drawn in code; no official logos are used. The
 items in Craft come from the Minecraft you run, in the look of your resource pack. The Minecraft font (Settings ▸ Font) is made

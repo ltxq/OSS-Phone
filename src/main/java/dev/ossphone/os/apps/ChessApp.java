@@ -7,10 +7,15 @@ import dev.ossphone.chess.Pieces;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
 import dev.ossphone.os.Device;
+import dev.ossphone.os.Fx;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
+import dev.ossphone.os.Wood;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.awt.geom.AffineTransform;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -30,17 +35,15 @@ import java.util.UUID;
 public final class ChessApp implements PhoneApp {
    private static final Color FAINT = new Color(255, 255, 255, 140);
    private static final Color GOLD = new Color(0xF2CF8D);
-   private static final Color LIGHT = new Color(0xEADDC5);
-   private static final Color DARK = new Color(0x9A7350);
    private static final String[] LEVELS = {"Easy", "Normal", "Hard"};
    private static final String[] SIDES = {"White", "Black", "Random"};
    private static final float LEFT = 40.0F;
-   private static final float SQ = 60.0F;
-   private static final float BX = 16.0F;
+   private static final float SQ = 58.0F;
+   private static final float BX = 24.0F;
    private static final float BY = 252.0F;
    private static final float LIST = 190.0F;
    private static final float ROW = 66.0F;
-   private static final long SLIDE = 170_000_000L;
+   private static final long SLIDE = 240_000_000L;
 
    private enum Page { HOME, FRIENDS, GAME }
 
@@ -66,6 +69,81 @@ public final class ChessApp implements PhoneApp {
    private float x;
    private float y;
    private float moved;
+   // What moves besides the pieces.
+   private final Fx fx = new Fx();
+   private long awakeUntil;
+   private long pageAt;
+   private Page shown;
+   private Match laid;
+   private long laidAt;
+   private Match.End endWas = Match.End.NONE;
+   private long endAt;
+   private int chosenWas = -1;
+   private long chosenAt;
+   private String sheetWas;
+   private boolean sheetSeen;
+   private long sheetAt;
+
+   /** Draws on for so long. */
+   private void wake(double seconds) {
+      this.awakeUntil = Math.max(this.awakeUntil, System.nanoTime() + (long)(seconds * 1.0E9));
+   }
+
+   /** Something happened on the board: {@code before} moves had been made when it was last drawn. */
+   private void effects(Match m, int before) {
+      if (this.laid != m || before > 0 && m.count() == 0) {
+         // A new game: the pieces are put up.
+         this.laid = m;
+         this.laidAt = m.count() == 0 ? System.nanoTime() : 0L;
+         this.endWas = m.end();
+         this.endAt = 0L;
+         this.fx.clear();
+         this.wake(1.2);
+      }
+
+      if (before >= 0 && m.count() == before + 1 && m.last() >= 0) {
+         double wait = m.movedAt() == 0L ? 0.0 : SLIDE / 1.0E9 * 0.8;
+         int to = Board.to(m.last());
+         float cx = left(m, to) + SQ * 0.5F;
+         float cy = top(m, to) + SQ * 0.5F;
+         if (m.lastTaken() != 0) {
+            int at = m.wasPassing() ? Board.from(m.last()) / 8 * 8 + to % 8 : to;
+            boolean white = m.lastTaken() > 0;
+            float ax = left(m, at) + SQ * 0.5F;
+            float ay = top(m, at) + SQ * 0.5F;
+            Color[] wood = white ? new Color[]{new Color(0xF6EBD4), new Color(0xE2CDA4), new Color(0xC9AE80)} : new Color[]{new Color(0x3B2F2B), new Color(0x5A463C), new Color(0x7A6152)};
+            this.fx.chips(wait, ax, ay, 12 + Math.min(4, Math.abs(m.lastTaken())) * 3, 150.0, 11.0, wood);
+            this.fx.ring(wait, ax, ay, 14.0, 52.0, 0.4, new Color(255, 236, 190));
+         } else {
+            this.fx.ring(wait, cx, cy + 14.0F, 12.0, 32.0, 0.3, new Color(255, 255, 255, 120));
+         }
+
+         if (Board.becomes(m.last()) != 0) {
+            this.fx.sparks(wait, cx, cy, 30, 230.0, 5.0, GOLD, Color.WHITE);
+         }
+
+         if (m.board().check()) {
+            int k = m.board().kingSquare(m.board().whiteToMove());
+            this.fx.ring(wait, left(m, k) + SQ * 0.5F, top(m, k) + SQ * 0.5F, 20.0, 74.0, 0.6, new Color(0xFF4A3A));
+            this.fx.ring(wait + 0.14, left(m, k) + SQ * 0.5F, top(m, k) + SQ * 0.5F, 20.0, 74.0, 0.6, new Color(0xFF4A3A));
+         }
+      }
+
+      if (m.end() != this.endWas) {
+         this.endWas = m.end();
+         this.endAt = m.end() == Match.End.NONE ? 0L : System.nanoTime();
+         this.wake(2.0);
+         if (m.end() == Match.End.WON) {
+            this.fx.paper(PhoneOS.W, PhoneOS.H);
+         }
+      }
+
+      if (this.chosen != this.chosenWas) {
+         this.chosenWas = this.chosen;
+         this.chosenAt = System.nanoTime();
+         this.wake(0.4);
+      }
+   }
 
    private static Chess chess() {
       return Comms.get().chess();
@@ -140,6 +218,10 @@ public final class ChessApp implements PhoneApp {
       boolean slides = m != null && System.nanoTime() - m.movedAt() < SLIDE + 60_000_000L;
       int h = 31 * (31 * chess().stateHash() + this.hits.revision()) + this.page.ordinal() * 7 + Math.round(this.scroll) * 131 + (this.leaving ? 2 : 0) + (this.givingUp ? 4 : 0);
       h = 31 * h + this.chosen + this.crowning * 67 + (this.dragging ? Math.round(this.x) * 997 + Math.round(this.y) : 0);
+      // Check and thinking move slowly: a few pictures a second less will do.
+      boolean calm = this.page == Page.GAME && m != null && m.end() == Match.End.NONE && (m.board().check() || !m.mine());
+      h = 31 * h + (calm ? (int)(System.nanoTime() / 40_000_000L) : 0);
+      slides |= this.fx.busy() || System.nanoTime() < this.awakeUntil;
       return 31 * h + (slides ? (int)(System.nanoTime() / 8_000_000L) : 0) + (Comms.get().net() == Comms.Net.ONLINE ? 1 : 0);
    }
 
@@ -169,6 +251,14 @@ public final class ChessApp implements PhoneApp {
             this.page = Page.GAME;
          }
 
+         if (this.page != this.shown) {
+            this.shown = this.page;
+            this.pageAt = System.nanoTime();
+            this.wake(1.0);
+         }
+
+         int before = this.count;
+         this.sheetSeen = false;
          if (m == null || m.count() != this.count) {
             // Something moved: what was being chosen may not be there any more.
             this.count = m == null ? -1 : m.count();
@@ -180,14 +270,23 @@ public final class ChessApp implements PhoneApp {
          switch (this.page) {
             case HOME -> this.home(g, os, chess);
             case FRIENDS -> this.friends(g, os);
-            case GAME -> this.game(g, os, chess, m);
+            case GAME -> {
+               this.effects(m, before);
+               this.game(g, os, chess, m);
+               this.fx.draw(g, os.fonts.bold(24.0F));
+            }
          }
 
          this.questions(g, os, chess);
+         if (!this.sheetSeen) {
+            this.sheetWas = null;
+         }
       }
    }
 
    private void home(Graphics2D g, PhoneOS os, Chess chess) {
+      Pieces.prepare();
+      this.prepare(g, os);
       // A board that runs away from the player, with two pieces on it.
       Shape clip = g.getClip();
       float top = 700.0F;
@@ -214,8 +313,12 @@ public final class ChessApp implements PhoneApp {
       g.setClip(clip);
       g.setPaint(new RadialGradientPaint(330.0F, 900.0F, 260.0F, new float[]{0.0F, 1.0F}, new Color[]{new Color(255, 214, 150, 60), new Color(255, 214, 150, 0)}));
       g.fillRect(0, 600, PhoneOS.W, PhoneOS.H - 600);
-      this.pieces.draw(g, -Board.QUEEN, 300.0, 690.0, 220.0);
-      this.pieces.draw(g, Board.KNIGHT, 80.0, 728.0, 270.0);
+      // They come up from below.
+      double t = Fx.since(this.pageAt);
+      double in = Fx.over(t / 0.7);
+      double in2 = Fx.over((t - 0.12) / 0.7);
+      this.pieces.draw(g, -Board.QUEEN, 300.0, 690.0 + (1.0 - in2) * 260.0, 220.0);
+      this.pieces.draw(g, Board.KNIGHT, 80.0, 728.0 + (1.0 - in) * 300.0, 270.0);
 
       Ui.text(g, os.fonts.bold(76.0F), Color.WHITE, "Chess", LEFT - 3.0F, 190.0F);
       this.line(g, os, 290.0F, "Play the bot", () -> {
@@ -247,7 +350,9 @@ public final class ChessApp implements PhoneApp {
    }
 
    private void line(Graphics2D g, PhoneOS os, float y, String text, Runnable action) {
-      Ui.text(g, os.fonts.semibold(31.0F), Color.WHITE, text, LEFT, y);
+      // The lines come in from the left, one after the other.
+      float in = Fx.out((Fx.since(this.pageAt) - y * 0.0005) / 0.4);
+      Ui.text(g, os.fonts.semibold(31.0F), new Color(255, 255, 255, Math.round(255.0F * in)), text, LEFT - 70.0F * (1.0F - in), y);
       this.hits.add(LEFT - 18.0F, y - 40.0F, 380.0F, 54.0F, action);
    }
 
@@ -320,22 +425,156 @@ public final class ChessApp implements PhoneApp {
       return m.white ? (7 - r) * 8 + c : r * 8 + 7 - c;
    }
 
+   /** The empty board as White sees it, and as Black. */
+   private final BufferedImage[] boards = new BufferedImage[2];
+   private boolean carving;
+
+   /** The empty board: squares of maple and walnut in a frame that carries the letters and numbers. */
+   private void wood(Graphics2D g, PhoneOS os, Match m) {
+      AffineTransform t = g.getTransform();
+      double s = Math.sqrt(Math.abs(t.getDeterminant()));
+      float all = SQ * 8.0F;
+      int w = (int)Math.round(PhoneOS.W * s);
+      int h = (int)Math.round((all + 70.0F) * s);
+      int side = m.white ? 0 : 1;
+      BufferedImage img;
+      synchronized (this.boards) {
+         img = this.boards[side];
+      }
+
+      if (img == null || img.getWidth() != w) {
+         img = empty(os, m.white, s, w, h);
+         synchronized (this.boards) {
+            this.boards[side] = img;
+         }
+      }
+
+      g.drawImage(img, new AffineTransform(1.0 / s, 0.0, 0.0, 1.0 / s, 0.0, BY - 30.0F), null);
+   }
+
+   private static BufferedImage empty(PhoneOS os, boolean white, double s, int w, int h) {
+      BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D q = img.createGraphics();
+      q.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      q.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      q.scale(s, s);
+      q.translate(0.0, 30.0F - BY);
+      carve(q, os, white, s);
+      q.dispose();
+      return img;
+   }
+
+   /** Makes both boards ahead of time, away from the screen, while the first page is shown. */
+   private void prepare(Graphics2D g, PhoneOS os) {
+      double s = Math.sqrt(Math.abs(g.getTransform().getDeterminant()));
+      int w = (int)Math.round(PhoneOS.W * s);
+      int h = (int)Math.round((SQ * 8.0F + 70.0F) * s);
+      synchronized (this.boards) {
+         if (this.carving || this.boards[0] != null && this.boards[0].getWidth() == w && this.boards[1] != null && this.boards[1].getWidth() == w) {
+            return;
+         }
+
+         this.carving = true;
+      }
+
+      Thread t = new Thread(() -> {
+         try {
+            for (int i = 0; i < 2; i++) {
+               BufferedImage img = empty(os, i == 0, s, w, h);
+               synchronized (this.boards) {
+                  this.boards[i] = img;
+               }
+            }
+         } finally {
+            synchronized (this.boards) {
+               this.carving = false;
+            }
+         }
+      }, "OSS Phone chess board");
+      t.setDaemon(true);
+      t.start();
+   }
+
+   private static void carve(Graphics2D g, PhoneOS os, boolean white, double s) {
+      float all = SQ * 8.0F;
+      float rim = 20.0F;
+      for (int i = 12; i > 0; i--) {
+         g.setColor(new Color(0, 0, 0, 16));
+         g.fill(Ui.round(BX - rim - i * 0.4F, BY - rim + 6.0F - i * 0.5F, all + rim * 2.0F + i * 0.8F, all + rim * 2.0F + i, 12.0F + i));
+      }
+
+      java.awt.Shape clip = g.getClip();
+      java.awt.Shape frame = Ui.round(BX - rim, BY - rim, all + rim * 2.0F, all + rim * 2.0F, 12.0F);
+      int fw = (int)((all + rim * 2.0F) * s);
+      Color d = new Color(0x2E180F);
+      Color l = new Color(0x6B3D26);
+      BufferedImage across = Wood.make(fw, fw, s, 31, d, l, false);
+      BufferedImage along = Wood.make(fw, fw, s, 47, d, l, true);
+      AffineTransform place = new AffineTransform(1.0 / s, 0.0, 0.0, 1.0 / s, BX - rim, BY - rim);
+      g.clip(frame);
+      g.drawImage(across, place, null);
+      java.awt.geom.Path2D.Float sides = new java.awt.geom.Path2D.Float();
+      sides.moveTo(BX - rim, BY - rim);
+      sides.lineTo(BX + all + rim, BY + all + rim);
+      sides.lineTo(BX + all + rim, BY - rim);
+      sides.lineTo(BX - rim, BY + all + rim);
+      sides.closePath();
+      g.clip(sides);
+      g.drawImage(along, place, null);
+      g.setClip(clip);
+      // Light on the edge towards the lamp, shadow on the other.
+      g.setStroke(new BasicStroke(1.6F));
+      g.setPaint(new GradientPaint(BX, BY - rim, new Color(255, 214, 160, 170), BX + 60.0F, BY + all + rim, new Color(0, 0, 0, 130)));
+      g.draw(Ui.round(BX - rim + 1.0F, BY - rim + 1.0F, all + rim * 2.0F - 2.0F, all + rim * 2.0F - 2.0F, 11.0F));
+      g.setColor(new Color(0x120906));
+      g.fill(new Rectangle2D.Float(BX - 2.2F, BY - 2.2F, all + 4.4F, all + 4.4F));
+      g.setColor(new Color(226, 180, 104, 210));
+      g.setStroke(new BasicStroke(1.1F));
+      g.draw(new Rectangle2D.Float(BX - 3.4F, BY - 3.4F, all + 6.8F, all + 6.8F));
+      int side = (int)Math.ceil(SQ * s);
+      BufferedImage maple = Wood.make(side * 4, side * 8, s * 1.3, 3, new Color(0xD2AE7C), new Color(0xF2DDB6), false);
+      BufferedImage walnut = Wood.make(side * 4, side * 8, s * 1.3, 9, new Color(0x6A412A), new Color(0xA06C47), false);
+      for (int r = 0; r < 8; r++) {
+         for (int c = 0; c < 8; c++) {
+            // Each square is another piece of the plank.
+            BufferedImage from = (r + c) % 2 == 0 ? maple : walnut;
+            BufferedImage tile = from.getSubimage((c * 3 + r) % 4 * side, (r * 5 + c) % 8 * side, side, side);
+            float x = BX + c * SQ;
+            float y = BY + r * SQ;
+            g.drawImage(tile, new AffineTransform(SQ / side, 0.0, 0.0, SQ / side, x, y), null);
+            g.setStroke(new BasicStroke(0.8F));
+            g.setColor(new Color(0, 0, 0, 50));
+            g.draw(new Rectangle2D.Float(x, y, SQ, SQ));
+         }
+      }
+
+      // The lamp stands at the top left.
+      g.setPaint(new RadialGradientPaint(BX + all * 0.32F, BY + all * 0.28F, all * 0.95F, new float[]{0.0F, 0.5F, 1.0F}, new Color[]{new Color(255, 240, 205, 56), new Color(255, 240, 205, 0), new Color(20, 8, 4, 105)}));
+      g.fill(new Rectangle2D.Float(BX, BY, all, all));
+      Font f = os.fonts.semibold(12.0F);
+      Color ink = new Color(236, 200, 140, 215);
+      for (int i = 0; i < 8; i++) {
+         Ui.center(g, f, ink, String.valueOf(white ? 8 - i : i + 1), BX - 11.5F, BY + (i + 0.5F) * SQ + 4.5F);
+         Ui.center(g, f, ink, String.valueOf((char)('a' + (white ? i : 7 - i))), BX + (i + 0.5F) * SQ, BY + all + 15.5F);
+      }
+   }
+
+   /** A piece with its foot in the square; what is tall reaches over the square behind. */
+   private void put(Graphics2D g, int piece, double x, double y, double size) {
+      this.pieces.draw(g, piece, x - size * 0.13, y - size * 0.215, size * 1.26);
+   }
+
    private void game(Graphics2D g, PhoneOS os, Chess chess, Match m) {
       Board b = m.board();
       this.chevron(g, 104.0F, this::goBack);
-      this.player(g, os, m, false, 176.0F, m.bot() ? "Bot" : m.friend, m.bot() ? LEVELS[m.level] : chess.friendAway() ? "Away: waiting for them" : null);
-      this.player(g, os, m, true, BY + SQ * 8.0F + 28.0F, "You", null);
-      g.setColor(new Color(0, 0, 0, 90));
-      g.fill(Ui.round(BX - 7.0F, BY - 4.0F, SQ * 8.0F + 14.0F, SQ * 8.0F + 14.0F, 9.0F));
-      g.setColor(new Color(0x4B3525));
-      g.fill(Ui.round(BX - 7.0F, BY - 7.0F, SQ * 8.0F + 14.0F, SQ * 8.0F + 14.0F, 9.0F));
+      this.player(g, os, m, false, 170.0F, m.bot() ? "Bot" : m.friend, m.bot() ? LEVELS[m.level] : chess.friendAway() ? "Away: waiting for them" : null);
+      this.player(g, os, m, true, BY + SQ * 8.0F + 32.0F, "You", null);
+      this.wood(g, os, m);
       int last = m.last();
       for (int sq = 0; sq < 64; sq++) {
          float x = left(m, sq);
          float y = top(m, sq);
          boolean dark = (sq / 8 + sq) % 2 == 0;
-         g.setColor(dark ? DARK : LIGHT);
-         g.fill(new Rectangle2D.Float(x, y, SQ, SQ));
          if (last >= 0 && (sq == Board.from(last) || sq == Board.to(last))) {
             g.setColor(new Color(240, 200, 70, dark ? 110 : 130));
             g.fill(new Rectangle2D.Float(x, y, SQ, SQ));
@@ -345,44 +584,44 @@ public final class ChessApp implements PhoneApp {
             g.setColor(new Color(110, 175, 90, 170));
             g.fill(new Rectangle2D.Float(x, y, SQ, SQ));
          }
-
-         Font f = os.fonts.semibold(11.0F);
-         Color c = dark ? new Color(234, 221, 197, 190) : new Color(120, 86, 58, 200);
-         if (x == BX) {
-            Ui.text(g, f, c, String.valueOf(sq / 8 + 1), x + 3.0F, y + 13.0F);
-         }
-
-         if (y > BY + SQ * 6.5F) {
-            Ui.right(g, f, c, String.valueOf((char)('a' + sq % 8)), x + SQ - 3.0F, y + SQ - 4.0F);
-         }
       }
 
       if (b.check()) {
          int k = b.kingSquare(b.whiteToMove());
          float cx = left(m, k) + SQ * 0.5F;
          float cy = top(m, k) + SQ * 0.5F;
-         g.setPaint(new RadialGradientPaint(cx, cy, SQ * 0.62F, new float[]{0.0F, 0.45F, 1.0F}, new Color[]{new Color(235, 40, 30, 240), new Color(225, 40, 30, 180), new Color(225, 40, 30, 0)}));
+         float beat = m.end() == Match.End.NONE ? 0.62F + 0.12F * (float)Math.sin(System.nanoTime() / 1.0E9 % 1000.0 * 5.0) : 0.62F;
+         g.setPaint(new RadialGradientPaint(cx, cy, SQ * beat, new float[]{0.0F, 0.45F, 1.0F}, new Color[]{new Color(235, 40, 30, 240), new Color(225, 40, 30, 180), new Color(225, 40, 30, 0)}));
          g.fill(new Rectangle2D.Float(left(m, k), top(m, k), SQ, SQ));
       }
 
       float t = Math.min(1.0F, (System.nanoTime() - m.movedAt()) / (float)SLIDE);
-      float ease = 1.0F - (1.0F - t) * (1.0F - t);
+      float ease = t * t * (3.0F - 2.0F * t);
       int slides = last >= 0 && t < 1.0F ? Board.to(last) : -1;
       // The rook comes along when the king castles.
       int rook = slides >= 0 && Math.abs(b.piece(slides)) == Board.KING && Math.abs(Board.to(last) - Board.from(last)) == 2 ? (Board.from(last) + Board.to(last)) / 2 : -1;
       if (slides >= 0 && m.lastTaken() != 0 && b.piece(slides) != 0) {
          Composite c = g.getComposite();
-         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0F - ease));
+         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0.0F, Math.min(1.0F, (1.0F - ease) * 4.0F))));
          // Taken in passing: that pawn stood beside, not under.
          int at = m.wasPassing() ? Board.from(last) / 8 * 8 + slides % 8 : slides;
-         this.pieces.draw(g, m.lastTaken(), left(m, at), top(m, at), SQ);
+         this.put(g, m.lastTaken(), left(m, at), top(m, at), SQ);
          g.setComposite(c);
       }
 
-      for (int sq = 0; sq < 64; sq++) {
+      for (int i = 0; i < 64; i++) {
+         // The far rows first.
+         int sq = m.white ? 63 - i : i;
          int p = b.piece(sq);
-         if (p != 0 && sq != slides && sq != rook && !(this.dragging && sq == this.chosen) && !(this.crowning >= 0 && sq == this.chosen)) {
-            this.pieces.draw(g, p, left(m, sq), top(m, sq), SQ);
+         if (p != 0 && sq != slides && sq != rook && !(m.end() != Match.End.NONE && beaten(m, p)) && !(this.dragging && sq == this.chosen) && !(this.crowning >= 0 && sq == this.chosen)) {
+            this.stand(g, m, sq, p);
+         }
+      }
+
+      for (int sq = 0; sq < 64 && m.end() != Match.End.NONE; sq++) {
+         // Last, for it falls over its neighbour.
+         if (beaten(m, b.piece(sq)) && sq != slides) {
+            this.stand(g, m, sq, b.piece(sq));
          }
       }
 
@@ -400,12 +639,20 @@ public final class ChessApp implements PhoneApp {
             if (Board.from(move) == this.chosen) {
                float cx = left(m, Board.to(move)) + SQ * 0.5F;
                float cy = top(m, Board.to(move)) + SQ * 0.5F;
+               // The nearest squares first.
+               int from = this.chosen;
+               double steps = Math.hypot(Board.to(move) % 8 - from % 8, Board.to(move) / 8 - from / 8);
+               float grown = Fx.over((Fx.since(this.chosenAt) - steps * 0.022) / 0.16);
+               if (grown <= 0.0F) {
+                  continue;
+               }
+
                g.setColor(new Color(40, 90, 40, 120));
                if (b.takes(move) != 0) {
                   g.setStroke(new BasicStroke(5.0F));
-                  g.draw(new Ellipse2D.Float(cx - 25.0F, cy - 25.0F, 50.0F, 50.0F));
+                  g.draw(new Ellipse2D.Float(cx - 25.0F * grown, cy - 25.0F * grown, 50.0F * grown, 50.0F * grown));
                } else {
-                  g.fill(new Ellipse2D.Float(cx - 9.0F, cy - 9.0F, 18.0F, 18.0F));
+                  g.fill(new Ellipse2D.Float(cx - 9.0F * grown, cy - 9.0F * grown, 18.0F * grown, 18.0F * grown));
                }
             }
          }
@@ -419,7 +666,7 @@ public final class ChessApp implements PhoneApp {
             g.draw(new Rectangle2D.Float(left(m, over) + 2.0F, top(m, over) + 2.0F, SQ - 4.0F, SQ - 4.0F));
          }
 
-         this.pieces.draw(g, b.piece(this.chosen), this.x - SQ * 0.68F, this.y - SQ * 0.95F, SQ * 1.36F);
+         this.put(g, b.piece(this.chosen), this.x - SQ * 0.68F, this.y - SQ * 0.95F, SQ * 1.36F);
       }
 
       this.below(g, os, chess, m);
@@ -431,7 +678,56 @@ public final class ChessApp implements PhoneApp {
    private void slide(Graphics2D g, Match m, int piece, int from, int to, float ease) {
       float x = left(m, from) + (left(m, to) - left(m, from)) * ease;
       float y = top(m, from) + (top(m, to) - top(m, from)) * ease;
-      this.pieces.draw(g, piece, x, y, SQ);
+      // Lifted off the board on the way; its shadow stays below.
+      float up = (float)Math.sin(Math.PI * ease);
+      g.setColor(new Color(0, 0, 0, (int)(70.0F * up)));
+      g.fill(new Ellipse2D.Float(x + 10.0F, y + SQ - 17.0F, SQ - 20.0F, 13.0F));
+      float size = SQ * (1.0F + 0.2F * up);
+      this.put(g, piece, x - (size - SQ) * 0.5F, y - (size - SQ) * 0.5F - 15.0F * up, size);
+   }
+
+   private static boolean beaten(Match m, int p) {
+      return Math.abs(p) == Board.KING && (m.end() == Match.End.WON ? p > 0 != m.white : m.end() == Match.End.LOST && p > 0 == m.white);
+   }
+
+   /** A piece on its square: put up at the start of a game, raised when chosen, and the beaten king falls over. */
+   private void stand(Graphics2D g, Match m, int sq, int p) {
+      float x = left(m, sq);
+      float y = top(m, sq);
+      double laid = Fx.since(this.laidAt);
+      if (laid < 1.1) {
+         int row = Math.round((y - BY) / SQ);
+         float in = Fx.out((laid - Math.round((x - BX) / SQ) * 0.035 - (row < 4 ? row : 7 - row) * 0.09) / 0.38);
+         if (in > 0.0F) {
+            Composite c = g.getComposite();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, in));
+            this.put(g, p, x, y - 70.0F * (1.0F - in), SQ);
+            g.setComposite(c);
+         }
+
+         return;
+      }
+
+      if (beaten(m, p)) {
+         double t = Math.max(0.0, Math.min(1.0, (Fx.since(this.endAt) - 0.45) / 0.6));
+         // Slowly at first; it bounces once.
+         double fall = t < 0.75 ? (t / 0.75) * (t / 0.75) : 1.0 - Math.sin((t - 0.75) / 0.25 * Math.PI) * 0.09;
+         java.awt.geom.AffineTransform at = g.getTransform();
+         int side = x < BX + SQ * 7.0F ? 1 : -1;
+         g.rotate(side * fall * Math.PI * 0.46, x + SQ * (side > 0 ? 0.72F : 0.28F), y + SQ * 0.86F);
+         this.put(g, p, x, y, SQ);
+         g.setTransform(at);
+         return;
+      }
+
+      float up = sq == this.chosen ? Fx.over(Fx.since(this.chosenAt) / 0.18) : 0.0F;
+      if (up > 0.0F) {
+         g.setColor(new Color(0, 0, 0, 60));
+         g.fill(new Ellipse2D.Float(x + 11.0F, y + SQ - 15.0F, SQ - 22.0F, 11.0F));
+      }
+
+      float size = SQ * (1.0F + 0.1F * up);
+      this.put(g, p, x - (size - SQ) * 0.5F, y - (size - SQ) * 0.5F - 6.0F * up, size);
    }
 
    /** Who plays, whose turn it is, and what they have taken. */
@@ -440,7 +736,13 @@ public final class ChessApp implements PhoneApp {
       boolean turn = m.end() == Match.End.NONE && m.board().whiteToMove() == white;
       g.setColor(turn ? new Color(242, 207, 141, 50) : new Color(255, 255, 255, 18));
       g.fill(Ui.round(BX, y, 46.0F, 46.0F, 13.0F));
-      this.pieces.draw(g, white ? Board.KING : -Board.KING, BX + 3.0F, y + 2.0F, 40.0F);
+      if (turn) {
+         g.setColor(new Color(242, 207, 141, 200));
+         g.setStroke(new BasicStroke(2.0F));
+         g.draw(Ui.round(BX, y, 46.0F, 46.0F, 13.0F));
+      }
+
+      this.pieces.draw(g, white ? Board.KING : -Board.KING, BX - 1.0F, y + 0.0F, 48.0F);
       Font f = os.fonts.thaiBold(22.0F);
       String shown = Ui.fit(g, f, name, 170.0F);
       Ui.text(g, f, turn ? GOLD : Color.WHITE, shown, BX + 60.0F, y + (more == null ? 31.0F : 21.0F));
@@ -477,7 +779,12 @@ public final class ChessApp implements PhoneApp {
          this.button(g, os, "Done", mid - 90.0F, 920.0F, 180.0F, true, this::goBack);
       } else if (m.end() != Match.End.NONE) {
          String says = m.end() == Match.End.WON ? "You win" : m.end() == Match.End.LOST ? m.bot() ? "The bot wins" : m.friend + " wins" : "Draw";
-         Ui.center(g, os.fonts.thaiBold(34.0F), m.end() == Match.End.WON ? GOLD : Color.WHITE, says, mid, y);
+         float in = Fx.over(Fx.since(this.endAt) / 0.45);
+         java.awt.geom.AffineTransform at = g.getTransform();
+         g.translate(mid, y - 10.0F);
+         g.scale(Math.max(0.01F, in), Math.max(0.01F, in));
+         Ui.center(g, os.fonts.thaiBold(34.0F), m.end() == Match.End.WON ? GOLD : Color.WHITE, says, 0.0F, 10.0F);
+         g.setTransform(at);
          int again = chess.again();
          Ui.center(g, os.fonts.thai(18.0F), FAINT, again == 2 ? m.friend + " wants to play again" : m.why(), mid, y + 28.0F);
          this.button(g, os, "Done", 40.0F, 930.0F, 206.0F, false, this::goBack);
@@ -485,7 +792,16 @@ public final class ChessApp implements PhoneApp {
          } : chess::playAgain);
       } else {
          String says = m.mine() ? m.board().check() ? "Check! Your turn" : "Your turn" : m.bot() ? "Thinking…" : "Waiting for " + m.friend;
-         Ui.center(g, os.fonts.thaiBold(22.0F), m.mine() ? Color.WHITE : FAINT, says, mid, y + 8.0F);
+         Ui.center(g, os.fonts.thaiBold(22.0F), m.mine() ? Color.WHITE : FAINT, m.bot() && !m.mine() ? "Thinking" : says, mid, y + 8.0F);
+         if (m.bot() && !m.mine()) {
+            // Three dots take turns.
+            for (int i = 0; i < 3; i++) {
+               double wave = Math.max(0.0, Math.sin(System.nanoTime() / 1.0E9 % 1000.0 * 6.0 - i * 0.8));
+               g.setColor(new Color(242, 207, 141, 70 + (int)(170.0 * wave)));
+               g.fill(new Ellipse2D.Double(mid - 17.0F + i * 14.0F, y + 24.0F - 5.0 * wave, 6.0, 6.0));
+            }
+         }
+
          if (m.bot()) {
             boolean can = chess.canTakeBack();
             Composite c = g.getComposite();
@@ -557,11 +873,19 @@ public final class ChessApp implements PhoneApp {
    }
 
    private void sheet(Graphics2D g, PhoneOS os, String title, String text, String left, String right, Runnable no, Runnable yes) {
-      g.setColor(new Color(8, 6, 10, 160));
+      this.sheetSeen = true;
+      if (!title.equals(this.sheetWas)) {
+         this.sheetWas = title;
+         this.sheetAt = System.nanoTime();
+         this.wake(0.5);
+      }
+
+      float in = Fx.out(Fx.since(this.sheetAt) / 0.3);
+      g.setColor(new Color(8, 6, 10, Math.round(160.0F * in)));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       this.hits.add(0.0F, 66.0F, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - 66.0F, () -> {
       });
-      float y = 400.0F;
+      float y = 400.0F + 50.0F * (1.0F - in);
       g.setColor(new Color(0x342D3B));
       g.fill(Ui.round(36.0F, y, PhoneOS.W - 72.0F, 214.0F, 28.0F));
       Font f = os.fonts.thaiBold(28.0F);

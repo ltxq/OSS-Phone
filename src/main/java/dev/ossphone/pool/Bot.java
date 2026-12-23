@@ -19,6 +19,8 @@ final class Bot implements Runnable {
    private final Random random = new Random();
    private final List<Ball> balls;
    private final Game.Kind own;
+   private final Rules.Want want;
+   private final Mode mode;
    private final boolean hand;
    private final boolean broken;
    private final int level;
@@ -30,6 +32,8 @@ final class Bot implements Runnable {
    Bot(Game g) {
       this.balls = copy(g.balls);
       this.own = g.group[g.turn];
+      this.want = g.want(g.turn);
+      this.mode = g.mode;
       this.hand = g.hand;
       this.broken = g.broken;
       this.level = g.level;
@@ -52,7 +56,11 @@ final class Bot implements Runnable {
 
    Plan think() {
       Ball c = this.balls.get(0);
-      if (!this.broken) {
+      if (!this.mode.pockets) {
+         return this.carom(c);
+      }
+
+      if (!this.broken && this.mode.smash()) {
          return new Plan(c.x, c.y, -Math.PI / 2 + (this.random.nextDouble() - 0.5) * 0.02, 1.0, 0.0);
       }
 
@@ -65,7 +73,7 @@ final class Bot implements Runnable {
       double power = 0.4;
       double spin = 0.0;
       boolean hard = this.level == 2;
-      List<Chance> chances = chances(this.balls, c.x, c.y, this.own);
+      List<Chance> chances = chances(this.balls, c.x, c.y, this.want);
       for (Chance p : chances.subList(0, Math.min(chances.size(), hard ? 7 : 4))) {
          for (double f : hard ? new double[]{0.8, 1.1, 1.5} : new double[]{1.0}) {
             for (double sy : hard ? new double[]{-0.5, 0.0, 0.4} : new double[]{0.0}) {
@@ -100,15 +108,71 @@ final class Bot implements Runnable {
       return new Plan(c.x, c.y, aim + n * miss, Math.min(1.0, power * (1.0 + (this.random.nextDouble() - 0.5) * miss * 4)), spin);
    }
 
+   /** Without pockets: tries many ways around the table, and takes one that also works when it is a little off. */
+   private Plan carom(Ball c) {
+      int tries = new int[]{110, 260, 700}[this.level];
+      long until = System.nanoTime() + 1_600_000_000L;
+      double best = -1.0E9;
+      double aim = this.aim;
+      double power = 0.4;
+      double spin = 0.0;
+      for (int i = 0; i < tries && System.nanoTime() < until; i++) {
+         double a = this.random.nextDouble() * Math.PI * 2;
+         double pw = 0.25 + this.random.nextDouble() * (this.mode == Mode.THREE ? 0.65 : 0.4);
+         double sy = this.level == 0 ? 0.0 : this.random.nextDouble() - 0.5;
+         double v = this.imagine(a, pw, sy);
+         if (v > 1.0) {
+            v += this.imagine(a + 0.004, pw, sy) + this.imagine(a - 0.004, pw, sy);
+         }
+
+         if (v > best) {
+            best = v;
+            aim = a;
+            power = pw;
+            spin = sy;
+         }
+      }
+
+      double n = (this.random.nextDouble() + this.random.nextDouble() + this.random.nextDouble() - 1.5) / 0.75;
+      return new Plan(c.x, c.y, aim + n * MISS[this.level] * 1.3, power, spin);
+   }
+
+   /** A shot in one of the other games. */
+   private double other(List<Ball> bs, Table.Shot e) {
+      Rules.Call r = Rules.judge(this.want, bs, e);
+      if (r.wins()) {
+         return 100.0;
+      }
+
+      if (r.foul() != 0) {
+         return -10.0 - r.given();
+      }
+
+      if (!r.again()) {
+         return 0.0;
+      }
+
+      double v = 3.0 + r.points() * 0.25;
+      if (this.mode.pockets) {
+         Ball c = bs.get(0);
+         boolean colour = this.mode == Mode.SNOOKER && e.potted.stream().allMatch(n -> n <= 6);
+         List<Chance> next = chances(bs, c.x, c.y, new Rules.Want(this.mode, null, colour));
+         v += next.isEmpty() ? -0.6 : next.get(0).value;
+      }
+
+      return v;
+   }
+
    private void put(Ball c) {
       double best = -1.0E9;
       double bx = c.x;
       double by = c.y;
       for (int i = 0; i < 160; i++) {
          double x = Table.R + this.random.nextDouble() * (Table.W - 2 * Table.R);
-         double y = Table.R + this.random.nextDouble() * (Table.H - 2 * Table.R);
+         double from = this.mode == Mode.SNOOKER ? Table.LINE : Table.R;
+         double y = from + this.random.nextDouble() * (Table.H - Table.R - from);
          if (Table.fits(this.balls, x, y, c)) {
-            List<Chance> l = chances(this.balls, x, y, this.own);
+            List<Chance> l = chances(this.balls, x, y, this.want);
             double v = l.isEmpty() ? -1.0 : l.get(0).value;
             if (v > best) {
                best = v;
@@ -122,9 +186,9 @@ final class Bot implements Runnable {
       c.y = by;
    }
 
-   static List<Chance> chances(List<Ball> balls, double cx, double cy, Game.Kind own) {
+   static List<Chance> chances(List<Ball> balls, double cx, double cy, Rules.Want want) {
       List<Chance> out = new ArrayList<>();
-      for (Ball b : Game.legal(balls, own)) {
+      for (Ball b : Rules.legal(want, balls, List.of())) {
          for (int i = 0; i < 6; i++) {
             double[] p = Table.POCKETS[i];
             boolean side = i == 2 || i == 3;
@@ -156,9 +220,13 @@ final class Bot implements Runnable {
    /** What a shot would be worth. */
    private double imagine(double aim, double power, double spin) {
       List<Ball> bs = copy(this.balls);
-      Table.Shot e = new Table.Shot();
+      Table.Shot e = new Table.Shot(!this.mode.pockets);
       Table.strike(bs.get(0), aim, power, 0.0, spin);
       for (int i = 0; i < 9000 && Table.step(bs, e); i++) {
+      }
+
+      if (this.mode != Mode.EIGHT) {
+         return this.other(bs, e);
       }
 
       Game.Verdict j = Game.Verdict.of(bs, e, this.own, false);
@@ -179,7 +247,7 @@ final class Bot implements Runnable {
          // And what comes after it.
          Ball c = bs.get(0);
          Game.Kind own = this.own != null ? this.own : Game.kind(e.potted.get(0));
-         List<Chance> next = chances(bs, c.x, c.y, own);
+         List<Chance> next = chances(bs, c.x, c.y, new Rules.Want(Mode.EIGHT, own, false));
          v += next.isEmpty() ? -0.6 : next.get(0).value;
       }
 

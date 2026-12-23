@@ -123,7 +123,7 @@ public final class PhoneOS {
       this.add("air", "Air", new dev.ossphone.os.apps.AirApp(), true);
       this.add("music", "Music", new dev.ossphone.os.apps.MusicApp(), true);
       this.add("rush", "Rush", new dev.ossphone.os.apps.RushApp(), true);
-      this.add("pool", "Pool", new dev.ossphone.os.apps.PoolApp(), true);
+      this.add("pool", "Cue Sports", new dev.ossphone.os.apps.PoolApp(), true);
       this.add("chess", "Chess", new dev.ossphone.os.apps.ChessApp(), true);
       this.add("store", "Store", new AppStoreApp(), false);
       this.add("camera", "Camera", new CameraApp(), false);
