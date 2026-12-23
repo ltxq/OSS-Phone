@@ -1,5 +1,10 @@
 {
   "pool.local_forecast": { "sounds": [ { "name": "ossphone:pool/local_forecast", "stream": true } ] },
   "pool.lobby_time": { "sounds": [ { "name": "ossphone:pool/lobby_time", "stream": true } ] },
-  "pool.bossa_antigua": { "sounds": [ { "name": "ossphone:pool/bossa_antigua", "stream": true } ] }
+  "pool.bossa_antigua": { "sounds": [ { "name": "ossphone:pool/bossa_antigua", "stream": true } ] },
+  "sports.island": { "sounds": [ { "name": "ossphone:sports/island", "stream": true } ] },
+  "sports.bowling": { "sounds": [ { "name": "ossphone:sports/bowling", "stream": true } ] },
+  "sports.archery": { "sounds": [ { "name": "ossphone:sports/archery", "stream": true } ] },
+  "sports.golf": { "sounds": [ { "name": "ossphone:sports/golf", "stream": true } ] },
+  "sports.tennis": { "sounds": [ { "name": "ossphone:sports/tennis", "stream": true } ] }
 }

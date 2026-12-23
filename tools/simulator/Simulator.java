@@ -421,6 +421,8 @@ public class Simulator extends JPanel {
             this.next = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
          }
 
+         // As in the game: before every picture the phone is asked whether anything changed. Music goes on only while it is.
+         this.os.stateHash();
          Graphics2D g = this.next.createGraphics();
          g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
          if (flat) {

@@ -10,7 +10,6 @@ import dev.ossphone.os.Keys;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
-import dev.ossphone.pool.Lounge;
 import dev.ossphone.sport.Archery;
 import dev.ossphone.sport.Bowling;
 import dev.ossphone.sport.Club;
@@ -59,7 +58,6 @@ public final class SportsApp implements PhoneApp {
 
    private final Hits hits = new Hits();
    private final Fx fx = new Fx();
-   private final Lounge lounge = new Lounge();
    private final Stage[] stages = new Stage[2];
    /** Dots of the picture to one of its measure, for each quality. */
    private static final double[] FINE = {1.0, 1.5, 2.0};
@@ -254,11 +252,25 @@ public final class SportsApp implements PhoneApp {
    private void music() {
       int loud = OssConfig.get().poolMusic();
       if (loud > 0) {
-         var piece = this.lounge.play(System.nanoTime());
-         Device.get().music(piece.sound(), piece.volume(loud / 10.0F));
+         // Every place has its own piece, which goes round and round (tools/music/compose.py).
+         Device.get().music("ossphone:sports." + (this.abroad() ? "island" : this.sport.name().toLowerCase(java.util.Locale.ROOT)), loud / 10.0F);
       } else {
          Device.get().music(null, 0.0F);
       }
+   }
+
+   /** Not at one of the four sports yet. */
+   private boolean abroad() {
+      return this.sport == null || this.page == Page.TITLE || this.page == Page.ISLAND;
+   }
+
+   private String piece() {
+      return this.abroad() ? "Welcome to the Island" : switch (this.sport) {
+         case BOWLING -> "Ten in a Row";
+         case ARCHERY -> "Steady Hand";
+         case GOLF -> "Fairway Breeze";
+         case TENNIS -> "Rally";
+      };
    }
 
    private void switchMusic() {
@@ -1821,9 +1833,7 @@ public final class SportsApp implements PhoneApp {
       }
 
       if (loud > 0) {
-         Ui.center(g, os.fonts.semibold(16.0F), PAPER, this.lounge.now().title(), cx, y + 18.0F);
-         Ui.center(g, os.fonts.regular(13.5F), PAPER, "Kevin MacLeod (incompetech.com) \u00b7 CC BY 4.0", cx, y + 38.0F);
-         this.hits.add(cx - 160.0F, y, 320.0F, 44.0F, this.lounge::skip);
+         Ui.center(g, os.fonts.semibold(16.0F), PAPER, "\u266a " + this.piece(), cx, y + 22.0F);
       }
    }
 

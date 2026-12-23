@@ -212,9 +212,10 @@ Third-party parts keep their own licenses:
   the logo was removed, it was recoloured and scaled to 146.7 x 71.5 x 7.8 mm. `tools/glb2phone.py` does the
   conversion.
 
-- The music of Cue Sports and Sports Hub: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
+- The music of Cue Sports: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were shortened, mixed to mono, and made equally loud and
   smaller (`assets/ossphone/sounds/pool/CREDITS.txt`).
+- The music of Sports Hub was written for it, and is played by `tools/music/compose.py` without samples of others.
 
 There are three sets of app icons (Settings ▸ App Icons): Glass, Craft and Neon. They are drawn in code; no official logos are used. The
 items in Craft come from the Minecraft you run, in the look of your resource pack. The Minecraft font (Settings ▸ Font) is made
