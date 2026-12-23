@@ -95,6 +95,9 @@ public final class PoolApp implements PhoneApp {
    private float lastY;
    private double lastAngle;
    private float moved;
+   /** The finger went so far that it pulls the page or the list. Until then it is a tap, and the words stay where they are. */
+   private boolean pulled;
+   private static final float PULL = 20.0F;
    private boolean onButton;
    private boolean wasLandscape;
    private long soundAt;
@@ -286,7 +289,8 @@ public final class PoolApp implements PhoneApp {
    private void music() {
       int loud = OssConfig.get().poolMusic();
       if (loud > 0) {
-         Device.get().music(this.lounge.play(System.nanoTime()).sound(), loud / 10.0F);
+         var piece = this.lounge.play(System.nanoTime());
+         Device.get().music(piece.sound(), piece.volume(loud / 10.0F));
       } else {
          Device.get().music(null, 0.0F);
       }
@@ -435,7 +439,7 @@ public final class PoolApp implements PhoneApp {
 
    /** The hall with the tables; the camera flies to the one that was chosen. */
    private void pages(Graphics2D g, PhoneOS os, AffineTransform up, AffineTransform side) {
-      if (this.drag != Drag.PAGE || this.moved < 8.0F) {
+      if (this.drag != Drag.PAGE || !this.pulled) {
          double p = Math.min(1.0, Fx.since(this.flightAt) / FLIGHT);
          p = p * p * p * (p * (p * 6.0 - 15.0) + 10.0);
          this.place = p >= 1.0 ? this.at : this.flightFrom + (this.at - this.flightFrom) * (float)p;
@@ -479,7 +483,7 @@ public final class PoolApp implements PhoneApp {
       this.title(g, os, MODES[Math.round(this.place)], (Math.round(this.place) - this.place) * 260.0F);
       Ui.text(g, os.fonts.semibold(20.0F), GOLD, "Cue Sports", LEFT, 66.0F);
       g.setComposite(full);
-      if (this.resting() && this.drag != Drag.PAGE) {
+      if (this.resting() && !(this.drag == Drag.PAGE && this.pulled)) {
          boolean solo = mode.solo();
          this.line(g, os, 252.0F, solo ? "Start" : "Play the bot", () -> {
             pool.play(mode, solo ? this.count : this.level);
@@ -1251,6 +1255,7 @@ public final class PoolApp implements PhoneApp {
       this.pressX = this.lastX = x;
       this.pressY = this.lastY = y;
       this.moved = 0.0F;
+      this.pulled = false;
       this.drag = Drag.NONE;
       Pool pool = pool();
       synchronized (pool) {
@@ -1321,12 +1326,13 @@ public final class PoolApp implements PhoneApp {
       float x = this.sideX(px, py);
       float y = this.sideY(px, py);
       this.moved += Math.hypot(x - this.lastX, y - this.lastY);
-      if (this.drag == Drag.LIST) {
+      this.pulled |= Math.hypot(x - this.pressX, y - this.pressY) >= PULL;
+      if (this.drag == Drag.LIST && this.pulled) {
          this.scroll = Math.max(0.0F, Math.min(this.scrollMax, this.scroll - (y - this.lastY)));
       }
 
       if (this.drag == Drag.PAGE) {
-         if (this.moved >= 8.0F) {
+         if (this.pulled) {
             float to = this.placeFrom - (x - this.pressX) / PhoneOS.LW;
             this.place = Math.max(-0.12F, Math.min(MODES.length - 0.88F, to));
             this.wake(0.2);
@@ -1382,15 +1388,19 @@ public final class PoolApp implements PhoneApp {
          return;
       }
 
-      if (d == Drag.PAGE && this.moved >= 8.0F) {
+      if (d == Drag.PAGE && this.pulled) {
          float by = this.pressX - this.lastX;
          this.turn(this.at + (by > 60.0F ? 1 : by < -60.0F ? -1 : 0));
          this.hits.bump();
          return;
       }
 
-      if ((d == Drag.LIST || d == Drag.PAGE) && this.moved < 8.0F) {
-         this.hits.press(this.pressX, this.pressY);
+      if (d == Drag.LIST || d == Drag.PAGE) {
+         if (!this.pulled && px > -900.0F) {
+            this.hits.press(this.pressX, this.pressY);
+         }
+
+         this.hits.bump();
          return;
       }
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Opens the phone in a window, without Minecraft, to try it. Needs a build first: sh build.sh
 #   sh simulate.sh          the home screen
-#   sh simulate.sh rush     straight into an app
+#   sh simulate.sh sports   straight into an app (sports, rush, chess, ...)
 set -e
 cd "$(dirname "$0")"
 if [ -z "$JDK" ]; then

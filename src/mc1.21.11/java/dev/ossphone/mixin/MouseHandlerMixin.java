@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * While the camera's picture is held (cursor hidden), mouse motion turns the view, the same as playing,
+ * While the mouse is held (cursor hidden), its motion turns the view, the same as playing, or plays a game on the phone,
  * and the phone screen gets no drag. 1.21.11 sends only the new cursor position, so the motion is worked out here.
  */
 @Mixin(MouseHandler.class)
@@ -24,8 +24,8 @@ public abstract class MouseHandlerMixin {
 
    @Inject(method = "onMove", at = @At("HEAD"), cancellable = true)
    private void ossphone$lookWithCamera(long window, double x, double y, CallbackInfo ci) {
-      if (PhoneUiScreen.looking()) {
-         dev.ossphone.os.Device.get().look(x - this.xpos, y - this.ypos);
+      if (PhoneUiScreen.holdsMouse()) {
+         PhoneUiScreen.moved(x - this.xpos, y - this.ypos);
          this.xpos = x;
          this.ypos = y;
          this.ossphone$wasLooking = true;

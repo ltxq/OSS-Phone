@@ -125,6 +125,7 @@ public final class PhoneOS {
       this.add("rush", "Rush", new dev.ossphone.os.apps.RushApp(), true);
       this.add("pool", "Cue Sports", new dev.ossphone.os.apps.PoolApp(), true);
       this.add("chess", "Chess", new dev.ossphone.os.apps.ChessApp(), true);
+      this.add("sports", "Sports Hub", new dev.ossphone.os.apps.SportsApp(), true);
       this.add("store", "Store", new AppStoreApp(), false);
       this.add("camera", "Camera", new CameraApp(), false);
       this.add("photos", "Photos", new PhotosApp(), false);
@@ -154,7 +155,7 @@ public final class PhoneOS {
       try {
          return OssConfig.get().installed(id);
       } catch (RuntimeException | LinkageError var2) {
-         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush") && !id.equals("pool") && !id.equals("chess");
+         return !id.equals("tiktok") && !id.equals("metube") && !id.equals("browser") && !id.equals("music") && !id.equals("rush") && !id.equals("pool") && !id.equals("chess") && !id.equals("sports");
       }
    }
 
@@ -647,7 +648,7 @@ public final class PhoneOS {
       Note note = this.banner;
       if (note != null && this.bannerOutAt == 0L && y >= top && y <= top + BANNER_H && x >= left && x <= left + w) {
          this.bannerOutAt = System.nanoTime();
-         if ((note.app().equals("pool") || note.app().equals("chess")) && !this.installed(note.app())) {
+         if ((note.app().equals("pool") || note.app().equals("chess") || note.app().equals("sports")) && !this.installed(note.app())) {
             // A friend asks for a game: answering is getting it.
             this.setInstalled(note.app(), true);
          }
@@ -1180,6 +1181,7 @@ public final class PhoneOS {
 
    /** Mouse button down at a screen point. */
    public synchronized void press(float x, float y) {
+      this.takeMotion();
       this.touchX = x;
       this.touchY = y;
       this.callPressed = false;
@@ -1468,6 +1470,57 @@ public final class PhoneOS {
       return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().typed(text, this);
    }
 
+   /** The app in front takes the keys that move the player. */
+   // The game asks for these with every frame and every move of the mouse. It must not wait for a picture that is being
+   // painted, so it gets what was true a moment ago, and moves are kept until the phone comes round to them.
+   private volatile boolean holdsMouse;
+   private volatile boolean typing;
+   private final float[] motion = new float[2];
+
+   /** The app holds the mouse: no pointer, only how far it moves. */
+   public boolean locksMouse() {
+      return this.holdsMouse;
+   }
+
+   /** Like {@link #wantsText}, without waiting. */
+   public boolean typing() {
+      return this.typing;
+   }
+
+   public void moved(float dx, float dy) {
+      synchronized (this.motion) {
+         this.motion[0] += dx;
+         this.motion[1] += dy;
+      }
+   }
+
+   private void takeMotion() {
+      this.typing = this.wantsText();
+      this.holdsMouse = this.wantsKeys() && this.open.app().locksMouse();
+      float dx;
+      float dy;
+      synchronized (this.motion) {
+         dx = this.motion[0];
+         dy = this.motion[1];
+         this.motion[0] = 0.0F;
+         this.motion[1] = 0.0F;
+      }
+
+      if (this.holdsMouse && (dx != 0.0F || dy != 0.0F)) {
+         this.open.app().moved(dx, dy);
+      }
+   }
+
+   public synchronized boolean wantsKeys() {
+      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.closing == null && this.open.app().wantsKeys();
+   }
+
+   public synchronized void held(int key, boolean down) {
+      if (this.open != null) {
+         this.open.app().held(key, down, this);
+      }
+   }
+
    public synchronized boolean key(int key) {
       return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().key(key, this);
    }
@@ -1515,6 +1568,7 @@ public final class PhoneOS {
 
    /** Changes whenever the screen should be drawn again. */
    public synchronized int stateHash() {
+      this.takeMotion();
       long now = System.nanoTime();
       int h = (this.open == null ? 0 : this.open.app().stateHash() + this.open.hashCode()) + this.fonts.revision() * 8191 + (Ui.wantsDark() ? 77 : 0) + (Device.get().quiet() ? 13 : 0);
       h = 31 * h + AppIcons.made() + Emoji.made() * 127;

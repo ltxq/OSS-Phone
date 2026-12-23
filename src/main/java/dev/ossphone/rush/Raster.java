@@ -5,14 +5,14 @@ import java.awt.image.DataBufferInt;
 import java.util.Arrays;
 
 /**
- * A small 3D painter in plain Java: flat four-cornered faces with a picture on them, a depth buffer and fog, on a small
- * image that is then shown bigger. x is right, y up, z ahead.
+ * A small 3D painter in plain Java: flat four-cornered faces with a picture on them, a depth buffer and fog. x is right, y
+ * up, z ahead. Faces are only noted down; {@link #image()} paints them, in strips that several threads share.
  */
 final class Raster {
    private static final float NEAR = 0.15F;
    final int w;
    final int h;
-   final BufferedImage image;
+   private final BufferedImage image;
    private final int[] px;
    private final float[] depth;
    private float camX;
@@ -42,6 +42,96 @@ final class Raster {
       this.depth = new float[w * h];
    }
 
+   /** A face that waits to be painted: its corners on the image, what changes over it, and how things were when it came. */
+   private static final class Face {
+      private final float[] sx = new float[8];
+      private final float[] sy = new float[8];
+      private int n;
+      private int from;
+      private int to;
+      private Tex tex;
+      private int shade;
+      private boolean smaller;
+      private int sheer;
+      private Land land;
+      private float focal;
+      private int fog;
+      private float fogFrom;
+      private float fogTo;
+      private float q;
+      private float u;
+      private float v;
+      private float qx;
+      private float ux;
+      private float vx;
+      private float qy;
+      private float uy;
+      private float vy;
+   }
+
+   private static final int STRIPS = 24;
+   /** The game needs its threads too: at most four, and only half of what the computer has. */
+   private static final java.util.concurrent.ExecutorService HANDS = java.util.concurrent.Executors.newFixedThreadPool(
+      Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)), job -> {
+         Thread t = new Thread(job, "phone painter");
+         t.setDaemon(true);
+         t.setPriority(Thread.NORM_PRIORITY - 1);
+         return t;
+      });
+   private final java.util.ArrayList<Face> faces = new java.util.ArrayList<>();
+   private int waiting;
+
+   /** The picture, with everything on it. */
+   BufferedImage image() {
+      this.paint();
+      return this.image;
+   }
+
+   private void paint() {
+      int many = this.waiting;
+      if (many == 0) {
+         return;
+      }
+
+      this.waiting = 0;
+      var next = new java.util.concurrent.atomic.AtomicInteger();
+      Runnable work = () -> {
+         for (int s = next.getAndIncrement(); s < STRIPS; s = next.getAndIncrement()) {
+            int top = this.h * s / STRIPS;
+            int low = this.h * (s + 1) / STRIPS - 1;
+            for (int i = 0; i < many; i++) {
+               Face f = this.faces.get(i);
+               if (f.from <= low && f.to >= top) {
+                  this.rows(f, Math.max(top, f.from), Math.min(low, f.to));
+               }
+            }
+         }
+      };
+      var hands = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+      for (int i = 0; i < 3; i++) {
+         hands.add(HANDS.submit(work));
+      }
+
+      work.run();
+      boolean stopped = false;
+      for (var hand : hands) {
+         while (true) {
+            try {
+               hand.get();
+               break;
+            } catch (InterruptedException e) {
+               stopped = true;
+            } catch (java.util.concurrent.ExecutionException e) {
+               throw new IllegalStateException(e.getCause());
+            }
+         }
+      }
+
+      if (stopped) {
+         Thread.currentThread().interrupt();
+      }
+   }
+
    /** Looks from a point; pitch is downwards, both in radians. */
    void camera(float x, float y, float z, float yaw, float pitch, float focal) {
       this.camX = x;
@@ -56,6 +146,7 @@ final class Raster {
 
    /** Paints the sky down to the horizon and forgets the last picture. */
    void begin(int top, int horizon, float fogFrom, float fogTo) {
+      this.waiting = 0;
       this.fog = horizon;
       this.fogFrom = fogFrom;
       this.fogTo = fogTo;
@@ -122,6 +213,7 @@ final class Raster {
          return;
       }
 
+      this.paint();
       if (this.corners == null) {
          this.corners = new byte[this.w * this.h];
          for (int y = 0; y < this.h; y++) {
@@ -206,24 +298,57 @@ final class Raster {
       float x2 = this.sx[b + 1] - this.sx[0];
       float y2 = this.sy[b + 1] - this.sy[0];
       float inv = 1.0F / area;
-      float[] ddx = new float[3];
-      float[] ddy = new float[3];
-      for (int k = 0; k < 3; k++) {
-         float d1 = p[b * 5 + 2 + k] - p[2 + k];
-         float d2 = p[(b + 1) * 5 + 2 + k] - p[2 + k];
-         ddx[k] = (d1 * y2 - d2 * y1) * inv;
-         ddy[k] = (d2 * x1 - d1 * x2) * inv;
-      }
-
       int from = Math.max(0, (int)Math.ceil(minY - 0.5F));
       int to = Math.min(this.h - 1, (int)Math.ceil(maxY - 0.5F) - 1);
+      if (from > to) {
+         return;
+      }
+
+      if (this.waiting == this.faces.size()) {
+         this.faces.add(new Face());
+      }
+
+      Face f = this.faces.get(this.waiting++);
+      System.arraycopy(this.sx, 0, f.sx, 0, n);
+      System.arraycopy(this.sy, 0, f.sy, 0, n);
+      f.n = n;
+      f.from = from;
+      f.to = to;
+      f.tex = tex;
+      f.shade = (int)(shade * 256.0F);
+      f.smaller = smaller;
+      f.sheer = this.sheer;
+      f.land = this.land;
+      f.focal = this.focal;
+      f.fog = this.fog;
+      f.fogFrom = this.fogFrom;
+      f.fogTo = this.fogTo;
+      f.q = p[2];
+      f.u = p[3];
+      f.v = p[4];
+      float d1 = p[b * 5 + 2] - p[2];
+      float d2 = p[(b + 1) * 5 + 2] - p[2];
+      f.qx = (d1 * y2 - d2 * y1) * inv;
+      f.qy = (d2 * x1 - d1 * x2) * inv;
+      d1 = p[b * 5 + 3] - p[3];
+      d2 = p[(b + 1) * 5 + 3] - p[3];
+      f.ux = (d1 * y2 - d2 * y1) * inv;
+      f.uy = (d2 * x1 - d1 * x2) * inv;
+      d1 = p[b * 5 + 4] - p[4];
+      d2 = p[(b + 1) * 5 + 4] - p[4];
+      f.vx = (d1 * y2 - d2 * y1) * inv;
+      f.vy = (d2 * x1 - d1 * x2) * inv;
+   }
+
+   private void rows(Face f, int from, int to) {
+      int n = f.n;
       for (int y = from; y <= to; y++) {
          float yc = y + 0.5F;
          float left = Float.MAX_VALUE;
          float right = -Float.MAX_VALUE;
          for (int i = 0, j = n - 1; i < n; j = i++) {
-            if (this.sy[i] <= yc != this.sy[j] <= yc) {
-               float x = this.sx[i] + (yc - this.sy[i]) / (this.sy[j] - this.sy[i]) * (this.sx[j] - this.sx[i]);
+            if (f.sy[i] <= yc != f.sy[j] <= yc) {
+               float x = f.sx[i] + (yc - f.sy[i]) / (f.sy[j] - f.sy[i]) * (f.sx[j] - f.sx[i]);
                left = Math.min(left, x);
                right = Math.max(right, x);
             }
@@ -232,15 +357,126 @@ final class Raster {
          int xs = Math.max(0, (int)Math.ceil(left - 0.5F));
          int xe = Math.min(this.w - 1, (int)Math.ceil(right - 0.5F) - 1);
          if (xs <= xe) {
-            float ox = xs + 0.5F - this.sx[0];
-            float oy = yc - this.sy[0];
-            this.row(tex, (int)(shade * 256.0F), smaller, y * this.w + xs, xe - xs + 1, p[2] + ddx[0] * ox + ddy[0] * oy,
-               p[3] + ddx[1] * ox + ddy[1] * oy, p[4] + ddx[2] * ox + ddy[2] * oy, ddx[0], ddx[1], ddx[2]);
+            float ox = xs + 0.5F - f.sx[0];
+            float oy = yc - f.sy[0];
+            this.row(f, y * this.w + xs, xe - xs + 1, f.q + f.qx * ox + f.qy * oy, f.u + f.ux * ox + f.uy * oy, f.v + f.vx * ox + f.vy * oy);
          }
       }
    }
 
-   private void row(Tex tex, int shade, boolean smaller, int at, int count, float q, float u, float v, float dq, float du, float dv) {
+   /** While set, faces are ground: u and v are the place in the world. */
+   Land land;
+   /** Pictures laid over grass, sand and water, close by. */
+   final Tex[] detail = new Tex[3];
+   float time;
+
+   private void landRow(Face of, int at, int count, float q, float u, float v) {
+      float dq = of.qx;
+      float du = of.ux;
+      float dv = of.vx;
+      int[] px = this.px;
+      float[] depth = this.depth;
+      Land m = of.land;
+      float perFog = 256.0F / (of.fogTo - of.fogFrom);
+      int fr = of.fog >> 16 & 255;
+      int fg = of.fog >> 8 & 255;
+      int fb = of.fog & 255;
+      float wide = 1.6F * m.k / of.focal;
+      for (int i = 0; i < count; i++, at++, q += dq, u += du, v += dv) {
+         if (q <= depth[at]) {
+            continue;
+         }
+
+         float z = 1.0F / q;
+         float wx = u * z;
+         float wz = v * z;
+         int level = 0;
+         for (float d = z * wide; level < 4 && d > 1.4F; d *= 0.5F) {
+            level++;
+         }
+
+         int[] from = m.levels[level];
+         int mw = m.w >> level;
+         int mh = m.h >> level;
+         float s = m.k / (1 << level);
+         float fx = Math.max(0.0F, Math.min(mw - 1.01F, (wx - m.x0) * s - 0.5F));
+         float fz = Math.max(0.0F, Math.min(mh - 1.01F, (wz - m.z0) * s - 0.5F));
+         int ix = (int)fx;
+         int iz = (int)fz;
+         int a = (int)((fx - ix) * 256.0F);
+         int b = (int)((fz - iz) * 256.0F);
+         int o = iz * mw + ix;
+         int c0 = from[o];
+         int c1 = from[o + 1];
+         int c2 = from[o + mw];
+         int c3 = from[o + mw + 1];
+         int k3 = a * b >> 8;
+         int k2 = b - k3;
+         int k1 = a - k3;
+         int k0 = 256 - k1 - k2 - k3;
+         int r = (c0 >> 16 & 255) * k0 + (c1 >> 16 & 255) * k1 + (c2 >> 16 & 255) * k2 + (c3 >> 16 & 255) * k3 >> 8;
+         int g = (c0 >> 8 & 255) * k0 + (c1 >> 8 & 255) * k1 + (c2 >> 8 & 255) * k2 + (c3 >> 8 & 255) * k3 >> 8;
+         int bl = (c0 & 255) * k0 + (c1 & 255) * k1 + (c2 & 255) * k2 + (c3 & 255) * k3 >> 8;
+         int kind = (b < 128 ? a < 128 ? c0 : c1 : a < 128 ? c2 : c3) >> 24;
+         if (kind < 3) {
+            Tex t = this.detail[kind];
+            float dots = kind == 2 ? 7.0F : 16.0F;
+            int l = 0;
+            for (float d = z * dots / of.focal; l < t.levels.length - 1 && d > 1.0F; d *= 0.5F) {
+               l++;
+            }
+
+            float mx = wx;
+            float mz = wz;
+            if (kind == 2) {
+               mx += this.time * 0.55F;
+               mz += this.time * 0.35F;
+            }
+
+            int tu = (int)(mx * dots + 1048576.0F) - 1048576 & t.w - 1;
+            int tv = (int)(mz * dots + 1048576.0F) - 1048576 & t.h - 1;
+            int e = t.levels[l][(tv >> l) * (t.w >> l) + (tu >> l)] >> 8 & 255;
+            int[] last = t.levels[t.levels.length - 1];
+            int even = Math.max(1, last[0] >> 8 & 255);
+            // Fades out with the distance, so that no line shows where it ends.
+            float fade = Math.max(0.0F, Math.min(1.0F, 1.5F - z * dots / of.focal * 0.35F));
+            int f = 256 + (int)((e * 256 / even - 256) * fade);
+            if (kind == 2) {
+               // Light on the waves, long ones and small ones.
+               f = 256 + (f - 256) / 2;
+               int tu2 = (int)(wx * 1.1F - this.time * 1.3F + 1048576.0F) - 1048576 & t.w - 1;
+               int tv2 = (int)(wz * 2.3F + this.time * 0.9F + 1048576.0F) - 1048576 & t.h - 1;
+               f += (t.levels[0][tv2 * t.w + tu2] >> 8 & 255) * 60 / even - 60;
+            }
+
+            r = Math.min(255, r * f >> 8);
+            g = Math.min(255, g * f >> 8);
+            bl = Math.min(255, bl * f >> 8);
+         }
+
+         if (z > of.fogFrom) {
+            int f = Math.min(256, (int)((z - of.fogFrom) * perFog));
+            r += (fr - r) * f >> 8;
+            g += (fg - g) * f >> 8;
+            bl += (fb - bl) * f >> 8;
+         }
+
+         depth[at] = q;
+         px[at] = r << 16 | g << 8 | bl;
+      }
+   }
+
+   private void row(Face of, int at, int count, float q, float u, float v) {
+      if (of.land != null) {
+         this.landRow(of, at, count, q, u, v);
+         return;
+      }
+
+      Tex tex = of.tex;
+      int shade = of.shade;
+      float dq = of.qx;
+      float du = of.ux;
+      float dv = of.vx;
       int[] px = this.px;
       float[] depth = this.depth;
       if (tex == null) {
@@ -254,13 +490,13 @@ final class Raster {
          return;
       }
 
-      int last = smaller ? tex.levels.length - 1 : 0;
+      int last = of.smaller ? tex.levels.length - 1 : 0;
       // How far away one dot of the picture is one dot of the image.
-      float even = this.focal / tex.w;
-      int fr = this.fog >> 16 & 255;
-      int fg = this.fog >> 8 & 255;
-      int fb = this.fog & 255;
-      float perFog = 256.0F / (this.fogTo - this.fogFrom);
+      float even = of.focal / tex.w;
+      int fr = of.fog >> 16 & 255;
+      int fg = of.fog >> 8 & 255;
+      int fb = of.fog & 255;
+      float perFog = 256.0F / (of.fogTo - of.fogFrom);
       for (int i = 0; i < count; i++, at++, q += dq, u += du, v += dv) {
          if (q <= depth[at]) {
             continue;
@@ -282,16 +518,16 @@ final class Raster {
          int r = (c >> 16 & 255) * shade >> 8;
          int g = (c >> 8 & 255) * shade >> 8;
          int b = (c & 255) * shade >> 8;
-         if (z > this.fogFrom) {
-            int f = Math.min(256, (int)((z - this.fogFrom) * perFog));
+         if (z > of.fogFrom) {
+            int f = Math.min(256, (int)((z - of.fogFrom) * perFog));
             r += (fr - r) * f >> 8;
             g += (fg - g) * f >> 8;
             b += (fb - b) * f >> 8;
          }
 
-         if (this.sheer > 0) {
+         if (of.sheer > 0) {
             int under = px[at];
-            int through = this.sheer;
+            int through = of.sheer;
             r = Math.min(255, r) * (8 - through) + (under >> 16 & 255) * through >> 3;
             g = Math.min(255, g) * (8 - through) + (under >> 8 & 255) * through >> 3;
             b = Math.min(255, b) * (8 - through) + (under & 255) * through >> 3;

@@ -71,7 +71,7 @@ public final class Track {
    }
 
    public BufferedImage image() {
-      return this.r.image;
+      return this.r.image();
    }
 
    private Tex tex(String name) {

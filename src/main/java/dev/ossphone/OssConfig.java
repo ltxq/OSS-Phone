@@ -57,10 +57,16 @@ public final class OssConfig {
    private boolean blurBackground;
    /** How loud the music of Pool is, 0 to 10. */
    private int poolMusic = 6;
+   /** Sports Hub: the best in Bowling, Archery and Golf (0 for none), and matches won in Tennis. */
+   private int[] sportsBest;
+   /** The golf lessons that were passed, one bit each. */
+   private int golfLessons;
    /** Speed Run: the best times with 5, 9 and 15 balls in tenths of a second, 0 for none. */
    private int[] poolBest;
    /** The newest first. */
    private java.util.List<String> recentEmoji;
+   /** The 3D picture of Sports Hub: 0 = low, 1 = medium, 2 = high. */
+   private int sportsQuality = 2;
    /** Video calls: 0 = low, 1 = medium, 2 = high (see comms/VideoQuality). */
    private int callQuality = 2;
    /** How the phone is held, upright and sideways (see render/Hold); null = as it always was. */
@@ -344,6 +350,32 @@ public final class OssConfig {
       }
    }
 
+   public int sportsBest(int sport) {
+      return this.sportsBest == null || sport >= this.sportsBest.length ? 0 : this.sportsBest[sport];
+   }
+
+   public void setSportsBest(int sport, int value) {
+      int[] all = new int[4];
+      for (int i = 0; i < 4; i++) {
+         all[i] = this.sportsBest(i);
+      }
+
+      all[sport] = value;
+      this.sportsBest = all;
+      this.save();
+   }
+
+   public int golfLessons() {
+      return this.golfLessons;
+   }
+
+   public void golfLesson(int which) {
+      if ((this.golfLessons & 1 << which) == 0) {
+         this.golfLessons |= 1 << which;
+         this.save();
+      }
+   }
+
    public int poolMusic() {
       return Math.max(0, Math.min(10, this.poolMusic));
    }
@@ -439,6 +471,15 @@ public final class OssConfig {
 
    public void setTiktokQuality(int quality) {
       this.tiktokQuality = Math.max(0, Math.min(2, quality));
+      this.save();
+   }
+
+   public int sportsQuality() {
+      return Math.max(0, Math.min(2, this.sportsQuality));
+   }
+
+   public void setSportsQuality(int quality) {
+      this.sportsQuality = Math.max(0, Math.min(2, quality));
       this.save();
    }
 

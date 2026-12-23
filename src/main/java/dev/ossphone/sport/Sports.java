@@ -1,0 +1,643 @@
+package dev.ossphone.sport;
+
+import com.google.gson.JsonObject;
+import dev.ossphone.pool.Pool;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.LongSupplier;
+
+/**
+ * The game of the Sports Hub that is on, and asking a friend for one. What each side does goes to the other phone in a
+ * numbered row, so that nothing is lost or done twice. While the app shows, its drawing thread keeps all of this going;
+ * otherwise the game's thread does.
+ */
+public final class Sports {
+   private static final long HERE_MS = 2500L;
+   private static final long REACH_MS = 4000L;
+   private static final long AWAY_MS = 12_000L;
+   private static final long GIVE_UP_MS = 90_000L;
+
+   private record Mail(UUID from, JsonObject d) {
+   }
+
+   private final Pool.Line line;
+   private final LongSupplier clock;
+   private final Queue<Mail> mail = new ConcurrentLinkedQueue<>();
+   private final Queue<String[]> notes = new ConcurrentLinkedQueue<>();
+   private volatile long drawnAt;
+   private Match match;
+   private int wasTurn = -1;
+   // The friend who plays.
+   private UUID friend;
+   private String id;
+   private long seed;
+   private boolean began;
+   private int round;
+   private final boolean[] again = new boolean[2];
+   private final List<JsonObject> sent = new ArrayList<>();
+   private int got;
+   private boolean gone;
+   private long heardAt;
+   private long hereAt;
+   private long reachAt;
+   // Asking somebody.
+   private UUID asking;
+   private Sport askSport;
+   private String askId;
+   private long askSeed;
+   private long askAt;
+   private long linkedAt;
+   private boolean ringing;
+   private String refused;
+   // Being asked.
+   private UUID asker;
+   private Sport askerSport;
+   private String askerId;
+   private long askerSeed;
+   private long askedAt;
+   private String declined = "";
+   private long notedAt;
+   private long now;
+   private long last;
+   private int revision;
+
+   public Sports(Pool.Line line) {
+      this(line, System::currentTimeMillis);
+   }
+
+   Sports(Pool.Line line, LongSupplier clock) {
+      this.line = line;
+      this.clock = clock;
+   }
+
+   // ------------------------------------------------------------ for the app
+
+   public synchronized Match match() {
+      return this.match;
+   }
+
+   /** Alone or against the bot. */
+   public synchronized Match play(Sport sport, Match.Rival rival, int level, boolean practice) {
+      this.leave();
+      this.match = Match.of(sport, rival, level, null, true, this.clock.getAsLong());
+      this.match.practice = practice;
+      this.revision++;
+      return this.match;
+   }
+
+   /** Ends the game that is on. */
+   public synchronized void leave() {
+      if (this.friend != null && !this.gone) {
+         this.send(this.friend, "bye", this.id);
+      }
+
+      this.friend = null;
+      this.match = null;
+      this.gone = false;
+      this.revision++;
+   }
+
+   public synchronized void playAgain() {
+      if (this.match == null || !this.match.over) {
+         return;
+      }
+
+      if (this.friend == null) {
+         Match m = this.match;
+         this.match = Match.of(m.sport, m.rival, m.level, null, true, this.clock.getAsLong());
+         if (m instanceof Golf g && this.match instanceof Golf next) {
+            next.on(g.course, g.holes);
+         }
+
+         this.revision++;
+      } else if (!this.gone) {
+         this.again[0] = true;
+         this.here();
+         this.maybeNext();
+         this.revision++;
+      }
+   }
+
+   /** Who wants another game: 1 the player, 2 the friend, 3 both. */
+   public synchronized int again() {
+      return (this.again[0] ? 1 : 0) + (this.again[1] ? 2 : 0);
+   }
+
+   public synchronized void ask(UUID who, Sport sport) {
+      this.ask(who, sport, Hole.Course.PLAINS, 3);
+   }
+
+   /** For golf also where, and how many holes: both phones read that from the seed. */
+   public synchronized void ask(UUID who, Sport sport, Hole.Course course, int holes) {
+      this.stopAsking();
+      this.asking = this.line.now(who);
+      this.askSport = sport;
+      this.askId = UUID.randomUUID().toString();
+      this.askSeed = (UUID.randomUUID().getMostSignificantBits() >>> 20) * 6L + course.ordinal() + (holes > 3 ? 3 : 0);
+      this.now = this.askAt = this.clock.getAsLong();
+      this.linkedAt = 0L;
+      this.reachAt = 0L;
+      this.hereAt = 0L;
+      this.ringing = false;
+      this.refused = null;
+      this.revision++;
+   }
+
+   public synchronized void stopAsking() {
+      if (this.asking != null) {
+         this.send(this.asking, "bye", this.askId);
+      }
+
+      this.asking = null;
+      this.refused = null;
+      this.revision++;
+   }
+
+   /** Who is being asked, or null. */
+   public synchronized String askingName() {
+      return this.asking == null ? null : this.line.name(this.asking);
+   }
+
+   public synchronized String askingNote() {
+      return this.refused != null ? this.refused : this.ringing ? "Waiting for an answer" : this.linkedAt == 0L ? "Looking for their phone" : "Asking";
+   }
+
+   public synchronized boolean askingOver() {
+      return this.refused != null;
+   }
+
+   /** Who wants to play, or null. */
+   public synchronized String askerName() {
+      return this.asker == null ? null : this.line.name(this.asker);
+   }
+
+   public synchronized Sport askerSport() {
+      return this.askerSport;
+   }
+
+   public synchronized void answer(boolean yes) {
+      UUID from = this.asker;
+      if (from == null) {
+         return;
+      }
+
+      this.asker = null;
+      if (yes) {
+         this.stopAsking();
+         this.leave();
+         this.start(from, this.askerId, this.askerSport, this.askerSeed, false);
+         this.send(from, "yes", this.id);
+      } else {
+         this.declined = this.askerId;
+         this.send(from, "no", this.askerId);
+      }
+
+      this.revision++;
+   }
+
+   /** The friend ended the game. */
+   public synchronized boolean friendLeft() {
+      return this.gone;
+   }
+
+   /** Nothing was heard from the friend's phone for a while. */
+   public synchronized boolean friendAway() {
+      return this.friend != null && !this.gone && this.now - this.heardAt > AWAY_MS;
+   }
+
+   public synchronized int stateHash() {
+      return this.revision * 2 + (this.friendAway() ? 1 : 0);
+   }
+
+   /** From the app while it shows: goes on by {@code dt} seconds. */
+   public synchronized void advance(double dt) {
+      this.drawnAt = this.clock.getAsLong();
+      this.last = this.drawnAt;
+      this.work();
+      if (this.match != null && !this.gone) {
+         this.match.tick(dt);
+      }
+
+      this.wasTurn = this.match == null ? -1 : this.match.turn();
+   }
+
+   // ------------------------------------------------------------ every tick
+
+   /** Something came from a friend's phone (any thread). */
+   public void onData(UUID from, JsonObject d) {
+      if (this.mail.size() < 400) {
+         this.mail.add(new Mail(from, d));
+      }
+   }
+
+   /** Many times a second, also while the phone is away. */
+   public void tick() {
+      long t = this.clock.getAsLong();
+      if (t - this.drawnAt > 400L) {
+         synchronized (this) {
+            this.work();
+            if (this.friend != null && this.match != null && !this.gone) {
+               // The game with the friend goes on without a look at it.
+               this.match.tick(Math.min(0.25, Math.max(0L, t - this.last) / 1000.0));
+               this.match.events.clear();
+               if (!this.match.over && this.match.turn() == 0 && this.wasTurn == 1 && this.match.sport != Sport.TENNIS) {
+                  this.note(this.friend, "Your turn in " + this.match.sport.label);
+               }
+
+               this.wasTurn = this.match.turn();
+            }
+
+            this.last = t;
+         }
+      }
+
+      if (!this.notes.isEmpty()) {
+         boolean seen = this.line.watching();
+         for (String[] n = this.notes.poll(); n != null; n = this.notes.poll()) {
+            if (!seen) {
+               this.line.notify(n[0], n[1]);
+            }
+         }
+      }
+   }
+
+   private void work() {
+      this.now = this.clock.getAsLong();
+      for (Mail m = this.mail.poll(); m != null; m = this.mail.poll()) {
+         try {
+            this.read(m.from, m.d);
+         } catch (RuntimeException e) {
+            // Not from this app, or a version that is not known here.
+         }
+      }
+
+      this.askOn();
+      if (this.asker != null && this.now - this.askedAt > 10_000L) {
+         this.asker = null;
+         this.revision++;
+      }
+
+      if (this.friend != null && !this.gone) {
+         if (!this.line.linked(this.friend)) {
+            if (this.now - this.reachAt > REACH_MS) {
+               this.reachAt = this.now;
+               this.line.reach(this.friend);
+            }
+         } else {
+            this.showSkin();
+            if (this.now - this.hereAt > HERE_MS) {
+               this.here();
+            }
+         }
+      }
+   }
+
+   private void askOn() {
+      if (this.asking == null || this.refused != null) {
+         return;
+      }
+
+      String name = this.line.name(this.asking);
+      if (!this.line.linked(this.asking)) {
+         if (this.now - this.reachAt > REACH_MS) {
+            this.reachAt = this.now;
+            this.line.reach(this.asking);
+         }
+
+         if (this.now - this.askAt > 25_000L) {
+            this.refuse(this.ringing ? name + " is gone" : name + " is not online");
+         }
+
+         return;
+      }
+
+      if (this.linkedAt == 0L) {
+         this.linkedAt = this.now;
+         this.revision++;
+      }
+
+      if (this.now - this.hereAt > HERE_MS) {
+         this.hereAt = this.now;
+         JsonObject d = this.letter("invite", this.askId);
+         d.addProperty("s", this.askSport.name());
+         d.addProperty("seed", this.askSeed);
+         this.line.send(this.asking, d);
+      }
+
+      if (!this.ringing && this.now - this.linkedAt > 12_000L) {
+         this.refuse(name + " needs the newest OSS Phone");
+      } else if (this.now - this.askAt > GIVE_UP_MS) {
+         this.send(this.asking, "bye", this.askId);
+         this.refuse("No answer");
+      }
+   }
+
+   private void refuse(String why) {
+      this.refused = why;
+      this.revision++;
+   }
+
+   // ------------------------------------------------------------ between the phones
+
+   private JsonObject letter(String what, String id) {
+      JsonObject d = new JsonObject();
+      d.addProperty("k", "sports");
+      d.addProperty("a", what);
+      d.addProperty("g", id);
+      return d;
+   }
+
+   private void send(UUID to, String what, String id) {
+      this.line.send(to, this.letter(what, id));
+   }
+
+   /** How far this phone is: the other one sends again what is missing here. */
+   private void here() {
+      this.hereAt = this.now;
+      JsonObject d = this.letter("here", this.id);
+      d.addProperty("r", this.round);
+      d.addProperty("n", this.got);
+      d.addProperty("again", this.again[0]);
+      d.addProperty("skin", this.theirs != null);
+      this.line.send(this.friend, d);
+   }
+
+   // ------------------------------------------------------------ what they look like
+
+   private dev.ossphone.os.Device.Skin theirs;
+   private long skinAt;
+   private boolean seen;
+   private static final int SKIN_MOST = 24_000;
+
+   /** The skin of the friend who plays, or null while it has not come. */
+   public synchronized dev.ossphone.os.Device.Skin friendSkin() {
+      return this.friend == null ? null : this.theirs;
+   }
+
+   /** Sends the player's own skin, until the friend has it. So it is right on every server, and between versions of the game. */
+   private void showSkin() {
+      if (this.seen || this.skinAt != 0L && this.now - this.skinAt < 5000L) {
+         return;
+      }
+
+      dev.ossphone.os.Device.Skin s = dev.ossphone.os.Device.get().skin();
+      if (s == null) {
+         return;
+      }
+
+      this.skinAt = this.now;
+      try {
+         java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+         java.awt.Graphics2D g = small.createGraphics();
+         g.drawImage(s.image(), 0, 0, 64, 64, null);
+         g.dispose();
+         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+         javax.imageio.ImageIO.write(small, "png", out);
+         String png = java.util.Base64.getEncoder().encodeToString(out.toByteArray());
+         if (png.length() <= SKIN_MOST) {
+            JsonObject d = this.letter("skin", this.id);
+            d.addProperty("png", png);
+            d.addProperty("slim", s.slim());
+            this.line.send(this.friend, d);
+         }
+      } catch (java.io.IOException e) {
+         this.seen = true;
+      }
+   }
+
+   private void readSkin(JsonObject d) {
+      String png = d.get("png").getAsString();
+      if (this.theirs != null || png.length() > SKIN_MOST) {
+         return;
+      }
+
+      try (var in = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(java.util.Base64.getDecoder().decode(png)))) {
+         var readers = javax.imageio.ImageIO.getImageReadersByFormatName("png");
+         javax.imageio.ImageReader r = readers.next();
+         try {
+            r.setInput(in, true, true);
+            // Looked at before it is unpacked: it comes from outside.
+            if (r.getWidth(0) == 64 && r.getHeight(0) == 64) {
+               java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+               image.createGraphics().drawImage(r.read(0), 0, 0, null);
+               this.theirs = new dev.ossphone.os.Device.Skin(image, d.get("slim").getAsBoolean());
+               this.revision++;
+            }
+         } finally {
+            r.dispose();
+         }
+      } catch (java.io.IOException e) {
+         // Not a picture.
+      }
+   }
+
+   private void act(int i) {
+      JsonObject d = this.letter("act", this.id);
+      d.addProperty("r", this.round);
+      d.addProperty("i", i);
+      d.add("o", this.sent.get(i));
+      this.line.send(this.friend, d);
+   }
+
+   private void start(UUID with, String id, Sport sport, long seed, boolean first) {
+      this.friend = with;
+      this.id = id;
+      this.seed = seed;
+      this.began = first;
+      this.round = 0;
+      this.gone = false;
+      this.heardAt = this.now = this.clock.getAsLong();
+      this.theirs = null;
+      this.skinAt = 0L;
+      this.seen = false;
+      this.hereAt = 0L;
+      this.begin(sport);
+   }
+
+   private void begin(Sport sport) {
+      this.sent.clear();
+      this.got = 0;
+      this.again[0] = this.again[1] = false;
+      Match m = Match.of(sport, Match.Rival.FRIEND, 0, this.line.name(this.friend), this.began == (this.round % 2 == 0), this.seed + this.round);
+      if (m instanceof Golf g) {
+         int what = (int)Math.floorMod(this.seed, 6L);
+         g.on(Hole.Course.values()[what % 3], what > 2 ? 6 : 3);
+      }
+
+      m.out = o -> {
+         this.sent.add(o);
+         this.act(this.sent.size() - 1);
+      };
+      m.live = o -> {
+         JsonObject d = this.letter("live", this.id);
+         d.addProperty("r", this.round);
+         d.add("o", o);
+         this.line.send(this.friend, d);
+      };
+      this.match = m;
+      this.wasTurn = m.turn();
+      this.revision++;
+   }
+
+   /** Both want another game. */
+   private void maybeNext() {
+      if (this.match.over && this.again[0] && this.again[1]) {
+         this.round++;
+         this.begin(this.match.sport);
+         this.here();
+      }
+   }
+
+   private void note(UUID from, String text) {
+      this.notes.add(new String[]{this.line.name(from), text});
+   }
+
+   private void read(UUID from, JsonObject d) {
+      String what = d.get("a").getAsString();
+      String g = d.get("g").getAsString();
+      if (g.length() > 64) {
+         return;
+      }
+
+      if (what.equals("invite")) {
+         Sport s = Sport.of(d.get("s").getAsString());
+         if (s != null) {
+            this.invited(from, g, s, d.get("seed").getAsLong());
+         }
+
+         return;
+      }
+
+      if (from.equals(this.asking) && g.equals(this.askId)) {
+         switch (what) {
+            case "ring" -> this.ringing = true;
+            // A phone that is in the game already has said yes, even if that got lost.
+            case "yes", "here", "act", "live" -> {
+               UUID with = this.asking;
+               this.asking = null;
+               this.leave();
+               this.start(with, g, this.askSport, this.askSeed, true);
+               this.note(from, "Let's play " + this.askSport.label);
+            }
+            case "no" -> this.refuse(this.line.name(from) + " can't play now");
+            case "busy" -> this.refuse(this.line.name(from) + " is in a game");
+            default -> {
+            }
+         }
+
+         this.revision++;
+         if (!what.equals("act")) {
+            return;
+         }
+      }
+
+      if (what.equals("bye") && from.equals(this.asker) && g.equals(this.askerId)) {
+         this.asker = null;
+         this.revision++;
+         return;
+      }
+
+      if (!from.equals(this.friend) || !g.equals(this.id) || this.gone) {
+         return;
+      }
+
+      this.heardAt = this.now;
+      switch (what) {
+         case "bye" -> {
+            this.gone = true;
+            this.revision++;
+         }
+         case "skin" -> this.readSkin(d);
+         case "here" -> {
+            this.seen |= d.has("skin") && d.get("skin").getAsBoolean();
+            this.hear(d);
+         }
+         case "act" -> {
+            if (this.round(d.get("r").getAsInt())) {
+               int i = d.get("i").getAsInt();
+               if (i == this.got) {
+                  this.got++;
+                  this.match.receive(d.getAsJsonObject("o"));
+               } else if (i > this.got && this.now - this.hereAt > 300L) {
+                  this.here();
+               }
+            }
+         }
+         case "live" -> {
+            if (d.get("r").getAsInt() == this.round) {
+               this.match.hear(d.getAsJsonObject("o"));
+            }
+         }
+         default -> {
+         }
+      }
+   }
+
+   /** False for what belongs to another game. The friend may know first that both want one more. */
+   private boolean round(int r) {
+      if (r == this.round + 1 && this.again[0] && this.match.over) {
+         this.again[1] = true;
+         this.maybeNext();
+      }
+
+      return r == this.round;
+   }
+
+   private void hear(JsonObject d) {
+      if (!this.round(d.get("r").getAsInt())) {
+         return;
+      }
+
+      for (int i = Math.max(0, d.get("n").getAsInt()); i < this.sent.size(); i++) {
+         this.act(i);
+      }
+
+      if (d.get("again").getAsBoolean() && !this.again[1]) {
+         this.again[1] = true;
+         this.revision++;
+         // Their phone saw the end; this one may still be showing it.
+         for (int i = 0; i < 400 && !this.match.over; i++) {
+            this.match.tick(0.05);
+         }
+
+         this.maybeNext();
+      }
+   }
+
+   private void invited(UUID from, String g, Sport sport, long seed) {
+      if (from.equals(this.friend) && g.equals(this.id)) {
+         // The answer got lost.
+         this.send(from, "yes", g);
+      } else if (g.equals(this.declined)) {
+         this.send(from, "no", g);
+      } else if (this.friend != null && !this.gone && !this.friendAway() && !from.equals(this.friend) || this.asker != null && !from.equals(this.asker)) {
+         this.send(from, "busy", g);
+      } else if (from.equals(this.asking) && this.refused == null) {
+         // Both asked at once: one of the two games is played, the same one on both phones.
+         if (g.compareTo(this.askId) < 0) {
+            this.asking = null;
+            this.leave();
+            this.start(from, g, sport, seed, false);
+            this.send(from, "yes", g);
+         }
+      } else {
+         if (this.asker == null || !g.equals(this.askerId)) {
+            this.asker = from;
+            this.askerId = g;
+            this.askerSport = sport;
+            this.askerSeed = seed;
+            this.revision++;
+            if (this.now - this.notedAt > 8000L) {
+               this.notedAt = this.now;
+               this.note(from, "Wants to play " + sport.label + " with you");
+            }
+         }
+
+         this.askedAt = this.now;
+         this.send(from, "ring", g);
+      }
+   }
+}

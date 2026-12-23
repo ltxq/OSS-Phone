@@ -15,6 +15,9 @@ public final class Keys {
    public static int UP = 82;
    public static int DOWN = 81;
 
+   /** Sprint or sneak, for apps that ask for the walking keys ({@link PhoneApp#wantsKeys}). */
+   public static final int DASH = -2;
+
    private Keys() {
    }
 

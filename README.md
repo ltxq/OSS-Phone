@@ -56,8 +56,19 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   from Contacts, whichever Minecraft version they play. Chalky, a cube of cue chalk, teaches the basics and every game
   step by step. Drag to aim, pull the bar on the left and let go to shoot; the white dot at the right is where the cue
   hits. A turn may take 30 seconds. Jazz plays along, with a volume bar on the first page and a button beside the table.
-  For 8-Ball a friend needs OSS Phone 0.7.0-beta.4 or newer, for the other games this version; the game waits if one of
+  For 8-Ball a friend needs OSS Phone 0.7.0-beta.4 or newer, for the other games 0.7.0-beta.7; the game waits if one of
   you drops out
+- **Sports Hub** (Store > Games): an island with four sports in 3D, played by your own skin, upright or sideways, alone,
+  against a bot (Easy, Normal, Hard) or with a friend from Contacts, who needs 0.7.0 or newer.
+  - Bowling: flick up; a straight flick rolls straight, a curved one hooks.
+  - Archery: twelve arrows in four rounds, at targets that stand still, slide, swing, and hide behind a windmill. Hold to
+    draw, let go when the ring is green, mind the wind; a golden apple is worth 15.
+  - Golf: three courses (Open Plains, Deep Forest, Coral Isles) of six holes each, with bends, trees in the way, bunkers and
+    ponds. Pull down and stop just right: too hard or too soft, and the ball swerves. A school teaches it in six lessons.
+  - Tennis: the movement keys run, the mouse aims and hits, Space jumps, Shift or the right button dashes; Esc lets go of the
+    mouse.
+
+  The menu in a game sets the music and how sharp the picture is (Low, Medium, High)
 - **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend
   from Contacts, whichever Minecraft version they play. Tap or drag a piece; the dots show where it may go. A friend needs
   OSS Phone 0.7.0-beta.6 or newer; the game waits if one of you drops out
@@ -163,10 +174,12 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
   must give the same numbers on every computer; `platform/talk.sh` compares them between two versions
 - `chess/`: rules (`Board`), the bot (`Bot`), a game as it goes (`Match`), the pieces (`Pieces`), and asking and playing
   friends (`Chess`). Each phone checks the other's moves by the rules; what gets lost on the way is sent again
+- `sport/`: Sports Hub: one class of rules and physics for each sport (`Bowling`, `Archery`, `Golf`, `Tennis`), the clubs and
+  the courses (`Club`, `Hole`), how all of it is drawn (`Stage`, `Island`), and playing with a friend (`Sports`)
 - Light and dark: colors that differ are made with `Ui.shade` (`Ui.PAGE`, `Ui.CARD`, `Ui.LABEL`...) and change by
   themselves; use them instead of `Color.WHITE` for anything that is not white on purpose
 - `game/Quiet`: Do Not Disturb, and when a fight is on
-- `simulate.sh` opens the phone in a window without Minecraft (`sh simulate.sh rush` starts in the game)
+- `simulate.sh` opens the phone in a window without Minecraft (`sh simulate.sh sports` starts in a game)
 - `web/`: web pages for apps. `PhonePage` is one page: pictures of it, and taps, typing and commands for it. It runs in
   the system's browser engine (`SystemWeb`): WebKit on macOS (`MacWebKit`), WebView2 on Windows (`WindowsWebView`), in
   a process of its own with a window beyond the edge of the screen; or, where that does not work, in the hidden
@@ -199,8 +212,8 @@ Third-party parts keep their own licenses:
   the logo was removed, it was recoloured and scaled to 146.7 x 71.5 x 7.8 mm. `tools/glb2phone.py` does the
   conversion.
 
-- The music of Cue Sports: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Silence at the ends was cut, and they were made equally loud and
+- The music of Cue Sports and Sports Hub: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were shortened, mixed to mono, and made equally loud and
   smaller (`assets/ossphone/sounds/pool/CREDITS.txt`).
 
 There are three sets of app icons (Settings ▸ App Icons): Glass, Craft and Neon. They are drawn in code; no official logos are used. The

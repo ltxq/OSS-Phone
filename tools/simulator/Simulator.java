@@ -4,6 +4,7 @@ import dev.ossphone.os.PhoneOS;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -17,19 +18,38 @@ import javax.swing.*;
 public class Simulator extends JPanel {
    private static final Map<Integer, Integer> KEYS = Map.ofEntries(Map.entry(KeyEvent.VK_LEFT, Keys.LEFT), Map.entry(KeyEvent.VK_RIGHT, Keys.RIGHT), Map.entry(KeyEvent.VK_UP, Keys.UP),
       Map.entry(KeyEvent.VK_DOWN, Keys.DOWN), Map.entry(KeyEvent.VK_SPACE, Keys.SPACE), Map.entry(KeyEvent.VK_ENTER, Keys.ENTER), Map.entry(KeyEvent.VK_BACK_SPACE, Keys.BACKSPACE));
+   /** The keys that move the player, also as they come out of a Thai keyboard. */
+   private static final Map<Integer, String> WALK = Map.of(Keys.UP, "wW\u0e44\"", Keys.LEFT, "aA\u0e1f\u0e24", Keys.DOWN, "sS\u0e2b\u0e06", Keys.RIGHT, "dD\u0e01\u0e0f");
    private static Path home;
    private static volatile Device.Skin skin;
    private final PhoneOS os = new PhoneOS();
    private BufferedImage shown;
    private BufferedImage next;
+   private final java.util.Set<Integer> held = new java.util.HashSet<>();
    private volatile float mx = -1000.0F;
    private volatile float my = -1000.0F;
+   private JFrame frame;
+   /** The phone lies on its side, and so does the window. */
+   private volatile boolean side;
+   private boolean locked;
+   private int fromX;
+   private int fromY;
 
    public static void main(String[] args) throws Exception {
       home = Path.of(args[0]);
       Files.createDirectories(home.resolve("photos"));
       System.setProperty("ossphone.data", home.resolve("data").toString());
       System.setProperty("ossphone.photos", home.resolve("photos").toString());
+      // Settings and best scores stay here too, away from the game's.
+      Path config = Files.createDirectories(home.resolve("config"));
+      Object loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+      for (var f : loader.getClass().getDeclaredFields()) {
+         if (f.getType() == Path.class && f.getName().equals("configDir")) {
+            f.setAccessible(true);
+            f.set(loader, config);
+         }
+      }
+
       Device demo = Device.get();
       Device.set(device(demo));
       Path own = home.resolve("skin.png");
@@ -92,12 +112,46 @@ public class Simulator extends JPanel {
       return true;
    }
 
+   /** The skin a player wears, or null if there is nobody of that name. */
+   static byte[] skinOf(String who) throws Exception {
+      if (!who.matches("[A-Za-z0-9_]{1,16}")) {
+         return null;
+      }
+
+      byte[] id = get("https://api.mojang.com/users/profiles/minecraft/" + who);
+      if (id == null) {
+         return null;
+      }
+
+      String uuid = com.google.gson.JsonParser.parseString(new String(id)).getAsJsonObject().get("id").getAsString();
+      byte[] profile = get("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid);
+      if (profile == null) {
+         return null;
+      }
+
+      String packed = com.google.gson.JsonParser.parseString(new String(profile)).getAsJsonObject().getAsJsonArray("properties").get(0).getAsJsonObject().get("value").getAsString();
+      var textures = com.google.gson.JsonParser.parseString(new String(java.util.Base64.getDecoder().decode(packed))).getAsJsonObject().getAsJsonObject("textures");
+      if (!textures.has("SKIN")) {
+         return null;
+      }
+
+      String url = textures.getAsJsonObject("SKIN").get("url").getAsString().replaceFirst("^http:", "https:");
+      return url.startsWith("https://textures.minecraft.net/") ? get(url) : null;
+   }
+
+   private static byte[] get(String url) throws Exception {
+      try (var http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(8L)).build()) {
+         var r = http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).timeout(java.time.Duration.ofSeconds(12L)).build(), java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+         return r.statusCode() == 200 ? r.body() : null;
+      }
+   }
+
    private static void open(String app) {
       JFrame frame = new JFrame("OSS Phone");
       Simulator phone = new Simulator();
-      int h = Math.min(1092, GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height - 90);
-      phone.setPreferredSize(new Dimension(Math.round(h * 512.0F / 1092.0F), h));
-      JButton choose = new JButton("ใช้สกินของฉัน (ไฟล์ .png)…");
+      phone.frame = frame;
+      phone.fit();
+      JButton choose = new JButton("ใส่สกินจากไฟล์ .png…");
       choose.setFocusable(false);
       choose.addActionListener(e -> {
          FileDialog d = new FileDialog(frame, "Skin", FileDialog.LOAD);
@@ -118,7 +172,45 @@ public class Simulator extends JPanel {
 
          phone.requestFocusInWindow();
       });
-      frame.add(choose, BorderLayout.NORTH);
+      JButton name = new JButton("ใส่สกินจากชื่อผู้เล่น…");
+      name.setFocusable(false);
+      name.addActionListener(e -> {
+         String who = JOptionPane.showInputDialog(frame, "ชื่อใน Minecraft (จะถามสกินจากเซิร์ฟเวอร์ของ Mojang)", "Skin", JOptionPane.PLAIN_MESSAGE);
+         if (who != null && !who.isBlank()) {
+            name.setEnabled(false);
+            Thread.ofVirtual().start(() -> {
+               String wrong = null;
+               try {
+                  byte[] png = skinOf(who.trim());
+                  if (png == null) {
+                     wrong = "ไม่พบผู้เล่นชื่อนี้ (ต้องเป็นบัญชีแท้)";
+                  } else if (wear(ImageIO.read(new ByteArrayInputStream(png)))) {
+                     Files.write(home.resolve("skin.png"), png);
+                  } else {
+                     wrong = "อ่านสกินนี้ไม่ได้";
+                  }
+               } catch (Exception x) {
+                  wrong = "โหลดสกินไม่ได้ ลองเช็กอินเทอร์เน็ต";
+               }
+
+               String say = wrong;
+               SwingUtilities.invokeLater(() -> {
+                  name.setEnabled(true);
+                  if (say != null) {
+                     JOptionPane.showMessageDialog(frame, say);
+                  }
+
+                  phone.requestFocusInWindow();
+               });
+            });
+         } else {
+            phone.requestFocusInWindow();
+         }
+      });
+      JPanel bar = new JPanel(new GridLayout(1, 2));
+      bar.add(name);
+      bar.add(choose);
+      frame.add(bar, BorderLayout.NORTH);
       frame.add(phone);
       frame.pack();
       frame.setResizable(false);
@@ -137,6 +229,39 @@ public class Simulator extends JPanel {
       t.start();
    }
 
+   private void fit() {
+      Rectangle most = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+      float k = this.side ? Math.min(1.0F, Math.min((most.width - 40) / 1092.0F, (most.height - 90) / 512.0F)) : Math.min(1.0F, (most.height - 90) / 1092.0F);
+      this.setPreferredSize(new Dimension(Math.round((this.side ? 1092 : 512) * k), Math.round((this.side ? 512 : 1092) * k)));
+   }
+
+   /** Turns the window with the phone, and takes or gives back the mouse. */
+   private void follow() {
+      boolean turned = this.os.landscapeActive();
+      if (turned != this.side) {
+         this.side = turned;
+         this.fit();
+         this.frame.pack();
+         this.frame.setLocationRelativeTo(null);
+      }
+
+      boolean lock = this.os.locksMouse() && this.isFocusOwner();
+      if (lock != this.locked) {
+         this.locked = lock;
+         this.setCursor(lock ? this.getToolkit().createCustomCursor(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), new Point(), "none") : Cursor.getDefaultCursor());
+         if (lock) {
+            this.center();
+         }
+      }
+   }
+
+   private void center() {
+      Point p = this.getLocationOnScreen();
+      this.fromX = this.getWidth() / 2;
+      this.fromY = this.getHeight() / 2;
+      Pointer.to(p.x + this.fromX, p.y + this.fromY);
+   }
+
    private Simulator() {
       this.setFocusable(true);
       this.enableInputMethods(false);
@@ -145,24 +270,53 @@ public class Simulator extends JPanel {
          public void mousePressed(MouseEvent e) {
             Simulator.this.requestFocusInWindow();
             this.mouseMoved(e);
+            if (SwingUtilities.isRightMouseButton(e)) {
+               Simulator.this.os.secondaryClick();
+               return;
+            }
+
             Simulator.this.os.press(Simulator.this.mx, Simulator.this.my);
          }
 
          @Override
          public void mouseReleased(MouseEvent e) {
+            if (SwingUtilities.isRightMouseButton(e)) {
+               return;
+            }
+
             Simulator.this.os.release(Simulator.this.mx, Simulator.this.my);
          }
 
          @Override
          public void mouseDragged(MouseEvent e) {
             this.mouseMoved(e);
+            if (SwingUtilities.isRightMouseButton(e)) {
+               return;
+            }
+
             Simulator.this.os.drag(Simulator.this.mx, Simulator.this.my);
          }
 
          @Override
          public void mouseMoved(MouseEvent e) {
-            Simulator.this.mx = e.getX() * 512.0F / Simulator.this.getWidth();
-            Simulator.this.my = e.getY() * 1092.0F / Simulator.this.getHeight();
+            Simulator s = Simulator.this;
+            if (s.locked) {
+               // Only how far it moves counts; the pointer goes back to the middle before it can leave the window.
+               s.os.moved(e.getX() - s.fromX, e.getY() - s.fromY);
+               s.fromX = e.getX();
+               s.fromY = e.getY();
+               s.mx = 256.0F;
+               s.my = 546.0F;
+               if (Math.abs(e.getX() - s.getWidth() / 2) > s.getWidth() / 5 || Math.abs(e.getY() - s.getHeight() / 2) > s.getHeight() / 5) {
+                  s.center();
+               }
+            } else if (s.side) {
+               s.mx = e.getY() * 512.0F / s.getHeight();
+               s.my = 1092.0F - e.getX() * 1092.0F / s.getWidth();
+            } else {
+               s.mx = e.getX() * 512.0F / s.getWidth();
+               s.my = e.getY() * 1092.0F / s.getHeight();
+            }
          }
 
          @Override
@@ -173,44 +327,113 @@ public class Simulator extends JPanel {
       this.addMouseListener(mouse);
       this.addMouseMotionListener(mouse);
       this.addMouseWheelListener(mouse);
+      this.addFocusListener(new FocusAdapter() {
+         @Override
+         public void focusLost(FocusEvent e) {
+            if (Simulator.this.locked) {
+               // The window went to the back: the game waits.
+               Simulator.this.os.back();
+            }
+
+            Simulator.this.letGo();
+         }
+      });
       this.addKeyListener(new KeyAdapter() {
          @Override
          public void keyPressed(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
                Simulator.this.os.back();
+            } else if (Simulator.this.os.wantsKeys() && walk(e) != null) {
+               // Held keys repeat.
+               int code = walk(e);
+               if (Simulator.this.held.add(code)) {
+                  Simulator.this.os.held(code, true);
+               }
             } else if (KEYS.containsKey(e.getKeyCode())) {
                Simulator.this.os.key(KEYS.get(e.getKeyCode()));
             }
          }
 
          @Override
+         public void keyReleased(KeyEvent e) {
+            Integer code = walk(e);
+            if (code != null && Simulator.this.held.remove(code)) {
+               Simulator.this.os.held(code, false);
+            }
+         }
+
+         @Override
          public void keyTyped(KeyEvent e) {
-            if (e.getKeyChar() >= ' ' && e.getKeyChar() != 127) {
+            if (!Simulator.this.os.wantsKeys() && e.getKeyChar() >= ' ' && e.getKeyChar() != 127) {
                Simulator.this.os.typed(String.valueOf(e.getKeyChar()));
             }
          }
       });
    }
 
+   private static Integer walk(KeyEvent e) {
+      int k = e.getKeyCode();
+      if (k == KeyEvent.VK_SHIFT || k == KeyEvent.VK_CONTROL) {
+         return Keys.DASH;
+      }
+
+      for (Map.Entry<Integer, String> w : WALK.entrySet()) {
+         if (k == w.getValue().charAt(1) || w.getValue().indexOf(e.getKeyChar()) >= 0) {
+            return w.getKey();
+         }
+      }
+
+      Integer code = KEYS.get(k);
+      return code == null || code == Keys.ENTER || code == Keys.BACKSPACE ? null : code;
+   }
+
+   private void letGo() {
+      this.held.forEach(code -> this.os.held(code, false));
+      this.held.clear();
+   }
+
    private void loop(String app) {
       if (app != null) {
+         // Whatever the Store would load first.
+         this.os.setInstalled(app, true);
          this.os.openApp(app);
       }
 
-      double k = this.getGraphicsConfiguration().getDefaultTransform().getScaleX();
-      int w = (int)(this.getWidth() * k);
-      int h = (int)(this.getHeight() * k);
-      this.next = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-      BufferedImage other = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
       while (true) {
          long start = System.nanoTime();
+         SwingUtilities.invokeLater(this::follow);
+         boolean flat = this.os.landscapeActive();
+         double k = this.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+         int w = Math.max(1, (int)(this.getWidth() * k));
+         int h = Math.max(1, (int)(this.getHeight() * k));
+         if (flat != w > h) {
+            // The window has not turned yet.
+            try {
+               Thread.sleep(10L);
+            } catch (InterruptedException e) {
+               return;
+            }
+
+            continue;
+         }
+
+         if (this.next == null || this.next.getWidth() != w || this.next.getHeight() != h) {
+            this.next = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+         }
+
          Graphics2D g = this.next.createGraphics();
          g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-         g.scale(w / 512.0, h / 1092.0);
+         if (flat) {
+            g.scale(w / 1092.0, h / 512.0);
+            g.transform(new java.awt.geom.AffineTransform(0.0, 1.0, -1.0, 0.0, 1092.0, 0.0));
+         } else {
+            g.scale(w / 512.0, h / 1092.0);
+         }
+
          this.os.render(g, this.mx, this.my);
          g.dispose();
          BufferedImage done = this.next;
-         this.next = this.shown == null ? other : this.shown;
+         this.next = this.shown;
          this.shown = done;
          this.repaint();
          long left = 16_000_000L - (System.nanoTime() - start);
@@ -227,6 +450,48 @@ public class Simulator extends JPanel {
       BufferedImage image = this.shown;
       if (image != null) {
          g.drawImage(image, 0, 0, this.getWidth(), this.getHeight(), null);
+      }
+   }
+}
+
+/** Puts the mouse pointer somewhere. On a Mac without the rights that a {@link Robot} would ask for. */
+final class Pointer {
+   private static java.lang.invoke.MethodHandle warp;
+   private static java.lang.invoke.MethodHandle join;
+   private static Robot robot;
+
+   static {
+      try {
+         if (System.getProperty("os.name").toLowerCase().contains("mac")) {
+            var linker = java.lang.foreign.Linker.nativeLinker();
+            var lib = java.lang.foreign.SymbolLookup.libraryLookup("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", java.lang.foreign.Arena.global());
+            var point = java.lang.foreign.MemoryLayout.structLayout(java.lang.foreign.ValueLayout.JAVA_DOUBLE, java.lang.foreign.ValueLayout.JAVA_DOUBLE);
+            warp = linker.downcallHandle(lib.findOrThrow("CGWarpMouseCursorPosition"), java.lang.foreign.FunctionDescriptor.of(java.lang.foreign.ValueLayout.JAVA_INT, point));
+            join = linker.downcallHandle(lib.findOrThrow("CGAssociateMouseAndMouseCursorPosition"), java.lang.foreign.FunctionDescriptor.of(java.lang.foreign.ValueLayout.JAVA_INT, java.lang.foreign.ValueLayout.JAVA_INT));
+         } else {
+            robot = new Robot();
+         }
+      } catch (Exception e) {
+         System.err.println("the mouse cannot be held here: " + e);
+      }
+   }
+
+   static void to(int x, int y) {
+      try {
+         if (warp != null) {
+            try (var arena = java.lang.foreign.Arena.ofConfined()) {
+               var p = arena.allocate(16L, 8L);
+               p.set(java.lang.foreign.ValueLayout.JAVA_DOUBLE, 0L, x);
+               p.set(java.lang.foreign.ValueLayout.JAVA_DOUBLE, 8L, y);
+               int a = (int)warp.invokeExact(p);
+               // Without this the pointer stands still for a moment.
+               int b = (int)join.invokeExact(1);
+            }
+         } else if (robot != null) {
+            robot.mouseMove(x, y);
+         }
+      } catch (Throwable e) {
+         System.err.println("the mouse cannot be held here: " + e);
       }
    }
 }
@@ -300,6 +565,11 @@ final class Sounds {
 
    /** One of an event's sounds, by chance: its file and how loud it is; null if the game has none. */
    private static Object[] pick(String event) {
+      if (event.startsWith("ossphone:")) {
+         // The mod's own music.
+         return new Object[]{Simulator.class.getResource("/assets/ossphone/sounds/" + event.substring(9).replace('.', '/') + ".ogg"), 1.0F};
+      }
+
       if (!events.has(event)) {
          return null;
       }
@@ -355,7 +625,7 @@ final class Sounds {
       Object[] one = pick(event);
       Voice v = new Voice();
       v.name = event;
-      v.stream = one == null ? null : new net.minecraft.client.sounds.JOrbisAudioStream(Files.newInputStream((Path)one[0]));
+      v.stream = one == null ? null : new net.minecraft.client.sounds.JOrbisAudioStream(one[0] instanceof java.net.URL u ? u.openStream() : Files.newInputStream((Path)one[0]));
       v.volume = one == null ? 0.0F : (Float)one[1];
       return v;
    }

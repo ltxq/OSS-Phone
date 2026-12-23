@@ -33,6 +33,7 @@ public final class AppStoreApp implements PhoneApp {
       Map.entry("music", new String[]{"Your songs, and a remote", "Music"}),
       Map.entry("weather", new String[]{"The sky above your world", "Weather"}),
       Map.entry("air", new String[]{"Friends within 100 blocks", "Social"}),
+      Map.entry("sports", new String[]{"Bowling, archery, golf, tennis", "Games"}),
       Map.entry("rush", new String[]{"Run the rails as yourself", "Games"}),
       Map.entry("pool", new String[]{"Pool, snooker and billiards", "Games"}),
       Map.entry("chess", new String[]{"Your move, or a friend's", "Games"}),
@@ -142,7 +143,7 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    private static boolean game(PhoneOS.AppEntry e) {
-      return e.id.equals("rush") || e.id.equals("pool") || e.id.equals("chess");
+      return e.id.equals("rush") || e.id.equals("pool") || e.id.equals("chess") || e.id.equals("sports");
    }
 
    private void apps(Graphics2D g, PhoneOS os, String title, List<PhoneOS.AppEntry> apps, float top) {

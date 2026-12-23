@@ -86,6 +86,12 @@ final class NeonIcons {
          }
          case "chess" -> this.light(ring(dev.ossphone.chess.Pieces.knight().createTransformedArea(new java.awt.geom.AffineTransform(0.82, 0.0, 0.0, 0.82, 9.0, 8.0))), 0xFFD9A0, 0xFF8A3D);
          case "pool" -> this.light(union(ring(disc(50.0, 50.0, 28.0)), ring(disc(50.0, 44.5, 6.2)), ring(disc(50.0, 57.0, 7.4))), 0x9AD0FF, 0x2F6BFF);
+         case "sports" -> {
+            Shape ball = disc(66.0, 66.0, 13.0);
+            Area pin = union(disc(41.0, 26.0, 8.0), soft(2.0, 36.0, 28.0, 46.0, 28.0, 52.0, 56.0, 30.0, 56.0), oval(41.0, 62.0, 13.5, 19.0));
+            this.light(minus(union(ring(pin), inside(thick(PEN * 0.7F, line(20.0, 40.0, 62.0, 40.0)), pin)), disc(66.0, 66.0, 18.5)), 0xFFC07A, 0xFF5A2E);
+            this.next(union(ring(ball), inside(thick(PEN * 0.6F, oval(52.5, 66.0, 8.5, 12.0)), ball)), 0xF0FF7A, 0xB8E02E);
+         }
          case "store" -> this.light(union(ring(union(soft(4.0, 27.0, 39.0, 73.0, 39.0, 76.5, 74.0, 23.5, 74.0))), thick(PEN, arc(50.0, 35.0, 11.5, 0.0, 180.0), line(50.0, 47.0, 50.0, 65.0), open(42.0, 58.0, 50.0, 66.0, 58.0, 58.0))), 0x6FDBFF, 0x2A74FF);
          case "camera" -> this.light(union(ring(union(box(18.0, 32.0, 64.0, 46.0, 11.0), soft(3.0, 39.0, 24.0, 61.0, 24.0, 66.0, 34.0, 34.0, 34.0))), ring(disc(50.0, 55.0, 12.5)), disc(71.5, 42.5, 2.8)), 0xF4F6FF, 0x9FB0D8);
          case "photos" -> {

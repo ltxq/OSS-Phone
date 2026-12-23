@@ -45,6 +45,7 @@ final class CraftIcons {
       look("rush", 0x6A4FA3, "item/minecart");
       look("pool", 0x2F74C4, null);
       look("chess", 0x7A5638, null);
+      look("sports", 0xE8662E, null);
       look("store", 0xD9DCE4, "item/emerald");
       look("camera", 0x55606E, "item/spyglass");
       look("photos", 0xD6B25A, null);
@@ -442,6 +443,28 @@ final class CraftIcons {
                this.box(4, 3, 2, 1, 0xC9D3E6);
                this.box(3, 4, 1, 2, 0x8E98AD);
                this.around(0x06070A);
+            }
+            case "sports" -> {
+               // A bowling pin and a tennis ball.
+               this.rows(3, 1, Map.of('x', 0xF6F4EC, 's', 0xC3C6D2, 'r', 0xD8362C),
+                  ".xxs..",
+                  ".xxs..",
+                  ".xxs..",
+                  ".rrr..",
+                  ".xxs..",
+                  ".rrr..",
+                  "xxxxs.",
+                  "xxxxxs",
+                  "xxxxxs",
+                  "xxxxxs",
+                  "xxxxxs",
+                  "xxxxs.",
+                  ".xxs..");
+               this.disc(11.0, 11.0, 3.2, 0xD6EE3E);
+               this.box(9, 9, 2, 1, 0xF2FF8E);
+               this.box(9, 11, 1, 2, 0xFFFFFF);
+               this.box(12, 10, 1, 2, 0xFFFFFF);
+               this.around(0x401408);
             }
             case "metube" -> {
                this.rows(4, 1, Map.of('x', 0xD7DBE4), "x......x", ".x....x.", "..x..x..");

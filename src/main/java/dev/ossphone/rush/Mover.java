@@ -77,7 +77,7 @@ final class Mover {
    }
 
    /** Stands and breathes, looks around, and waves now and then. */
-   private static Pose idle(double now) {
+   static Pose idle(double now) {
       double breath = Math.sin(now * 2.0);
       double t = now % 6.0;
       double wave = t < 2.2 ? Math.min(1.0, Math.min(t, 2.2 - t) * 4.0) : 0.0;

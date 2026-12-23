@@ -4,14 +4,18 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /** What plays while pool is played: a few jazz pieces by Kevin MacLeod, one after the other (see sounds/pool/CREDITS.txt). */
 public final class Lounge {
-   /** Its sound, its name, and how long it is in seconds. */
-   public record Piece(String sound, String title, double length) {
+   /** Its sound, its name, how long it is in seconds, and how much it is turned up to be as loud as the others. */
+   public record Piece(String sound, String title, double length, float gain) {
+      public float volume(float want) {
+         return Math.min(1.0F, want * this.gain);
+      }
+
    }
 
    private static final Piece[] PIECES = {
-      new Piece("ossphone:pool.local_forecast", "Local Forecast", 188.0),
-      new Piece("ossphone:pool.lobby_time", "Lobby Time", 188.0),
-      new Piece("ossphone:pool.bossa_antigua", "Bossa Antigua", 281.0)
+      new Piece("ossphone:pool.local_forecast", "Local Forecast", 84.0, 1.7F),
+      new Piece("ossphone:pool.lobby_time", "Lobby Time", 114.0, 1.0F),
+      new Piece("ossphone:pool.bossa_antigua", "Bossa Antigua", 90.0, 1.0F)
    };
    private int at = ThreadLocalRandom.current().nextInt(PIECES.length);
    private double played;

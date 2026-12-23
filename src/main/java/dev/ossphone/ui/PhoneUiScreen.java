@@ -26,9 +26,12 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    private boolean pressed;
    /** Holding the left button on the camera's picture turns the view instead of tapping; the cursor hides. */
    private static boolean looking;
+   private static boolean gaming;
    private double lookFromX;
    private double lookFromY;
    private final Walking walking = walking();
+   /** Keys that a game on the phone has now, and what they are for it. */
+   private final java.util.Map<com.mojang.blaze3d.platform.InputConstants.Key, Integer> playing = new java.util.HashMap<>();
 
    private static Walking walking() {
       net.minecraft.client.Options o = Minecraft.getInstance().options;
@@ -46,14 +49,45 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       Mc.startTextInput(this);
    }
 
-   /** True while the camera's picture is held: mouse motion turns the view (see MouseHandlerMixin). */
    /** The phone has the mouse right now (its screen is open). */
    public static boolean isOpen() {
       return Mc.screen() instanceof PhoneUiScreen;
    }
 
-   public static boolean looking() {
-      return looking;
+   /** The mouse is held and has no pointer: it turns the view, or plays a game on the phone (see MouseHandlerMixin). */
+   public static boolean holdsMouse() {
+      return looking || gaming;
+   }
+
+   /** How far the held mouse moved. */
+   public static void moved(double dx, double dy) {
+      if (looking) {
+         dev.ossphone.os.Device.get().look(dx, dy);
+      } else {
+         os().moved((float)dx, (float)dy);
+      }
+   }
+
+   /** Takes the mouse for a game on the phone that is played with it, and gives it back. */
+   private void game(boolean on) {
+      if (on == gaming || looking) {
+         return;
+      }
+
+      Minecraft mc = Minecraft.getInstance();
+      gaming = on;
+      if (on) {
+         if (this.pressed) {
+            this.pressed = false;
+            os().release(-1000.0F, -1000.0F);
+         }
+
+         this.lookFromX = mc.mouseHandler.xpos();
+         this.lookFromY = mc.mouseHandler.ypos();
+         Mc.grabMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
+      } else {
+         Mc.releaseMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
+      }
    }
 
    private void startLooking() {
@@ -75,6 +109,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    @Override
    public void removed() {
       this.stopLooking();
+      this.game(false);
       if (this.pressed) {
          // Closed in the middle of a drag: let go where it is.
          this.pressed = false;
@@ -82,6 +117,8 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       }
 
       PhoneRenderer.steadyMouse(false);
+      this.playing.values().forEach(code -> os().held(code, false));
+      this.playing.clear();
       this.walking.stop();
       Mc.stopTextInput(this);
       super.removed();
@@ -98,9 +135,15 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    /** Each frame, from the version's screen base: where the mouse is on the phone. */
    @Override
    protected void mouseAt(int mouseX, int mouseY) {
-      Vector2f p = this.canvas(mouseX, mouseY);
-      PhoneRenderer.setMouse(p.x, p.y);
-      if (os().wantsText()) {
+      this.game(os().locksMouse());
+      if (gaming) {
+         PhoneRenderer.setMouse(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
+      } else {
+         Vector2f p = this.canvas(mouseX, mouseY);
+         PhoneRenderer.setMouse(p.x, p.y);
+      }
+
+      if (os().typing()) {
          this.walking.stop();
       }
    }
@@ -112,7 +155,14 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-      if (event.button() == LEFT_BUTTON) {
+      if (gaming) {
+         if (event.button() == LEFT_BUTTON) {
+            os().press(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
+            os().release(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
+         } else if (event.button() == RIGHT_BUTTON) {
+            os().secondaryClick();
+         }
+      } else if (event.button() == LEFT_BUTTON) {
          Vector2f p = this.canvas(event.x(), event.y());
          if (p.x >= 0.0F && p.x <= PhoneOS.W && p.y >= 0.0F && p.y <= PhoneOS.H) {
             if (os().grabsLook(p.x, p.y)) {
@@ -200,13 +250,41 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          PhoneRenderer.state().toggleZoom();
          return true;
       } else {
-         return this.walking.press(event) || os().key(event.key()) || super.keyPressed(event);
+         return this.play(event) || this.walking.press(event) || os().key(event.key()) || super.keyPressed(event);
       }
    }
 
    @Override
    public boolean keyReleased(KeyEvent event) {
+      Integer code = this.playing.remove(com.mojang.blaze3d.platform.InputConstants.getKey(event));
+      if (code != null) {
+         os().held(code, false);
+         return true;
+      }
+
       return this.walking.release(event) || super.keyReleased(event);
+   }
+
+   /** A game on the phone that is walked about in gets the keys that move the player, and the arrows. */
+   private boolean play(KeyEvent event) {
+      if (!os().wantsKeys()) {
+         return false;
+      }
+
+      net.minecraft.client.Options o = Minecraft.getInstance().options;
+      int k = event.key();
+      Integer code = o.keyUp.matches(event) || k == Keys.UP ? Integer.valueOf(Keys.UP) : o.keyDown.matches(event) || k == Keys.DOWN ? Integer.valueOf(Keys.DOWN) : o.keyLeft.matches(event) || k == Keys.LEFT ? Integer.valueOf(Keys.LEFT)
+         : o.keyRight.matches(event) || k == Keys.RIGHT ? Integer.valueOf(Keys.RIGHT) : o.keyJump.matches(event) || k == Keys.SPACE ? Integer.valueOf(Keys.SPACE) : o.keySprint.matches(event) || o.keyShift.matches(event) ? Integer.valueOf(Keys.DASH) : null;
+      if (code == null) {
+         return false;
+      }
+
+      // Held keys repeat.
+      if (this.playing.put(com.mojang.blaze3d.platform.InputConstants.getKey(event), code) == null) {
+         os().held(code, true);
+      }
+
+      return true;
    }
 
    @Override

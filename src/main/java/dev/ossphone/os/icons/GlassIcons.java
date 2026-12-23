@@ -58,6 +58,7 @@ final class GlassIcons {
          case "rush" -> this.rush();
          case "pool" -> this.pool();
          case "chess" -> this.chess();
+         case "sports" -> this.sports();
          case "store" -> this.store();
          case "camera" -> this.camera();
          case "photos" -> this.photos();
@@ -370,6 +371,20 @@ final class GlassIcons {
       this.fill(disc(50.0, 50.0, 15.5), 0xFBF9F2);
       this.fill(union(thick(3.6, oval(50.0, 45.6, 3.4, 3.2)), thick(3.6, oval(50.0, 54.0, 4.3, 4.0))), 0x14161C);
       this.fill(turn(oval(37.0, 31.5, 7.5, 4.0), -36.0, 37.0, 31.5), 0xFFFFFF, 110);
+   }
+
+   /** A bowling pin, and a tennis ball before it. */
+   private void sports() {
+      this.tile(0xFFA93F, 0xF0502C);
+      this.deep = c(0x7A1C0C);
+      Area pin = union(disc(41.0, 25.5, 8.6), soft(2.0, 36.0, 28.0, 46.0, 28.0, 53.0, 56.0, 29.0, 56.0), oval(41.0, 62.0, 14.2, 20.0));
+      this.lift(pin, c(0xFFFFFF), c(0xDDE1EA), 120, 100);
+      Area bands = union(box(20.0, 36.5, 42.0, 3.4, 0.0), box(20.0, 42.5, 42.0, 3.4, 0.0));
+      bands.intersect(pin);
+      this.fill(bands, 0xE23A2E);
+      Area ball = new Area(disc(64.0, 66.0, 15.5));
+      this.lift(ball, c(0xF0FF6A), c(0xB4D42A), 90, 100);
+      this.fill(inside(union(thick(2.6, oval(48.5, 66.0, 9.5, 14.0)), thick(2.6, oval(79.5, 66.0, 9.5, 14.0))), ball), 0xFFFFFF);
    }
 
    private void store() {

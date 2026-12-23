@@ -113,6 +113,7 @@ public final class Comms {
    private boolean wasOut;
    private final Pool pool = new Pool(new GameLine("pool"));
    private final Chess chess = new Chess(new GameLine("chess"));
+   private final dev.ossphone.sport.Sports sports = new dev.ossphone.sport.Sports(new GameLine("sports"));
    private boolean inWorld;
    private int airTicks;
    private long proofAt;
@@ -202,6 +203,7 @@ public final class Comms {
 
       this.pool.tick();
       this.chess.tick();
+      this.sports.tick();
       dev.ossphone.game.Quiet.tick(mc);
       dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body()));
 
@@ -1000,6 +1002,11 @@ public final class Comms {
                this.chess.onData(peer, d);
             }
          }
+         case "sports" -> {
+            if (s.verified) {
+               this.sports.onData(peer, d);
+            }
+         }
          case "pool" -> {
             if (s.verified) {
                this.pool.onData(peer, d);
@@ -1435,6 +1442,10 @@ public final class Comms {
 
    public Pool pool() {
       return this.pool;
+   }
+
+   public dev.ossphone.sport.Sports sports() {
+      return this.sports;
    }
 
    public Chess chess() {

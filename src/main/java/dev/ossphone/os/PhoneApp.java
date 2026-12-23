@@ -35,6 +35,23 @@ public interface PhoneApp {
 
    /** True while the app takes typing: letter keys then go to the app, not to the phone's key bindings. */
    /** Called every frame for every app, open or not (timers, installs, notifications). */
+   /** The app is a game that is walked about in: the keys that move the player go to {@link #held} instead of the world. */
+   default boolean wantsKeys() {
+      return false;
+   }
+
+   /** A key of {@link Keys} (the four ways, SPACE, DASH) goes down or up. */
+   default void held(int key, boolean down, PhoneOS os) {
+   }
+
+   /** The app is played with a held mouse: the pointer goes away and {@link #moved} gets how far it moves. */
+   default boolean locksMouse() {
+      return false;
+   }
+
+   default void moved(float dx, float dy) {
+   }
+
    default void background(PhoneOS os) {
    }
 

@@ -64,7 +64,7 @@ public final class Quiet {
          }
 
          long now = System.currentTimeMillis();
-         HELD.removeIf(n -> (n.app.equals("pool") || n.app.equals("chess")) && now - n.at > INVITE_MS);
+         HELD.removeIf(n -> (n.app.equals("pool") || n.app.equals("chess") || n.app.equals("sports")) && now - n.at > INVITE_MS);
          List<Note> out = new ArrayList<>(HELD);
          HELD.clear();
          return out.size() <= 3 ? out : List.of(new Note(out.get(out.size() - 1).app, "While it was quiet", out.size() + " notifications", now));

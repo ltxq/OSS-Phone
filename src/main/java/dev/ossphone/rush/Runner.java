@@ -5,6 +5,10 @@ final class Runner extends Joints {
    /** From the hips to the neck. */
    private static final float NECK = 12.0F;
    private static final float FOLDED = 0.26F;
+   private float[] lower;
+
+   /** The hands of who was drawn last: from the lower arm to the world, in dots. */
+   final float[][] hands = new float[2][];
 
    Runner(Raster r) {
       super(r);
@@ -30,8 +34,10 @@ final class Runner extends Joints {
       // The player's right is to the right of somebody behind them. Arms hang from just inside the shoulder.
       this.at = then(chest, then(shift(5.0F, NECK - 2.0F, 0.0F), then(roll(p[Pose.OUT_R]), pitch(p[Pose.ARM_R]))));
       this.limb(skin, 40, 16, 40, 32, arm, -1.0F, 2.0F, 0.25F, p[Pose.ELBOW_R]);
+      this.hands[0] = this.lower;
       this.at = then(chest, then(shift(-5.0F, NECK - 2.0F, 0.0F), then(roll(-p[Pose.OUT_L]), pitch(p[Pose.ARM_L]))));
       this.limb(skin, 32, 48, 48, 48, arm, 1.0F - arm, 2.0F, 0.25F, p[Pose.ELBOW_L]);
+      this.hands[1] = this.lower;
       this.at = then(hips, then(shift(2.0F, 0.0F, 0.0F), pitch(p[Pose.LEG_R])));
       this.limb(skin, 0, 16, 0, 32, 4, -2.0F, 0.0F, 0.24F, p[Pose.KNEE_R]);
       this.at = then(hips, then(shift(-2.0F, 0.0F, 0.0F), pitch(p[Pose.LEG_L])));
@@ -60,6 +66,7 @@ final class Runner extends Joints {
       this.at = then(upper, then(shift(0.0F, joint, 0.0F), then(pitch(bend), shift(0.0F, -joint, 0.0F))));
       this.part(skin, tu, tv, w, 8, 4, x0, top - 12.0F, 0.0F, 0.0F, 4, 12);
       this.part(skin, overU, overV, w, 8, 4, x0, top - 12.0F, grow, 0.0F, 4, 12);
+      this.lower = this.at;
       this.at = upper;
    }
 
