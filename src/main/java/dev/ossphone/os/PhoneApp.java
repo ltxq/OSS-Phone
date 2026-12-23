@@ -58,6 +58,10 @@ public interface PhoneApp {
    default void closed() {
    }
 
+   /** Nobody sees the app any more: it was closed, or the phone was put away. What plays has to stop at once. */
+   default void hidden() {
+   }
+
    /** Changes whenever the app looks different. */
    default int stateHash() {
       return 0;

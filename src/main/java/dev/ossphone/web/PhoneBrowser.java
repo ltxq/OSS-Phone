@@ -106,6 +106,11 @@ public final class PhoneBrowser {
       return page;
    }
 
+   /** The app went out of sight. */
+   public void hidden() {
+      this.keeper.hidden();
+   }
+
    /** The page if there is one now, on the screen or not. */
    public PhonePage page() {
       return this.keeper.page();

@@ -13,6 +13,7 @@
   let playing = true;
   let error = 0;
   let wanted = null;
+  let volume = null;
 
   const run = {
     load(id, start) {
@@ -23,6 +24,7 @@
     },
     play() { playing = true; if (ready) player.playVideo(); },
     pause() { playing = false; if (ready) player.pauseVideo(); },
+    volume(v) { volume = v; if (ready) player.setVolume(v); },
     seek(t) { if (ready) player.seekTo(t, true); }
   };
 
@@ -33,6 +35,7 @@
       events: {
         onReady() {
           ready = true;
+          if (volume !== null) player.setVolume(volume);
           // Asked for while this page was still loading.
           if (sharing && wanted) {
             const go = playing;

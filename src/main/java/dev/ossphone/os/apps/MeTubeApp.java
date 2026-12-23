@@ -49,6 +49,15 @@ public final class MeTubeApp implements PhoneApp {
    private PhoneOS turned;
    private boolean direct;
    private boolean scrolling;
+   private static final float VOLUME_W = 300.0F;
+   private static final float VOLUME_H = 54.0F;
+   private static final int USUAL_VOLUME = 50;
+   /** The volume shows for a moment after it was asked for or changed. */
+   private long volumeSince = System.nanoTime() - CONTROLS_NANOS;
+   private boolean volumeDrag;
+   private boolean volumePress;
+   /** What it was before the sound was switched off. */
+   private int volumeBefore = USUAL_VOLUME;
    private float pressX;
    private float pressY;
    private float lastX;
@@ -58,7 +67,10 @@ public final class MeTubeApp implements PhoneApp {
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       MeTube tube = MeTube.get();
       this.land = os.landscapeLayout();
-      tube.shown(this.land);
+      if (os.inFront(this)) {
+         tube.shown(this.land);
+      }
+
       if (tube.takeFullscreenAsked()) {
          this.turn(os, !os.landscapeActive());
       }
@@ -83,6 +95,7 @@ public final class MeTubeApp implements PhoneApp {
             spinner(g, PhoneOS.LW * 0.5F, PhoneOS.LH * 0.5F);
          }
 
+         this.volume(g, os);
          return;
       }
 
@@ -99,7 +112,92 @@ public final class MeTubeApp implements PhoneApp {
       }
 
       this.bar(g, os, tube);
+      this.volume(g, os);
       os.drawStatusBar(g, true);
+   }
+
+   // ------------------------------------------------------------------ volume
+
+   private static int loud() {
+      return dev.ossphone.OssConfig.get().videoLoud();
+   }
+
+   private boolean volumeShown() {
+      LongPlayer player = MeTube.get().longPlayer();
+      return this.volumeDrag || System.nanoTime() - this.volumeSince < CONTROLS_NANOS
+         || this.land && player != null && player.phase() == LongPlayer.Phase.SHOWING && this.controls(player);
+   }
+
+   private float volumeX() {
+      return this.land ? (PhoneOS.LW - VOLUME_W) * 0.5F : PhoneOS.W - VOLUME_W - 14.0F;
+   }
+
+   private float volumeY() {
+      return this.land ? 18.0F : PAGE_Y + 8.0F;
+   }
+
+   private void volume(Graphics2D g, PhoneOS os) {
+      if (!this.volumeShown()) {
+         return;
+      }
+
+      float x = this.volumeX();
+      float y = this.volumeY();
+      float cy = y + VOLUME_H * 0.5F;
+      int loud = loud();
+      g.setColor(new Color(20, 20, 22, 225));
+      g.fill(Ui.round(x, y, VOLUME_W, VOLUME_H, 27.0F));
+      speaker(g, x + 30.0F, cy, loud == 0);
+      float x0 = x + 62.0F;
+      float w = VOLUME_W - 62.0F - 66.0F;
+      float at = x0 + w * loud / 100.0F;
+      g.setColor(new Color(255, 255, 255, 70));
+      g.fill(Ui.round(x0, cy - 3.0F, w, 6.0F, 6.0F));
+      g.setColor(Color.WHITE);
+      g.fill(Ui.round(x0, cy - 3.0F, at - x0, 6.0F, 6.0F));
+      g.fill(new java.awt.geom.Ellipse2D.Float(at - 10.0F, cy - 10.0F, 20.0F, 20.0F));
+      Ui.right(g, os.fonts.semibold(16.0F), Color.WHITE, loud + "%", x + VOLUME_W - 14.0F, cy + 6.0F);
+   }
+
+   private static void speaker(Graphics2D g, float cx, float cy, boolean off) {
+      Icons.SPEAKER.draw(g, cx, cy, 24.0F, Color.WHITE);
+      if (off) {
+         g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.setColor(RED);
+         g.draw(new java.awt.geom.Line2D.Float(cx - 12.0F, cy - 12.0F, cx + 12.0F, cy + 12.0F));
+      }
+   }
+
+   /** True if the press was for the volume. */
+   private boolean pressVolume(float x, float y) {
+      float left = x - this.volumeX();
+      if (!this.volumeShown() || left < 0.0F || left > VOLUME_W || y < this.volumeY() - 4.0F || y > this.volumeY() + VOLUME_H + 4.0F) {
+         return false;
+      }
+
+      if (left < 50.0F) {
+         int loud = loud();
+         if (loud > 0) {
+            this.volumeBefore = loud;
+         }
+
+         this.setVolume(loud > 0 ? 0 : this.volumeBefore, true);
+      } else {
+         this.volumeDrag = true;
+         this.dragVolume(x);
+      }
+
+      return true;
+   }
+
+   private void dragVolume(float x) {
+      this.setVolume(Math.round((x - this.volumeX() - 62.0F) / (VOLUME_W - 128.0F) * 100.0F), false);
+   }
+
+   private void setVolume(int loud, boolean keep) {
+      MeTube.get().setVolume(Math.max(0, Math.min(100, loud)), keep);
+      this.volumeSince = System.nanoTime();
+      this.hits.bump();
    }
 
    private static void draw(Graphics2D g, BufferedImage frame, int x, int y, int w, int h) {
@@ -144,7 +242,7 @@ public final class MeTubeApp implements PhoneApp {
          }
          case ASKING -> message(g, os, cx, cy, "Click the red button in the Chrome window", "then \"Share this tab\". Only once.");
          case CLOSED -> message(g, os, cx, cy, "The player was closed", "Tap to open it again");
-         case NOT_ALLOWED -> message(g, os, cx, cy, "This video only plays on YouTube itself", "Tap to open it in Chrome");
+         case NOT_ALLOWED -> message(g, os, cx, cy, "Its owner lets it play only on YouTube", "Tap to watch it in your computer's browser");
          case ERROR -> message(g, os, cx, cy, "Couldn't play this video", "Tap to try again");
          case SHOWING -> {
             BufferedImage frame = player.frame();
@@ -301,7 +399,8 @@ public final class MeTubeApp implements PhoneApp {
    private void bar(Graphics2D g, PhoneOS os, MeTube tube) {
       boolean video = tube.watching() && !this.typing;
       float x = 60.0F;
-      float w = PhoneOS.W - x - (video ? 72.0F : 16.0F);
+      boolean sound = (tube.watching() || tube.shorts()) && !this.typing;
+      float w = PhoneOS.W - x - (video ? 116.0F : sound ? 72.0F : 16.0F);
       Icons.CHEVRON_LEFT.draw(g, 32.0F, BAR_Y + 24.0F, 26.0F, Color.WHITE);
       this.hits.add(0.0F, BAR_Y, x - 4.0F, 50.0F, () -> {
          if (!this.back(os)) {
@@ -345,9 +444,15 @@ public final class MeTubeApp implements PhoneApp {
          });
       }
 
+      if (sound) {
+         float sx = PhoneOS.W - (video ? 84.0F : 37.0F);
+         speaker(g, sx, BAR_Y + 24.0F, loud() == 0);
+         this.hits.add(sx - 24.0F, BAR_Y, 46.0F, 50.0F, () -> this.volumeSince = this.volumeShown() ? System.nanoTime() - CONTROLS_NANOS : System.nanoTime());
+      }
+
       if (video) {
          corners(g, PhoneOS.W - 37.0F, BAR_Y + 24.0F, 12.0F);
-         this.hits.add(PhoneOS.W - 68.0F, BAR_Y, 68.0F, 50.0F, () -> this.turn(os, true));
+         this.hits.add(PhoneOS.W - 60.0F, BAR_Y, 60.0F, 50.0F, () -> this.turn(os, true));
       }
    }
 
@@ -439,6 +544,11 @@ public final class MeTubeApp implements PhoneApp {
          return false;
       }
 
+      this.volumePress = this.pressVolume(x, y);
+      if (this.volumePress) {
+         return true;
+      }
+
       this.onVideo = this.overVideo(y);
       this.scrolling = false;
       this.pressX = this.lastX = x;
@@ -462,7 +572,11 @@ public final class MeTubeApp implements PhoneApp {
 
    @Override
    public void drag(float x, float y, PhoneOS os) {
-      if (this.onVideo) {
+      if (this.volumeDrag) {
+         this.dragVolume(x);
+      } else if (this.volumePress) {
+         return;
+      } else if (this.onVideo) {
          if (this.seeking >= 0.0F) {
             this.dragLine(x);
          }
@@ -484,7 +598,13 @@ public final class MeTubeApp implements PhoneApp {
    @Override
    public void release(float x, float y, PhoneOS os) {
       MeTube tube = MeTube.get();
-      if (this.onVideo) {
+      if (this.volumePress) {
+         this.volumePress = false;
+         if (this.volumeDrag) {
+            this.volumeDrag = false;
+            this.setVolume(loud(), true);
+         }
+      } else if (this.onVideo) {
          LongPlayer player = tube.longPlayer();
          if (tube.shorts() && Math.abs(y - this.pressY) > 60.0F) {
             tube.swipe(y < this.pressY);
@@ -513,7 +633,10 @@ public final class MeTubeApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
-      if (this.land || y < PAGE_Y) {
+      if (this.land || this.volumeShown() && x >= this.volumeX() && y < this.volumeY() + VOLUME_H) {
+         this.setVolume(loud() + (int)Math.signum(amount) * 5, true);
+         return;
+      } else if (y < PAGE_Y) {
          return;
       }
 
@@ -575,7 +698,14 @@ public final class MeTubeApp implements PhoneApp {
    }
 
    @Override
+   public void hidden() {
+      MeTube.get().hidden();
+   }
+
+   @Override
    public void closed() {
+      this.volumeDrag = false;
+      this.volumePress = false;
       this.typing = false;
       if (this.turned != null) {
          this.turned.setLandscape(false);
@@ -592,7 +722,7 @@ public final class MeTubeApp implements PhoneApp {
    public int stateHash() {
       int h = MeTube.get().stateHash() * 31 + this.hits.revision() * 7 + this.query.hashCode();
       // The caret and the spinner move on their own.
-      boolean moving = this.typing || MeTube.get().longPlayer() != null && System.nanoTime() - this.controlsSince < CONTROLS_NANOS * 2L
+      boolean moving = this.typing || System.nanoTime() - this.volumeSince < CONTROLS_NANOS * 2L || MeTube.get().longPlayer() != null && System.nanoTime() - this.controlsSince < CONTROLS_NANOS * 2L
          || MeTube.get().longPlayer() != null && MeTube.get().longPlayer().phase() != LongPlayer.Phase.SHOWING || MeTube.get().status() != PhonePage.Status.READY
          || MeTube.get().longPlayer() != null && MeTube.get().longPlayer().buffering();
       return moving ? h * 31 + (int)(System.nanoTime() / 50_000_000L) : h;

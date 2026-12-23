@@ -21,7 +21,7 @@ import java.awt.image.DataBufferInt;
 /**
  * Draws the TikTok app on the 512x1092 phone screen and turns mouse input into touch-like gestures:
  * drag up/down to move between videos (the picture follows the cursor and snaps like the real app),
- * drag left/right in photo posts, tap to pause, double tap to like. Also the comments sheet,
+ * drag left/right in photo posts, tap to pause. Also
  * copy-link sharing and the in-phone QR login.
  */
 public final class TikTokRenderer {
@@ -30,8 +30,6 @@ public final class TikTokRenderer {
    // Right-hand button column.
    static final float BTN_X = 466.0F;
    static final float BTN_R = 30.0F;
-   static final float LIKE_Y = 560.0F;
-   static final float COMMENT_Y = 652.0F;
    static final float SHARE_Y = 744.0F;
    static final float MUTE_Y = 836.0F;
    // Top bar.
@@ -49,13 +47,10 @@ public final class TikTokRenderer {
    // Login card.
    static final float LOGIN_BTN_Y0 = 968.0F;
    static final float LOGIN_BTN_Y1 = 1016.0F;
-   // Comments sheet.
-   private static final float SHEET_TOP = H - TikTokApp.SHEET_H;
    // Gestures.
    private static final float SLOP = 9.0F;
    private static final float COMMIT_DISTANCE = 0.16F;
    private static final float FLING_SPEED = 0.55F;
-   private static final long DOUBLE_TAP_NANOS = 320_000_000L;
 
    private static final Color PILL = new Color(0, 0, 0, 120);
    private static final Color PILL_HOVER = new Color(0, 0, 0, 175);
@@ -63,7 +58,6 @@ public final class TikTokRenderer {
    private static final Color CYAN = new Color(37, 244, 238);
    private static final Color GREY = new Color(170, 175, 185);
    private static final Color PLACEHOLDER = new Color(14, 14, 16);
-   private static final Color SHEET_BG = new Color(28, 28, 30);
    private final Font fontReg18;
    private final Font fontReg20;
    private final Font fontBold16;
@@ -73,7 +67,6 @@ public final class TikTokRenderer {
 
    // Drag state (canvas coordinates).
    private boolean pressed;
-   private int pressTarget; // 0 feed, 1 comments sheet
    private float pressX;
    private float pressY;
    private float lastX;
@@ -82,8 +75,6 @@ public final class TikTokRenderer {
    private float velocity;
    private int axis; // 0 undecided, 1 vertical, 2 horizontal
    private float dragOffset;
-   private long lastTapNanos;
-   private boolean pendingTap;
 
    // Slide animation.
    private boolean animating;
@@ -119,7 +110,6 @@ public final class TikTokRenderer {
    /** Sideways: the video as big as it fits, black around it (most clips are upright). */
    public void renderLandscape(Graphics2D g, float lw, float lh) {
       TikTokApp app = TikTokApp.get();
-      app.shown();
       g.setColor(Color.BLACK);
       g.fillRect(0, 0, (int)lw + 1, (int)lh + 1);
       BufferedImage frame = app.status() == WebEngine.Status.READY ? app.latestFrame() : null;
@@ -144,7 +134,7 @@ public final class TikTokRenderer {
 
    /**
     * Rows [y0, y1) of the frame that hold the video: the longest run of rows that are mostly not black (sampled
-    * left of the like/comment buttons). A tall run means a portrait video, which is shown whole.
+    * left of the buttons). A tall run means a portrait video, which is shown whole.
     */
    private int[] videoBand(BufferedImage frame) {
       if (frame == this.bandFrame && this.band != null) {
@@ -214,7 +204,6 @@ public final class TikTokRenderer {
 
    public void render(Graphics2D g, float mx, float my, StatusBar statusBar) {
       TikTokApp app = TikTokApp.get();
-      app.shown();
       WebEngine.Status status = app.status();
       BufferedImage frame = status == WebEngine.Status.READY ? app.latestFrame() : null;
       if (frame != null && app.loginMode) {
@@ -223,13 +212,10 @@ public final class TikTokRenderer {
       } else if (frame != null) {
          this.drawFeed(g, app, frame);
          g.drawImage(this.topShade, 0, 0, null);
-         if (!this.pressed && !this.animating && !app.commentsOpen) {
+         if (!this.pressed && !this.animating) {
             this.drawVideoControls(g, mx, my, app);
          }
 
-         if (app.commentsOpen) {
-            this.drawComments(g, app);
-         }
       } else {
          g.setColor(Color.BLACK);
          g.fillRect(0, 0, W, H);
@@ -293,7 +279,7 @@ public final class TikTokRenderer {
             this.animating = false;
             this.holdForSwitch = this.animCommit && this.animAxis == 1;
          }
-      } else if (this.pressed && this.pressTarget == 0 && this.axis != 0) {
+      } else if (this.pressed && this.axis != 0) {
          this.drawAt(g, frame, this.axis, this.dragOffset);
          this.drawNeighbor(g, this.dragOffset, now);
       } else if (this.holdForSwitch && app.waitingForSwitch(this.commitNanos)) {
@@ -350,12 +336,6 @@ public final class TikTokRenderer {
    }
 
    private void drawVideoControls(Graphics2D g, float mx, float my, TikTokApp app) {
-      this.drawRoundButton(g, BTN_X, LIKE_Y, mx, my);
-      drawHeart(g, BTN_X, LIKE_Y, 22.0F, app.liked ? PINK : Color.WHITE, !app.liked);
-      this.drawCount(g, app.likes, LIKE_Y);
-      this.drawRoundButton(g, BTN_X, COMMENT_Y, mx, my);
-      drawBubble(g, BTN_X, COMMENT_Y);
-      this.drawCount(g, app.commentsCount, COMMENT_Y);
       this.drawRoundButton(g, BTN_X, SHARE_Y, mx, my);
       drawShareArrow(g, BTN_X, SHARE_Y);
       drawCentered(g, "Share", this.fontBold16, BTN_X, SHARE_Y + BTN_R + 18.0F, Color.WHITE);
@@ -373,10 +353,6 @@ public final class TikTokRenderer {
          g.fill(tri);
       }
 
-      if (app.likeFlashing()) {
-         drawHeart(g, 256.0F, 546.0F, 70.0F, PINK, false);
-      }
-
       if (app.photoCount > 1) {
          String label = Math.min(app.photoCount, app.photoIndex + 1) + "/" + app.photoCount;
          g.setColor(PILL);
@@ -391,34 +367,7 @@ public final class TikTokRenderer {
       }
    }
 
-   private void drawCount(Graphics2D g, String count, float y) {
-      if (count != null && !count.isEmpty()) {
-         drawCentered(g, count, this.fontBold16, BTN_X, y + BTN_R + 18.0F, Color.WHITE);
-      }
-   }
 
-   private void drawComments(Graphics2D g, TikTokApp app) {
-      float p = app.commentsProgress();
-      float top = SHEET_TOP + (1.0F - p) * TikTokApp.SHEET_H;
-      g.setColor(new Color(0, 0, 0, Math.round(90.0F * p)));
-      g.fillRect(0, 0, W, Math.round(top));
-      Shape oldClip = g.getClip();
-      g.clip(new RoundRectangle2D.Float(0.0F, top, W, TikTokApp.SHEET_H + 30.0F, 30.0F, 30.0F));
-      BufferedImage sheet = app.latestCommentsFrame();
-      if (sheet != null) {
-         if (sheet.getWidth() == W && sheet.getHeight() == TikTokApp.SHEET_H) {
-            g.drawImage(sheet, 0, Math.round(top), null);
-         } else {
-            g.drawImage(sheet, 0, Math.round(top), W, TikTokApp.SHEET_H, null);
-         }
-      } else {
-         g.setColor(SHEET_BG);
-         g.fillRect(0, Math.round(top), W, TikTokApp.SHEET_H);
-         drawSpinner(g, 256.0F, top + 160.0F, System.nanoTime());
-      }
-
-      g.setClip(oldClip);
-   }
 
    private void drawLoginCard(Graphics2D g, float mx, float my) {
       g.setColor(new Color(0, 0, 0, 200));
@@ -522,14 +471,6 @@ public final class TikTokRenderer {
          }
 
          return true;
-      } else if (app.commentsOpen) {
-         if (my < SHEET_TOP) {
-            app.closeComments();
-         } else {
-            this.beginPress(1, mx, my);
-         }
-
-         return true;
       } else if (inRect(mx, my, QUALITY_X0, TOP_Y0, QUALITY_X1, TOP_Y1)) {
          app.cycleQuality();
          this.showToast("Quality: " + TikTokApp.QUALITY_LABELS[TikTokApp.quality()]);
@@ -542,12 +483,6 @@ public final class TikTokRenderer {
          }
 
          return true;
-      } else if (inCircle(mx, my, BTN_X, LIKE_Y)) {
-         app.toggleLike();
-         return true;
-      } else if (inCircle(mx, my, BTN_X, COMMENT_Y)) {
-         app.openComments();
-         return true;
       } else if (inCircle(mx, my, BTN_X, SHARE_Y)) {
          this.showToast(app.copyLink() ? "Link copied" : "This one can't be shared yet");
          return true;
@@ -557,14 +492,13 @@ public final class TikTokRenderer {
       } else if (my <= TOP_Y1) {
          return true;
       } else {
-         this.beginPress(0, mx, my);
+         this.beginPress(mx, my);
          return true;
       }
    }
 
-   private void beginPress(int target, float mx, float my) {
+   private void beginPress(float mx, float my) {
       this.pressed = true;
-      this.pressTarget = target;
       this.pressX = this.lastX = mx;
       this.pressY = this.lastY = my;
       this.lastMoveNanos = System.nanoTime();
@@ -579,7 +513,7 @@ public final class TikTokRenderer {
          float dx = mx - this.pressX;
          float dy = my - this.pressY;
          if (this.axis == 0 && Math.max(Math.abs(dx), Math.abs(dy)) > SLOP) {
-            this.axis = this.pressTarget == 0 && Math.abs(dx) > Math.abs(dy) && app.photoCount > 1 ? 2 : 1;
+            this.axis = Math.abs(dx) > Math.abs(dy) && app.photoCount > 1 ? 2 : 1;
             this.animating = false;
          }
 
@@ -591,12 +525,7 @@ public final class TikTokRenderer {
          this.lastMoveNanos = now;
          this.lastX = mx;
          this.lastY = my;
-         if (this.pressTarget == 1) {
-            // Comments: dragging scrolls the list like a finger would.
-            if (this.axis == 1 && stepY != 0.0F) {
-               app.commentsWheel(mx, my - SHEET_TOP, -stepY * TikTokApp.VIEW_W / 512.0);
-            }
-         } else if (this.axis == 1) {
+         if (this.axis == 1) {
             this.dragOffset = dy;
          } else if (this.axis == 2) {
             // Resist past the first and last picture.
@@ -611,12 +540,8 @@ public final class TikTokRenderer {
          this.drag(mx, my);
          this.pressed = false;
          TikTokApp app = TikTokApp.get();
-         if (this.pressTarget == 1) {
-            if (this.axis == 0) {
-               app.commentsTap(mx, my - SHEET_TOP);
-            }
-         } else if (this.axis == 0) {
-            this.tap();
+         if (this.axis == 0) {
+            app.togglePause();
          } else {
             int span = this.axis == 1 ? H : W;
             boolean stale = System.nanoTime() - this.lastMoveNanos > 120_000_000L;
@@ -645,36 +570,15 @@ public final class TikTokRenderer {
       }
    }
 
-   /** Mouse wheel: one notch moves one video, or scrolls the open sheet. */
+   /** Mouse wheel: one notch moves one video, or scrolls the sign-in page. */
    public void scroll(double amount) {
       TikTokApp app = TikTokApp.get();
       if (amount != 0.0 && !this.pressed) {
          if (app.loginMode) {
             app.pageWheel(256.0F, 400.0F, -amount * 80.0);
-         } else if (app.commentsOpen) {
-            app.commentsWheel(256.0F, 200.0F, -amount * 100.0);
          } else {
             this.slide(1, amount < 0.0 ? 1 : -1);
          }
-      }
-   }
-
-   private void tap() {
-      long now = System.nanoTime();
-      TikTokApp app = TikTokApp.get();
-      if (this.pendingTap && now - this.lastTapNanos < DOUBLE_TAP_NANOS) {
-         // Double tap: like (and undo the pause the first tap made).
-         this.pendingTap = false;
-         app.togglePause();
-         if (!app.liked) {
-            app.toggleLike();
-         } else {
-            app.flashLike();
-         }
-      } else {
-         this.pendingTap = true;
-         this.lastTapNanos = now;
-         app.togglePause();
       }
    }
 
@@ -764,35 +668,7 @@ public final class TikTokRenderer {
       g.fill(new Ellipse2D.Float(cx - BTN_R, cy - BTN_R, BTN_R * 2.0F, BTN_R * 2.0F));
    }
 
-   private static void drawHeart(Graphics2D g, float cx, float cy, float size, Color color, boolean outline) {
-      float s = size / 22.0F;
-      Path2D.Float p = new Path2D.Float();
-      p.moveTo(cx, cy + 18.0F * s);
-      p.curveTo(cx - 26.0F * s, cy + 2.0F * s, cx - 20.0F * s, cy - 20.0F * s, cx, cy - 9.0F * s);
-      p.curveTo(cx + 20.0F * s, cy - 20.0F * s, cx + 26.0F * s, cy + 2.0F * s, cx, cy + 18.0F * s);
-      p.closePath();
-      g.setColor(color);
-      if (outline) {
-         g.setStroke(new BasicStroke(3.2F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-         g.draw(p);
-      } else {
-         g.fill(p);
-      }
-   }
 
-   private static void drawBubble(Graphics2D g, float cx, float cy) {
-      Path2D.Float p = new Path2D.Float();
-      p.append(new RoundRectangle2D.Float(cx - 16.0F, cy - 13.0F, 32.0F, 23.0F, 14.0F, 14.0F), false);
-      p.moveTo(cx - 6.0F, cy + 9.0F);
-      p.lineTo(cx - 10.0F, cy + 17.0F);
-      p.lineTo(cx + 2.0F, cy + 9.0F);
-      g.setColor(Color.WHITE);
-      g.fill(p);
-      g.setColor(new Color(40, 40, 44));
-      for (int i = -1; i <= 1; i++) {
-         g.fill(new Ellipse2D.Float(cx + i * 8.0F - 2.5F, cy - 4.0F, 5.0F, 5.0F));
-      }
-   }
 
    private static void drawShareArrow(Graphics2D g, float cx, float cy) {
       Path2D.Float p = new Path2D.Float();

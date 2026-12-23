@@ -187,6 +187,7 @@ public final class PhoneOS {
          if (e.id.equals(id)) {
             if (this.open != null) {
                this.open.app().closed();
+            this.open.app().hidden();
             }
 
             this.launch(e, W * 0.5F - ICON * 0.5F, H * 0.5F - ICON * 0.5F, ICON);
@@ -200,6 +201,13 @@ public final class PhoneOS {
    public synchronized void render(Graphics2D g, float mx, float my) {
       Ui.dark(Ui.wantsDark());
       this.callScreen.update();
+      if (this.callScreen.covering() != this.covered) {
+         this.covered = !this.covered;
+         if (this.covered && this.open != null) {
+            this.open.app().hidden();
+         }
+      }
+
       if (this.callScreen.covering()) {
          g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
          g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -882,6 +890,29 @@ public final class PhoneOS {
    }
 
    /** How far the phone is turned, 0 upright .. 1 sideways (springy). */
+   /** The phone is in the hand. */
+   private volatile boolean out = true;
+   private boolean covered;
+
+   /** That app is really looked at: not on its way out, in the overview, or on a phone that was put away. */
+   public synchronized boolean inFront(PhoneApp app) {
+      return this.out && !this.locked && !this.switcher && this.open != null && this.open.app() == app;
+   }
+
+   /** Any thread; does not wait for a picture that is being drawn. */
+   public void out(boolean now) {
+      this.out = now;
+      if (!now) {
+         Thread.ofPlatform().daemon(true).name("ossphone-put-away").start(() -> {
+            synchronized (this) {
+               if (!this.out && this.open != null) {
+                  this.open.app().hidden();
+               }
+            }
+         });
+      }
+   }
+
    public float rotation() {
       return this.rotSpring.x;
    }
@@ -1020,6 +1051,7 @@ public final class PhoneOS {
    private void enterSwitcher() {
       if (this.open != null) {
          this.open.app().closed();
+            this.open.app().hidden();
          this.open = null;
       }
 
@@ -1443,6 +1475,7 @@ public final class PhoneOS {
    public synchronized void goHome() {
       if (this.open != null) {
          this.open.app().closed();
+            this.open.app().hidden();
          this.closing = this.open;
          this.open = null;
          this.appSpring.target = 0.0F;

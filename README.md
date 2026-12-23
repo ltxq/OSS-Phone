@@ -32,8 +32,10 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Photos**: look at photos and videos, add pictures from your computer (+), adjust the light, crop, turn, draw or put
   emoji on a photo (saved as a copy); move and scale one to be the wallpaper of the lock screen, the
   home screen or both
-- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge)
-- **MeTube**: YouTube: search, Shorts, full videos, full screen sideways
+- **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge); signing in only makes the feed your own,
+  there are no likes or comments
+- **MeTube**: YouTube: search, Shorts, full videos, full screen sideways, and its own volume (the speaker at the
+  top; sideways also the mouse wheel). A few videos may only be played on YouTube itself, by their owner's choice
 - **Browser**: the web: search, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
   removed on its start page. Sites get no camera, microphone or location, and files can't be downloaded
 - **Music**: your own song files (MP3, M4A, FLAC, WAV and more), which go on while the phone is put away; and a remote

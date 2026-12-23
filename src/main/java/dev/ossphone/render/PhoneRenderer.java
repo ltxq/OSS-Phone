@@ -341,6 +341,7 @@ public final class PhoneRenderer {
       public void raise() {
          if (!this.held) {
             OS.lock();
+            OS.out(true);
          }
 
          this.held = true;
@@ -348,6 +349,10 @@ public final class PhoneRenderer {
       }
 
       public void putAway() {
+         if (this.held) {
+            OS.out(false);
+         }
+
          this.held = false;
          this.zoomed = false;
       }

@@ -35,6 +35,8 @@ public final class Chess {
    private final Queue<String[]> notes = new ArrayDeque<>();
    private java.util.function.Consumer<Sound> ears = s -> {
    };
+   private final List<Sound> heard = new ArrayList<>();
+   private boolean ticking;
    private Match match;
    // The bot.
    private boolean thinking;
@@ -118,12 +120,21 @@ public final class Chess {
       return true;
    }
 
+   /** What the other side does is only heard while the player looks at the board. */
+   private void hear(Sound s) {
+      if (this.ticking) {
+         this.heard.add(s);
+      } else {
+         this.ears.accept(s);
+      }
+   }
+
    private void move(int move) {
       boolean take = this.match.board.takes(move) != 0;
       this.match.play(move);
       this.playedAt = this.clock.getAsLong();
       this.revision++;
-      this.ears.accept(switch (this.match.end) {
+      this.hear(switch (this.match.end) {
          case WON -> Sound.WIN;
          case LOST -> Sound.LOSE;
          case DRAW -> Sound.DRAW;
@@ -135,7 +146,7 @@ public final class Chess {
       if (this.match != null && this.match.end == Match.End.NONE && !this.gone) {
          this.match.over(false, "You gave up");
          this.revision++;
-         this.ears.accept(Sound.LOSE);
+         this.hear(Sound.LOSE);
          if (this.friend != null) {
             this.here();
          }
@@ -191,7 +202,7 @@ public final class Chess {
    }
 
    public synchronized void stopAsking() {
-      if (this.asking != null && this.refused == null) {
+      if (this.asking != null) {
          this.send(this.asking, "bye", this.askId);
       }
 
@@ -265,7 +276,10 @@ public final class Chess {
    /** Many times a second, also while the phone is away. */
    public void tick() {
       List<String[]> say = new ArrayList<>();
+      List<Sound> sounds;
+      java.util.function.Consumer<Sound> to;
       synchronized (this) {
+         this.ticking = true;
          this.now = this.clock.getAsLong();
          for (Mail m = this.mail.poll(); m != null; m = this.mail.poll()) {
             try {
@@ -285,9 +299,19 @@ public final class Chess {
          this.botOn();
          say.addAll(this.notes);
          this.notes.clear();
+         sounds = List.copyOf(this.heard);
+         this.heard.clear();
+         to = this.ears;
+         this.ticking = false;
       }
 
-      if (!say.isEmpty() && !this.line.watching()) {
+      if (say.isEmpty() && sounds.isEmpty()) {
+         return;
+      }
+
+      if (this.line.watching()) {
+         sounds.forEach(to);
+      } else {
          say.forEach(n -> this.line.notify(n[0], n[1]));
       }
    }
@@ -447,7 +471,8 @@ public final class Chess {
       if (from.equals(this.asking) && g.equals(this.askId)) {
          switch (what) {
             case "ring" -> this.ringing = true;
-            case "yes" -> {
+            // A phone that is in the game already has said yes, even if that got lost.
+            case "yes", "here" -> {
                UUID with = this.asking;
                this.asking = null;
                this.leave();
@@ -491,6 +516,19 @@ public final class Chess {
          m.next();
       }
 
+      if (round == m.round && d.get("up").getAsBoolean() && m.end == Match.End.NONE && n <= m.count()) {
+         // Also if a move of ours was still on its way when they gave up.
+         m.over(true, m.friend + " gave up");
+         this.hear(Sound.WIN);
+         this.note(from, "Gave up: you win at Chess");
+      }
+
+      if (round == m.round && d.get("again").getAsBoolean() && m.end != Match.End.NONE) {
+         m.again[1] = true;
+         this.maybeNext();
+         return;
+      }
+
       if (round < m.round || round == m.round && n < m.count()) {
          // They missed something.
          if (this.now - this.hereAt > 300L) {
@@ -513,16 +551,6 @@ public final class Chess {
          }
       }
 
-      if (n == m.count() && d.get("up").getAsBoolean() && m.end == Match.End.NONE) {
-         m.over(true, m.friend + " gave up");
-         this.ears.accept(Sound.WIN);
-         this.note(from, "Gave up: you win at Chess");
-      }
-
-      if (d.get("again").getAsBoolean() && m.end != Match.End.NONE) {
-         m.again[1] = true;
-         this.maybeNext();
-      }
    }
 
    private void invited(UUID from, String g) {

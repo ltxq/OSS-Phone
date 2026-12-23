@@ -97,6 +97,10 @@
     }, 16);
   };
 
+  // The phone's volume. YouTube's own mobile page has none.
+  let volume = -1;
+  window.__metubeVolume = v => { volume = v; };
+
   let last = '';
   let heard = '';
   let longId = '';
@@ -122,8 +126,9 @@
         video.muted = false;
       }
     }
+    if (volume >= 0 && player && player.getVolume && Math.round(player.getVolume()) !== volume) player.setVolume(volume);
     const state = {
-      k: 'state', watch, shorts, id, long,
+      k: 'state', vol: volume, watch, shorts, id, long,
       start: watch ? parseInt(new URLSearchParams(location.search).get('t')) || 0 : 0, home: location.pathname === '/',
       // Signed in? Not known before the page has told.
       user: window.ytcfg && ytcfg.get ? !!ytcfg.get('LOGGED_IN') : null,

@@ -70,6 +70,21 @@ public final class PageKeeper {
       }
    }
 
+   /** The app is known to be out of sight: rests now, not only once it was not drawn for a while. */
+   public void hidden() {
+      synchronized (this.lock) {
+         this.rest();
+      }
+   }
+
+   private void rest() {
+      if (this.page != null && this.awake) {
+         this.awake = false;
+         this.page.setActive(false);
+         this.resting.accept(true);
+      }
+   }
+
    private void watch() {
       while (true) {
          try {
@@ -81,10 +96,8 @@ public final class PageKeeper {
          long hidden = System.nanoTime() - this.shown;
          boolean close;
          synchronized (this.lock) {
-            if (this.page != null && this.awake && hidden > REST_NANOS) {
-               this.awake = false;
-               this.page.setActive(false);
-               this.resting.accept(true);
+            if (hidden > REST_NANOS) {
+               this.rest();
             }
 
             close = this.page != null && hidden > this.closeNanos && this.page.status() != PhonePage.Status.SIGN_IN;

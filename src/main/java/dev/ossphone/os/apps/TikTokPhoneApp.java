@@ -23,11 +23,15 @@ public final class TikTokPhoneApp implements PhoneApp {
 
    @Override
    public boolean landscape() {
-      return !TikTokApp.get().commentsOpen();
+      return true;
    }
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      if (os.inFront(this)) {
+         TikTokApp.get().shown();
+      }
+
       this.land = os.landscapeLayout();
       if (this.land) {
          this.renderer(os).renderLandscape(g, PhoneOS.LW, PhoneOS.LH);
@@ -99,14 +103,8 @@ public final class TikTokPhoneApp implements PhoneApp {
    }
 
    @Override
-   public boolean back(PhoneOS os) {
-      TikTokApp app = TikTokApp.get();
-      if (app.commentsOpen()) {
-         app.closeComments();
-         return true;
-      } else {
-         return false;
-      }
+   public void hidden() {
+      TikTokApp.get().hidden();
    }
 
    @Override

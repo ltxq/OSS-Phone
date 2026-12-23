@@ -92,7 +92,7 @@ public final class BrowserApp implements PhoneApp {
       }
 
       boolean full = this.land && browser.page() != null && browser.page().full();
-      PhonePage page = this.land ? browser.shown(WIDE_W, full ? FULL_H : WIDE_H, WIDE_SCALE) : browser.shown(CSS_W, CSS_H, SCALE);
+      PhonePage page = !os.inFront(this) ? browser.page() : this.land ? browser.shown(WIDE_W, full ? FULL_H : WIDE_H, WIDE_SCALE) : browser.shown(CSS_W, CSS_H, SCALE);
       if (page == null) {
          // The one before is still closing.
          this.hits.clear();
@@ -688,6 +688,11 @@ public final class BrowserApp implements PhoneApp {
    public boolean wantsText() {
       PhonePage page = this.current();
       return this.typing || page != null && page.typing();
+   }
+
+   @Override
+   public void hidden() {
+      PhoneBrowser.get().hidden();
    }
 
    @Override

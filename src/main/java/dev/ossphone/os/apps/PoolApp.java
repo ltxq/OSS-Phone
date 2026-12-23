@@ -784,7 +784,7 @@ public final class PoolApp implements PhoneApp {
       synchronized (pool) {
          Game game = pool.game();
          if (this.page == Page.FRIENDS) {
-            this.scroll = Math.max(0.0F, Math.min(this.scrollMax, this.scroll + (float)amount * 40.0F));
+            this.scroll = Math.max(0.0F, Math.min(this.scrollMax, this.scroll - (float)amount * 40.0F));
          } else if (this.page == Page.GAME && game != null && game.mine() && this.drag == Drag.NONE) {
             game.aim += Math.signum(amount) * 0.0035;
          }

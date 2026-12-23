@@ -103,6 +103,11 @@ public final class MeTube {
       }
    }
 
+   /** The app went out of sight. */
+   public void hidden() {
+      this.keeper.hidden();
+   }
+
    private void sendWide(boolean on) {
       this.js("window.__metubeWide&&window.__metubeWide(" + on + ")");
    }
@@ -221,6 +226,10 @@ public final class MeTube {
             // A page that was just loaded does not know yet that the phone is sideways.
             if (msg.get("wide").getAsBoolean() != this.wide) {
                this.sendWide(this.wide);
+            }
+
+            if (msg.get("vol").getAsInt() != dev.ossphone.OssConfig.get().videoLoud()) {
+               this.sendVolume();
             }
 
             if (!msg.get("user").isJsonNull()) {
@@ -383,6 +392,22 @@ public final class MeTube {
       if (p != null) {
          p.wheel(x / SCALE, y / SCALE, dx / SCALE, dy / SCALE);
       }
+   }
+
+   private void sendVolume() {
+      this.js("window.__metubeVolume&&window.__metubeVolume(" + dev.ossphone.OssConfig.get().videoLoud() + ")");
+   }
+
+   /** 0 to 100, for every video from now on. {@code keep} is false while a slider is still being dragged. */
+   public void setVolume(int loud, boolean keep) {
+      dev.ossphone.OssConfig.get().setVideoLoud(loud, keep);
+      LongPlayer p = this.player;
+      if (p != null) {
+         p.volume(dev.ossphone.OssConfig.get().videoLoud());
+      }
+
+      this.sendVolume();
+      this.revision++;
    }
 
    /** To the next (or previous) short. */

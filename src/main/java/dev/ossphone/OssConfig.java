@@ -45,6 +45,8 @@ public final class OssConfig {
    private int ringLoud = 8;
    private int alertLoud = 7;
    private int tapLoud = 5;
+   /** MeTube's volume, 0 to 100. */
+   private int videoLoud = 50;
    private String ringTone;
    private String messageTone;
    private String alertTone;
@@ -175,6 +177,18 @@ public final class OssConfig {
       return this.loud(what) / 10.0F;
    }
 
+   public int videoLoud() {
+      return Math.max(0, Math.min(100, this.videoLoud));
+   }
+
+   /** {@code keep} also writes it to the settings file (not on every step of a drag). */
+   public void setVideoLoud(int loud, boolean keep) {
+      this.videoLoud = Math.max(0, Math.min(100, loud));
+      if (keep) {
+         this.save();
+      }
+   }
+
    /** {@code keep} also writes it to the settings file (not on every step of a drag). */
    public void setLoud(String what, int loud, boolean keep) {
       switch (what) {
@@ -267,6 +281,27 @@ public final class OssConfig {
       }
 
       this.save();
+   }
+
+   /** A contact is kept under another id from now on: their ringtone and their leave to call go along. */
+   public synchronized void moved(java.util.UUID from, java.util.UUID to) {
+      if (from.equals(to)) {
+         return;
+      }
+
+      String tone = this.peopleTones == null ? null : this.peopleTones.remove(from.toString());
+      if (tone != null) {
+         this.peopleTones.putIfAbsent(to.toString(), tone);
+      }
+
+      boolean may = this.quietCallers != null && this.quietCallers.remove(from.toString());
+      if (may && !this.quietCallers.contains(to.toString())) {
+         this.quietCallers.add(to.toString());
+      }
+
+      if (tone != null || may) {
+         this.save();
+      }
    }
 
    public int shownTo() {

@@ -875,10 +875,19 @@ public final class SettingsApp implements PhoneApp {
       });
    }
 
+   private static String version() {
+      try {
+         String v = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("ossphone").orElseThrow().getMetadata().getVersion().getFriendlyString();
+         return v.contains("+") ? v.substring(0, v.indexOf('+')) : v;
+      } catch (RuntimeException | LinkageError e) {
+         return "-";
+      }
+   }
+
    private void aboutPage(Graphics2D g, PhoneOS os) {
       this.header(g, os, "About");
       String[][] rows = {
-         {"Name", "OSS Phone"}, {"Software Version", "0.2.0"}, {"Model", "OSS Phone 6.1\""}, {"Owner", Device.get().world().player()},
+         {"Name", "OSS Phone"}, {"Software Version", version()}, {"Model", "OSS Phone 6.1\""}, {"Owner", Device.get().world().player()},
          {"Apps", String.valueOf(os.optionalApps().stream().filter(e -> os.installed(e.id)).count() + 7)}
       };
       float y = 160.0F;

@@ -73,11 +73,12 @@ public final class Quiet {
 
    /** Game thread, every tick. */
    public static void tick(Minecraft mc) {
-      if (++ticks % 10 != 0 || mc.level == null || mc.player == null || OssConfig.get().quiet() != FIGHTS) {
+      if (mc.level == null || mc.player == null || OssConfig.get().quiet() != FIGHTS) {
          return;
       }
 
-      if (duel(mc) || boss(mc)) {
+      // A blow is a short click: looked at every tick. Bosses need no such hurry.
+      if (duel(mc) || ++ticks % 10 == 0 && boss(mc)) {
          fightAt = System.currentTimeMillis();
       }
    }

@@ -126,6 +126,7 @@ public final class LongPlayer {
          this.wantsPlay = true;
          this.since = System.nanoTime();
          this.command("load", videoId, start);
+         this.command("volume", dev.ossphone.OssConfig.get().videoLoud());
          if (!this.alive() && !this.mustAsk()) {
             this.open();
          }
@@ -324,6 +325,19 @@ public final class LongPlayer {
       this.revision++;
    }
 
+   /** 0 to 100. */
+   void volume(int loud) {
+      synchronized (this.lock) {
+         // While the slider is dragged only the newest counts.
+         int last = this.commands.size() - 1;
+         if (last >= 0 && this.commands.get(last).getAsJsonArray().get(0).getAsString().equals("volume")) {
+            this.commands.remove(last);
+         }
+
+         this.command("volume", loud);
+      }
+   }
+
    /** The phone went out of sight or came back: pause, and go on if it was playing. */
    void setVisible(boolean visible) {
       this.visible = visible;
@@ -429,7 +443,8 @@ public final class LongPlayer {
          dev.ossphone.comms.LocalHttp.start(s);
          this.server = s;
          this.frameNumber = 0L;
-         return "http://127.0.0.1:" + s.getAddress().getPort() + secret + "player.html";
+         // By name: from a bare 127.0.0.1 YouTube refuses most music videos (error 150), as if they were not to be embedded.
+         return "http://localhost:" + s.getAddress().getPort() + secret + "player.html";
       }
    }
 

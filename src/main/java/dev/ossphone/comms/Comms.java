@@ -519,6 +519,8 @@ public final class Comms {
       }
 
       LOGGER.info("OSS Phone: the player this server calls {} is found as {}", shown, real);
+      dev.ossphone.OssConfig.get().moved(shown, real);
+      dev.ossphone.OssConfig.get().moved(old, real);
       this.sessions.remove(shown);
       if (shown.equals(this.callPeer) || old.equals(this.callPeer)) {
          this.callPeer = real;
@@ -1247,6 +1249,8 @@ public final class Comms {
    }
 
    private void onIncoming(UUID peer) {
+      // First of all: from RINGING on the game thread rings.
+      this.hushed = dev.ossphone.game.Quiet.hushes(peer);
       this.call = CallState.RINGING;
       this.callPeer = peer;
       this.callOut = false;
@@ -1255,7 +1259,6 @@ public final class Comms {
       this.camOn = false;
       this.remoteCam = this.incomingVideo;
       this.callVideo = this.incomingVideo;
-      this.hushed = dev.ossphone.game.Quiet.hushes(peer);
       if (!this.hushed && !dev.ossphone.game.ScreenAlerts.on()) {
          // The phone comes up in the hand by itself, so that a call is not missed; the mouse stays with the game.
          Minecraft mc = Minecraft.getInstance();
