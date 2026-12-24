@@ -6,6 +6,7 @@ import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
+import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
@@ -24,8 +25,8 @@ import java.util.List;
 
 /** Music: your own songs, which go on while the phone is away, and a remote for whatever else plays on the computer. */
 public final class MusicApp implements PhoneApp {
-   private static final String[] TABS = {"My music", "Remote"};
-   private static final Icons.Glyph[] TAB_ICONS = {MusicApp::noteGlyph, Icons.SPEAKER};
+   private static final String[] TABS = {"My music", "Playlists", "Remote"};
+   private static final Icons.Glyph[] TAB_ICONS = {MusicApp::noteGlyph, Icons.LIST, Icons.SPEAKER};
    private static final Color ACCENT = new Color(250, 45, 72);
    private static final Color DARK_TOP = new Color(78, 44, 62);
    private static final Color DARK_BOTTOM = new Color(22, 18, 28);
@@ -42,12 +43,15 @@ public final class MusicApp implements PhoneApp {
    private static final float VOLUME_Y = 926.0F;
    private static final float TAP_SLOP = 8.0F;
 
-   private enum Drag { NONE, LIST, TIME, VOLUME }
+   private enum Drag { NONE, LIST, MOVE, TIME, VOLUME }
 
    private final Hits hits = new Hits();
    private int tab;
    private boolean big;
    private boolean editing;
+   /** The playlist on the Playlists page that is open, or null. */
+   private String open;
+   private MusicPlayer.Song held;
    private float scroll;
    private Drag drag = Drag.NONE;
    private boolean moved;
@@ -76,8 +80,14 @@ public final class MusicApp implements PhoneApp {
       this.big = false;
       g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      if (this.tab == 0) {
+      if (this.open != null && !music.playlists().contains(this.open)) {
+         this.open = null;
+      }
+
+      if (this.tab == 0 || this.tab == 1 && this.open != null) {
          this.list(g, os, music);
+      } else if (this.tab == 1) {
+         this.playlists(g, os, music);
       } else {
          this.remote(g, os);
       }
@@ -85,20 +95,133 @@ public final class MusicApp implements PhoneApp {
       Ui.tabBar(g, os, TABS, TAB_ICONS, this.tab, ACCENT, false);
       for (int i = 0; i < TABS.length; i++) {
          int index = i;
-         this.hits.add(PhoneOS.W * 0.5F * i, LIST_END, PhoneOS.W * 0.5F, 82.0F, () -> this.tab = index);
+         float w = (float)PhoneOS.W / TABS.length;
+         this.hits.add(w * i, LIST_END, w, 82.0F, () -> {
+            this.open = this.tab == index ? null : this.open;
+            this.tab = index;
+            this.scroll = 0.0F;
+            this.editing = false;
+         });
       }
    }
 
    // ------------------------------------------------------------------ my music
 
+   /** The playlist whose songs are on the page, or null: all songs. */
+   private String shown() {
+      return this.tab == 1 ? this.open : null;
+   }
+
+   private void playlists(Graphics2D g, PhoneOS os, MusicPlayer music) {
+      List<String> all = music.playlists();
+      MusicPlayer.Song now = music.current();
+      float end = now != null ? LIST_END - MINI_H - 8.0F : LIST_END;
+      this.scroll = Math.max(0.0F, Math.min(this.scroll, Math.max(0.0F, all.size() * ROW + 12.0F - (end - LIST_Y))));
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)LIST_Y, PhoneOS.W, (int)(end - LIST_Y));
+      Font title = os.fonts.thai(21.0F);
+      for (int i = 0; i < all.size(); i++) {
+         String name = all.get(i);
+         float y = LIST_Y + i * ROW - this.scroll;
+         if (y >= end || y + ROW <= LIST_Y) {
+            continue;
+         }
+
+         g.setPaint(new GradientPaint(Ui.MARGIN, y, new Color(255, 104, 122), Ui.MARGIN + 54.0F, y + 54.0F, new Color(190, 40, 120)));
+         g.fill(Ui.round(Ui.MARGIN, y + 10.0F, 54.0F, 54.0F, 10.0F));
+         Icons.LIST.draw(g, Ui.MARGIN + 27.0F, y + 37.0F, 26.0F, Color.WHITE);
+         float x = Ui.MARGIN + 70.0F;
+         int n = music.songs(name).size();
+         Ui.text(g, title, Ui.LABEL, Ui.fit(g, title, name, PhoneOS.W - x - 50.0F), x, y + 34.0F);
+         Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, n + (n == 1 ? " song" : " songs"), x, y + 58.0F);
+         Icons.CHEVRON_RIGHT.draw(g, PhoneOS.W - 30.0F, y + 37.0F, 20.0F, Ui.TERTIARY);
+         g.setColor(Ui.SEPARATOR);
+         g.fillRect((int)x, (int)(y + ROW - 1.0F), (int)(PhoneOS.W - x), 1);
+         this.hits.hold(0.0F, Math.max(y, LIST_Y), PhoneOS.W, Math.min(y + ROW, end) - Math.max(y, LIST_Y), () -> new Menu().add(n > 0, "Play", Icons.PLAY, () -> music.play(music.songs(name).get(0), name))
+            .add("Rename", Icons.LETTERS, () -> os.ask("Rename Playlist", "Name", name, to -> {
+               if (!to.strip().equals(name) && !music.rename(name, to.strip())) {
+                  os.undo("There is one of that name", null);
+               }
+            })).red("Delete", Icons.TRASH, () -> os.undo("Playlist deleted", music.delete(name))));
+      }
+
+      g.setClip(clip);
+      Ui.largeTitle(g, os, "Playlists", 164.0F, Ui.LABEL);
+      this.hits.add(0.0F, 0.0F, PhoneOS.W, LIST_Y, () -> {
+      });
+      if (all.isEmpty()) {
+         Ui.center(g, os.fonts.bold(26.0F), Ui.LABEL, "No playlists yet", PhoneOS.W * 0.5F, 460.0F);
+         Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Hold or right-click a song to put it in one.", PhoneOS.W * 0.5F, 492.0F);
+         this.button(g, os, 530.0F, "New playlist", () -> this.create(os, null));
+      } else {
+         Icons.PLUS.draw(g, PhoneOS.W - Ui.MARGIN - 14.0F, 148.0F, 30.0F, ACCENT);
+         this.hits.add(PhoneOS.W - 66.0F, 118.0F, 66.0F, 60.0F, () -> this.create(os, null));
+      }
+
+      if (now != null) {
+         this.hits.add(0.0F, end, PhoneOS.W, LIST_END - end, () -> this.big = true);
+         this.mini(g, os, music, now, end);
+      }
+   }
+
+   private void create(PhoneOS os, MusicPlayer.Song first) {
+      os.ask("New Playlist", "Name", "", name -> {
+         MusicPlayer music = MusicPlayer.get();
+         if (name.isBlank()) {
+            return;
+         }
+
+         boolean fresh = music.create(name.strip());
+         if (first != null) {
+            music.put(name.strip(), first);
+         } else if (!fresh) {
+            os.undo("There is one of that name", null);
+         }
+      });
+   }
+
+   private Menu songMenu(PhoneOS os, MusicPlayer music, MusicPlayer.Song s) {
+      String in = this.shown();
+      Menu m = new Menu().add("Play", Icons.PLAY, () -> music.play(s, in)).add("Add to Playlist", Icons.LIST, () -> {
+         Menu to = new Menu();
+         music.playlists().stream().filter(p -> !p.equals(in)).limit(12).forEach(p -> to.add(p, Icons.LIST, () -> {
+            music.put(p, s);
+            os.undo("Added to " + p, null);
+         }));
+         to.add("New Playlist", Icons.PLUS, () -> this.create(os, s));
+         os.show(to, PhoneOS.W * 0.5F - 100.0F, 320.0F);
+      }).add("Change Order", Icons.MORE, () -> this.editing = true);
+      return in != null ? m.red("Remove from Playlist", Icons.TRASH, () -> os.undo("Song removed", music.takeOut(in, s)))
+         : m.red("Remove", Icons.TRASH, () -> os.undo("Song removed", music.remove(s)));
+   }
+
+   private void sortMenu(PhoneOS os, MusicPlayer music) {
+      Menu m = new Menu();
+      String[] names = {"My Order", "Title", "Artist"};
+      for (MusicPlayer.Sort s : MusicPlayer.Sort.values()) {
+         m.add(names[s.ordinal()], s == music.sort() ? Icons.CHECK : null, () -> music.sort(s));
+      }
+
+      os.show(m, PhoneOS.W - 270.0F, 170.0F);
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.hits.menu(x, y);
+   }
+
    private void list(Graphics2D g, PhoneOS os, MusicPlayer music) {
-      List<MusicPlayer.Song> songs = music.songs();
+      String in = this.shown();
+      List<MusicPlayer.Song> songs = music.songs(in);
       MusicPlayer.Song now = music.current();
       float end = now != null ? LIST_END - MINI_H - 8.0F : LIST_END;
       this.scroll = Math.max(0.0F, Math.min(this.scroll, Math.max(0.0F, songs.size() * ROW + 12.0F - (end - LIST_Y))));
       if (songs.isEmpty()) {
          this.editing = false;
-         if (music.scanned()) {
+         if (in != null) {
+            Ui.center(g, os.fonts.bold(26.0F), Ui.LABEL, "Nothing in it yet", PhoneOS.W * 0.5F, 460.0F);
+            Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Hold or right-click a song in My music.", PhoneOS.W * 0.5F, 492.0F);
+         } else if (music.scanned()) {
             noteGlyph(g, PhoneOS.W * 0.5F, 400.0F, 90.0F, Ui.TERTIARY);
             Ui.center(g, os.fonts.bold(26.0F), Ui.LABEL, "No songs yet", PhoneOS.W * 0.5F, 500.0F);
             Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Pick song files from your computer.", PhoneOS.W * 0.5F, 532.0F);
@@ -112,16 +235,37 @@ public final class MusicApp implements PhoneApp {
       for (int i = 0; i < songs.size(); i++) {
          float y = LIST_Y + i * ROW - this.scroll;
          if (y < end && y + ROW > LIST_Y) {
-            this.song(g, os, music, songs.get(i), y);
+            MusicPlayer.Song s = songs.get(i);
+            this.song(g, os, music, s, y);
+            if (!this.editing) {
+               this.hits.hold(0.0F, Math.max(y, LIST_Y), PhoneOS.W, Math.min(y + ROW, end) - Math.max(y, LIST_Y), () -> this.songMenu(os, music, s));
+            }
          }
       }
 
       g.setClip(clip);
       // Drawn after the rows' targets, so that these win where a row is half hidden.
-      Ui.largeTitle(g, os, "Music", 164.0F, Ui.LABEL);
       this.hits.add(0.0F, 0.0F, PhoneOS.W, LIST_Y, () -> {
       });
-      if (!songs.isEmpty()) {
+      if (in == null) {
+         Ui.largeTitle(g, os, "Music", 164.0F, Ui.LABEL);
+      } else {
+         Ui.back(g, os, "Playlists", ACCENT);
+         this.hits.add(0.0F, 66.0F, 200.0F, 54.0F, () -> {
+            this.open = null;
+            this.editing = false;
+            this.scroll = 0.0F;
+         });
+         Font f = os.fonts.thaiBold(34.0F);
+         Ui.text(g, f, Ui.LABEL, Ui.fit(g, f, in, 390.0F), Ui.MARGIN, 164.0F);
+      }
+
+      if (!songs.isEmpty() && in != null) {
+         Ui.right(g, os.fonts.regular(20.0F), ACCENT, this.editing ? "Done" : "Edit", PhoneOS.W - Ui.MARGIN, 156.0F);
+         this.hits.add(PhoneOS.W - 90.0F, 118.0F, 90.0F, 60.0F, () -> this.editing = !this.editing);
+      } else if (!songs.isEmpty()) {
+         Ui.right(g, os.fonts.regular(20.0F), ACCENT, "Sort", PhoneOS.W - 142.0F, 156.0F);
+         this.hits.add(PhoneOS.W - 204.0F, 118.0F, 64.0F, 60.0F, () -> this.sortMenu(os, music));
          Icons.PLUS.draw(g, PhoneOS.W - Ui.MARGIN - 14.0F, 148.0F, 30.0F, ACCENT);
          this.hits.add(PhoneOS.W - 66.0F, 118.0F, 66.0F, 60.0F, this::pick);
          Ui.right(g, os.fonts.regular(20.0F), ACCENT, this.editing ? "Done" : "Edit", PhoneOS.W - 74.0F, 156.0F);
@@ -145,7 +289,7 @@ public final class MusicApp implements PhoneApp {
       }
 
       float x = Ui.MARGIN + 70.0F;
-      float room = PhoneOS.W - x - (this.editing ? 70.0F : 24.0F);
+      float room = PhoneOS.W - x - (this.editing ? 124.0F : 24.0F);
       Font title = os.fonts.thai(21.0F);
       Font small = os.fonts.thai(16.0F);
       Ui.text(g, title, now ? ACCENT : s.bad() ? Ui.SECONDARY : Ui.LABEL, Ui.fit(g, title, s.title, room), x, y + 34.0F);
@@ -153,23 +297,49 @@ public final class MusicApp implements PhoneApp {
       g.setColor(Ui.SEPARATOR);
       g.fillRect((int)x, (int)(y + ROW - 1.0F), (int)(PhoneOS.W - x), 1);
       if (this.editing) {
-         Icons.TRASH.draw(g, PhoneOS.W - 38.0F, y + 37.0F, 26.0F, ACCENT);
+         Icons.TRASH.draw(g, PhoneOS.W - 92.0F, y + 37.0F, 26.0F, ACCENT);
+         // The handle.
+         g.setColor(s == this.held ? ACCENT : Ui.GRAY);
+         for (int i = -1; i <= 1; i++) {
+            g.fill(Ui.round(PhoneOS.W - 48.0F, y + 35.5F + i * 8.0F, 26.0F, 3.0F, 1.5F));
+         }
       }
    }
 
-   private void tapList(float x, float y) {
+   /** The song at that height, or null; {@code near}: the first or last one beyond the ends. */
+   private MusicPlayer.Song songAt(float y, boolean near) {
+      List<MusicPlayer.Song> songs = MusicPlayer.get().songs(this.shown());
+      int i = (int)Math.floor((y - LIST_Y + this.scroll) / ROW);
+      if (near) {
+         i = Math.max(0, Math.min(songs.size() - 1, i));
+      }
+
+      return songs.isEmpty() || !near && y < LIST_Y || i < 0 || i >= songs.size() ? null : songs.get(i);
+   }
+
+   private void tapList(float x, float y, PhoneOS os) {
       MusicPlayer music = MusicPlayer.get();
-      int i = (int)((y - LIST_Y + this.scroll) / ROW);
-      if (y >= LIST_Y && i >= 0 && i < music.songs().size()) {
-         MusicPlayer.Song s = music.songs().get(i);
+      if (this.tab == 1 && this.open == null) {
+         List<String> all = music.playlists();
+         int i = (int)((y - LIST_Y + this.scroll) / ROW);
+         if (y >= LIST_Y && i < all.size()) {
+            this.open = all.get(i);
+            this.scroll = 0.0F;
+         }
+
+         return;
+      }
+
+      MusicPlayer.Song s = this.songAt(y, false);
+      if (s != null) {
          if (this.editing) {
-            if (x > PhoneOS.W - 76.0F) {
-               music.remove(s);
+            if (x > PhoneOS.W - 124.0F && x < PhoneOS.W - 62.0F) {
+               os.undo("Song removed", this.shown() == null ? music.remove(s) : music.takeOut(this.shown(), s));
             }
          } else if (s == music.current()) {
             music.toggle();
          } else {
-            music.play(s);
+            music.play(s, this.shown());
          }
       }
    }
@@ -455,7 +625,12 @@ public final class MusicApp implements PhoneApp {
       }
 
       if (!showing) {
-         this.drag = this.tab == 0 ? Drag.LIST : Drag.NONE;
+         this.drag = this.tab < 2 ? Drag.LIST : Drag.NONE;
+         if (this.editing && x > PhoneOS.W - 62.0F && this.songAt(y, false) != null) {
+            this.drag = Drag.MOVE;
+            this.held = this.songAt(y, false);
+            this.hits.bump();
+         }
       } else if (Math.abs(y - LINE_Y) < 30.0F && MusicPlayer.get().duration() > 0.0) {
          this.drag = Drag.TIME;
          this.slide(x);
@@ -469,7 +644,12 @@ public final class MusicApp implements PhoneApp {
 
    @Override
    public void drag(float x, float y, PhoneOS os) {
-      if (this.drag == Drag.LIST) {
+      if (this.drag == Drag.MOVE) {
+         MusicPlayer.Song to = this.songAt(y, true);
+         if (to != null && to != this.held) {
+            MusicPlayer.get().move(this.shown(), this.held, to);
+         }
+      } else if (this.drag == Drag.LIST) {
          this.moved |= Math.hypot(x - this.pressX, y - this.pressY) > TAP_SLOP;
          if (this.moved) {
             this.scroll += this.lastY - y;
@@ -485,8 +665,9 @@ public final class MusicApp implements PhoneApp {
    public void release(float x, float y, PhoneOS os) {
       Drag was = this.drag;
       this.drag = Drag.NONE;
+      this.held = null;
       if (was == Drag.LIST && !this.moved) {
-         this.tapList(x, y);
+         this.tapList(x, y, os);
       } else if (was == Drag.TIME) {
          MusicPlayer.get().seek(this.seeking * MusicPlayer.get().duration());
          this.seeking = -1.0F;
@@ -499,7 +680,7 @@ public final class MusicApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
-      if (!this.big && this.tab == 0) {
+      if (!this.big && this.tab < 2) {
          this.scroll -= (float)(amount * 60.0);
          this.hits.bump();
       }
@@ -524,6 +705,10 @@ public final class MusicApp implements PhoneApp {
       } else if (this.editing) {
          this.editing = false;
          return true;
+      } else if (this.tab == 1 && this.open != null) {
+         this.open = null;
+         this.scroll = 0.0F;
+         return true;
       }
 
       return false;
@@ -540,7 +725,7 @@ public final class MusicApp implements PhoneApp {
       int h = this.hits.revision() * 31 + music.revision() + this.tab * 7;
       boolean lit = System.nanoTime() - this.flashNanos < 400_000_000L;
       // The bars and the time line move on their own.
-      long step = music.playing() && this.tab == 0 && !this.big ? 60_000_000L : music.playing() || lit ? 100_000_000L : 0L;
+      long step = music.playing() && this.tab < 2 && !this.big ? 60_000_000L : music.playing() || lit ? 100_000_000L : 0L;
       return step == 0L ? h * 2 + (MediaRemote.failed() ? 1 : 0) : h * 31 + (int)(System.nanoTime() / step);
    }
 }

@@ -26,6 +26,13 @@ public final class Places {
       public String dimension;
       /** Who sent it, or null for the player's own. */
       public String from;
+      /** How the weather is made there, seen when the player was near; null before. */
+      public Device.Climate climate;
+      /** See {@link PinLook}. */
+      public int color;
+      public String sign;
+      /** The player is being led there. */
+      boolean guide;
 
       public Place() {
       }
@@ -79,14 +86,99 @@ public final class Places {
       }
 
       next.add(p);
+      if (p.climate == null && p.dimension.equals(Device.get().world().dimension())) {
+         p.climate = Device.get().climate(p.x, p.y, p.z);
+      }
+
       list = List.copyOf(next);
       save();
       return true;
    }
 
-   public static synchronized void remove(Place p) {
+   /** The way back is in what it returns. */
+   public static synchronized Runnable remove(Place p) {
+      int at = all().indexOf(p);
+      String in = world;
       list = all().stream().filter(o -> o != p).toList();
       save();
+      return () -> {
+         synchronized (Places.class) {
+            List<Place> next = new ArrayList<>(all());
+            if (java.util.Objects.equals(in, world) && at >= 0 && !next.contains(p)) {
+               next.add(Math.min(at, next.size()), p);
+               list = List.copyOf(next);
+               save();
+            }
+         }
+      };
+   }
+
+   public static synchronized void look(Place p, int color, String sign) {
+      p.color = color;
+      p.sign = sign;
+      save();
+   }
+
+   /** The pin the player is led to, or null. */
+   public static Place guide() {
+      for (Place p : all()) {
+         if (p.guide) {
+            return p;
+         }
+      }
+
+      return null;
+   }
+
+   /** Leads the player there; null stops it. */
+   public static synchronized void guide(Place to) {
+      for (Place p : all()) {
+         p.guide = p == to;
+      }
+
+      save();
+   }
+
+   /** The game, now and then: tells when the player is there. */
+   public static void tick(dev.ossphone.os.Reminders.Teller to) {
+      Place p = guide();
+      Device.World w = p == null ? null : Device.get().world();
+      if (w != null && p.dimension.equals(w.dimension()) && Math.hypot(p.x - w.x(), p.z - w.z()) < 6.0) {
+         guide(null);
+         to.tell("maps", p.name, "You have arrived.", true);
+      }
+   }
+
+   private static final String ARROWS = "\u2191\u2197\u2192\u2198\u2193\u2199\u2190\u2196";
+
+   /** How to get there from here: "↗ 230 blocks", or which dimension to go to. */
+   public static String way(Place p, Device.World w) {
+      if (!p.dimension.equals(w.dimension())) {
+         return "In the " + p.dimension;
+      }
+
+      // Yaw 0 looks south (+Z), 90 west (-X).
+      double to = Math.toDegrees(Math.atan2(-(p.x - w.x()), p.z - w.z()));
+      int turn = (int)Math.floorMod(Math.round((to - w.yaw()) / 45.0), 8L);
+      return ARROWS.charAt(turn) + "  " + String.format(java.util.Locale.ENGLISH, "%,d blocks", Math.round(Math.hypot(p.x - w.x(), p.z - w.z())));
+   }
+
+   /** The weather at a pin now, or null if nobody was near enough yet. */
+   public static Device.World weather(Place p) {
+      Device d = Device.get();
+      Device.World here = d.world();
+      boolean same = p.dimension.equals(here.dimension());
+      Device.Climate seen = same ? d.climate(p.x, p.y, p.z) : null;
+      if (seen != null && !seen.equals(p.climate)) {
+         p.climate = seen;
+         synchronized (Places.class) {
+            if (list.contains(p)) {
+               save();
+            }
+         }
+      }
+
+      return p.climate == null ? null : p.climate.at(here, same ? d.storm() : 0, p.dimension, p.x, p.y, p.z);
    }
 
    public static synchronized void rename(Place p, String name) {

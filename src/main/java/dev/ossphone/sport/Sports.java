@@ -144,6 +144,13 @@ public final class Sports {
       this.asking = this.line.now(who);
       this.askSport = sport;
       this.askId = UUID.randomUUID().toString();
+      synchronized (this.trips) {
+         this.trips.clear();
+      }
+
+      this.measured = this.unsure = false;
+      this.ping = -1;
+      this.pingAt = 0L;
       this.askSeed = (UUID.randomUUID().getMostSignificantBits() >>> 20) * 6L + which;
       this.now = this.askAt = this.clock.getAsLong();
       this.linkedAt = 0L;
@@ -152,6 +159,120 @@ public final class Sports {
       this.ringing = false;
       this.refused = null;
       this.revision++;
+   }
+
+   // ------------------------------------------------------------ how far apart the two phones are
+
+   /** Asked and answered so many times before the friend hears of it; the middle one counts. */
+   private static final int PINGS = 5;
+   private static final long PING_MS = 160L;
+   /** A phone with an older version does not answer. */
+   private static final long PINGS_MOST_MS = 2000L;
+   private final java.util.List<Long> trips = new java.util.ArrayList<>();
+   private volatile String pinging = "";
+   private boolean measured;
+   private boolean unsure;
+   private int ping = -1;
+   private int askerPing = -1;
+   private long pingAt;
+
+   /** So many milliseconds there and back are too many for this game: where both move at once, fewer are. */
+   public static boolean far(Sport s, int ms) {
+      return ms > (s == Sport.TENNIS ? 160 : s == Sport.KARTS ? 200 : 450);
+   }
+
+   /** The friend is so far away that the player should think twice; nothing was asked yet. */
+   public synchronized boolean askingUnsure() {
+      return this.asking != null && this.refused == null && this.unsure;
+   }
+
+   /** Milliseconds there and back to who is asked, or -1. */
+   public synchronized int ping() {
+      return this.ping;
+   }
+
+   public synchronized Sport askingSport() {
+      return this.askSport;
+   }
+
+   /** The same to who wants to play. */
+   public synchronized int askerPing() {
+      return this.askerPing;
+   }
+
+   /** The player wants to, slow or not. */
+   public synchronized void askAnyway() {
+      if (this.askingUnsure()) {
+         this.unsure = false;
+         this.askAt = this.linkedAt = this.clock.getAsLong();
+         this.revision++;
+      }
+   }
+
+   /** True once it is known, or never will be. */
+   private boolean measure() {
+      if (this.measured) {
+         return !this.unsure;
+      }
+
+      synchronized (this.trips) {
+         int n = this.trips.size();
+         if (n >= PINGS || this.now - this.linkedAt > PINGS_MOST_MS) {
+            this.pinging = "";
+            this.measured = true;
+            if (n >= 3) {
+               java.util.Collections.sort(this.trips);
+               this.ping = (int)Math.min(9999L, this.trips.get(n / 2));
+               this.unsure = far(this.askSport, this.ping);
+            }
+
+            this.linkedAt = this.now;
+            this.revision++;
+            return !this.unsure;
+         }
+      }
+
+      if (this.now - this.pingAt >= PING_MS) {
+         this.pingAt = this.now;
+         this.pinging = this.askId;
+         JsonObject d = this.letter("ping", this.askId);
+         d.addProperty("t", this.now);
+         this.line.send(this.asking, d);
+      }
+
+      return false;
+   }
+
+   /** At once and on the thread it came on: waiting for the next picture would count as distance. */
+   private boolean pinged(UUID from, JsonObject d) {
+      try {
+         String what = d.get("a").getAsString();
+         if (what.equals("ping")) {
+            String g = d.get("g").getAsString();
+            if (g.length() <= 64) {
+               JsonObject back = this.letter("pong", g);
+               back.addProperty("t", d.get("t").getAsLong());
+               this.line.send(from, back);
+            }
+
+            return true;
+         }
+
+         if (what.equals("pong")) {
+            long took = this.clock.getAsLong() - d.get("t").getAsLong();
+            synchronized (this.trips) {
+               if (d.get("g").getAsString().equals(this.pinging) && took >= 0L && this.trips.size() < PINGS) {
+                  this.trips.add(took);
+               }
+            }
+
+            return true;
+         }
+      } catch (RuntimeException e) {
+         return true;
+      }
+
+      return false;
    }
 
    public synchronized void stopAsking() {
@@ -170,7 +291,7 @@ public final class Sports {
    }
 
    public synchronized String askingNote() {
-      return this.refused != null ? this.refused : this.ringing ? "Waiting for an answer" : this.linkedAt == 0L ? "Looking for their phone" : "Asking";
+      return this.refused != null ? this.refused : this.ringing ? "Waiting for an answer" : this.linkedAt == 0L ? "Looking for their phone" : this.measured ? "Asking" : "Checking the connection";
    }
 
    public synchronized boolean askingOver() {
@@ -236,7 +357,7 @@ public final class Sports {
 
    /** Something came from a friend's phone (any thread). */
    public void onData(UUID from, JsonObject d) {
-      if (this.mail.size() < 400) {
+      if (!this.pinged(from, d) && this.mail.size() < 400) {
          this.mail.add(new Mail(from, d));
       }
    }
@@ -327,11 +448,20 @@ public final class Sports {
          this.revision++;
       }
 
+      if (!this.measure()) {
+         this.askAt = this.now;
+         return;
+      }
+
       if (this.now - this.hereAt > HERE_MS) {
          this.hereAt = this.now;
          JsonObject d = this.letter("invite", this.askId);
          d.addProperty("s", this.askSport.name());
          d.addProperty("seed", this.askSeed);
+         if (this.ping >= 0) {
+            d.addProperty("ms", this.ping);
+         }
+
          this.line.send(this.asking, d);
       }
 
@@ -515,7 +645,7 @@ public final class Sports {
       if (what.equals("invite")) {
          Sport s = Sport.of(d.get("s").getAsString());
          if (s != null) {
-            this.invited(from, g, s, d.get("seed").getAsLong());
+            this.invited(from, g, s, d.get("seed").getAsLong(), d.has("ms") ? Math.max(0, Math.min(9999, d.get("ms").getAsInt())) : -1);
          }
 
          return;
@@ -617,7 +747,7 @@ public final class Sports {
       }
    }
 
-   private void invited(UUID from, String g, Sport sport, long seed) {
+   private void invited(UUID from, String g, Sport sport, long seed, int ms) {
       if (from.equals(this.friend) && g.equals(this.id)) {
          // The answer got lost.
          this.send(from, "yes", g);
@@ -625,7 +755,7 @@ public final class Sports {
          this.send(from, "no", g);
       } else if (this.friend != null && !this.gone && !this.friendAway() && !from.equals(this.friend) || this.asker != null && !from.equals(this.asker)) {
          this.send(from, "busy", g);
-      } else if (from.equals(this.asking) && this.refused == null) {
+      } else if (from.equals(this.asking) && this.refused == null && !this.unsure) {
          // Both asked at once: one of the two games is played, the same one on both phones.
          if (g.compareTo(this.askId) < 0) {
             this.asking = null;
@@ -639,6 +769,12 @@ public final class Sports {
             this.askerId = g;
             this.askerSport = sport;
             this.askerSeed = seed;
+            this.askerPing = ms;
+            if (from.equals(this.asking)) {
+               // The player was still thinking about it: now it is the friend who asks.
+               this.asking = null;
+            }
+
             this.revision++;
             if (this.now - this.notedAt > 8000L) {
                this.notedAt = this.now;

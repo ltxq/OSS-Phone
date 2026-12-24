@@ -134,14 +134,35 @@ public final class GameDevice implements Device {
          long time = Mc.dayTime(level);
          long ticks = Math.floorMod(time, 24000L);
          boolean night = ticks >= 12800L && ticks < 23200L;
-         int temp = Math.round(Math.max(-20.0F, Math.min(42.0F, -12.0F + biome.getBaseTemperature() * 30.0F)));
-         temp += night ? -4 : 0;
-         temp += condition.equals("Clear") ? 0 : -3;
+         int temp = Climate.temp(biome.getBaseTemperature(), night, condition.equals("Clear"));
          return new World(
             condition, temp, prettyName(holder.getRegisteredName()), prettyName(level.dimension().identifier().toString()), ticks, time / 24000L,
             pos.getX(), pos.getY(), pos.getZ(), mc.player.getYRot(), player
          );
       }
+   }
+
+   @Override
+   public Climate climate(int x, int y, int z) {
+      try {
+         ClientLevel level = mc().level;
+         if (level == null || !level.hasChunk(x >> 4, z >> 4)) {
+            return null;
+         }
+
+         BlockPos pos = new BlockPos(x, y, z);
+         net.minecraft.core.Holder<Biome> holder = level.getBiome(pos);
+         Biome biome = holder.value();
+         return new Climate(prettyName(holder.getRegisteredName()), biome.getBaseTemperature(), biome.hasPrecipitation(), biome.coldEnoughToSnow(pos, level.getSeaLevel()));
+      } catch (RuntimeException e) {
+         return null;
+      }
+   }
+
+   @Override
+   public int storm() {
+      ClientLevel level = mc().level;
+      return level == null || !level.isRaining() ? 0 : level.isThundering() ? 2 : 1;
    }
 
    /** "minecraft:dark_forest" to "Dark Forest", "the_nether" to "Nether". */
@@ -368,10 +389,24 @@ public final class GameDevice implements Device {
    private int waited;
    private boolean lampOn;
 
+   /** The phone hears of it on its own thread; the game does not wait for it. */
+   private static void tell(Consumer<Path> done, Path file) {
+      PhoneRenderer.os().post(() -> done.accept(file));
+   }
+
+   /** Taps arrive on the phone's thread; what changes something in the game has to be done on the game's. */
+   private static void inGame(Runnable what) {
+      if (mc().isSameThread()) {
+         what.run();
+      } else {
+         mc().execute(what);
+      }
+   }
+
    private boolean beginPhoto(Consumer<Path> done) {
       Minecraft mc = mc();
       if (this.photoStage != 0 || mc.level == null || mc.player == null) {
-         done.accept(null);
+         tell(done, null);
          return false;
       }
 
@@ -400,12 +435,14 @@ public final class GameDevice implements Device {
 
    @Override
    public void takePhoto(Shot shot, Consumer<Path> done) {
-      if (this.beginPhoto(done)) {
-         this.shot = shot;
-         // A real zoom, for as long as the photo takes: it stays sharp.
-         Lens.zoom(shot.zoom());
-         this.photoStage = 1;
-      }
+      inGame(() -> {
+         if (this.beginPhoto(done)) {
+            this.shot = shot;
+            // A real zoom, for as long as the photo takes: it stays sharp.
+            Lens.zoom(shot.zoom());
+            this.photoStage = 1;
+         }
+      });
    }
 
    /** Full light for the player's own eyes, for the moment of the flash. */
@@ -450,7 +487,7 @@ public final class GameDevice implements Device {
    private void photoStep(Minecraft mc) {
       if (mc.level == null || mc.player == null) {
          this.endPhoto();
-         this.photoDone.accept(null);
+         tell(this.photoDone, null);
          return;
       }
 
@@ -501,7 +538,7 @@ public final class GameDevice implements Device {
                }
             } else if (this.waited > 40) {
                this.endPhoto();
-               this.photoDone.accept(null);
+               tell(this.photoDone, null);
             }
          }
          default -> {
@@ -548,11 +585,7 @@ public final class GameDevice implements Device {
       }
 
       Path saved = file;
-      mc().execute(() -> {
-         synchronized (PhoneRenderer.os()) {
-            done.accept(saved);
-         }
-      });
+      tell(done, saved);
    }
 
    // ------------------------------------------------------------ panorama
@@ -571,17 +604,19 @@ public final class GameDevice implements Device {
 
    @Override
    public void takePanorama(java.util.function.UnaryOperator<BufferedImage> look, Consumer<Path> done) {
-      if (this.beginPhoto(done)) {
-         this.panoLook = look;
-         this.panoYaw = mc().player.getYRot();
-         this.panoPitch = mc().player.getXRot();
-         this.panoAt = 0;
-         this.panoShots = new BufferedImage[PANO_SHOTS];
-         this.panoCame.set(0);
-         Lens.fixed(PANO_FOV);
-         this.photoStage = PANO_STAGE;
-         this.turn(mc(), (0 - PANO_SHOTS / 2) * PANO_STEP, 0.0F);
-      }
+      inGame(() -> {
+         if (this.beginPhoto(done)) {
+            this.panoLook = look;
+            this.panoYaw = mc().player.getYRot();
+            this.panoPitch = mc().player.getXRot();
+            this.panoAt = 0;
+            this.panoShots = new BufferedImage[PANO_SHOTS];
+            this.panoCame.set(0);
+            Lens.fixed(PANO_FOV);
+            this.photoStage = PANO_STAGE;
+            this.turn(mc(), (0 - PANO_SHOTS / 2) * PANO_STEP, 0.0F);
+         }
+      });
    }
 
    private void turn(Minecraft mc, float by, float pitch) {
@@ -597,7 +632,7 @@ public final class GameDevice implements Device {
    private void panoStep(Minecraft mc) {
       if (mc.level == null || mc.player == null) {
          this.endPhoto();
-         this.photoDone.accept(null);
+         tell(this.photoDone, null);
          return;
       }
 
@@ -632,11 +667,29 @@ public final class GameDevice implements Device {
 
    @Override
    public String callKey(String what) {
-      net.minecraft.client.KeyMapping key = what.equals("answer") ? OssPhone.answerKey : OssPhone.hangUpKey;
+      net.minecraft.client.KeyMapping key = key(what);
       return key.isUnbound() ? null : ScreenAlerts.keyName(key);
    }
 
+   private static net.minecraft.client.KeyMapping key(String what) {
+      return switch (what) {
+         case "answer" -> OssPhone.answerKey;
+         case "reply" -> OssPhone.replyKey;
+         default -> OssPhone.hangUpKey;
+      };
+   }
+
    private volatile String asked;
+
+   @Override
+   public void decorate() {
+      Minecraft mc = Minecraft.getInstance();
+      mc.execute(() -> {
+         if (mc.level != null && PhoneRenderer.state().held()) {
+            Mc.setScreen(new dev.ossphone.ui.CaseScreen());
+         }
+      });
+   }
 
    @Override
    public void askCallKey(String what) {
@@ -656,7 +709,7 @@ public final class GameDevice implements Device {
       }
 
       this.asked = null;
-      net.minecraft.client.KeyMapping key = what.equals("answer") ? OssPhone.answerKey : OssPhone.hangUpKey;
+      net.minecraft.client.KeyMapping key = key(what);
       key.setKey(event.key() == dev.ossphone.os.Keys.ESCAPE ? com.mojang.blaze3d.platform.InputConstants.UNKNOWN : com.mojang.blaze3d.platform.InputConstants.getKey(event));
       net.minecraft.client.KeyMapping.resetMapping();
       mc().options.save();
@@ -753,7 +806,7 @@ public final class GameDevice implements Device {
       } catch (RuntimeException e) {
          OssPhone.LOGGER.warn("Could not take photo", e);
          this.endPhoto();
-         this.photoDone.accept(null);
+         tell(this.photoDone, null);
       }
    }
 
@@ -769,6 +822,6 @@ public final class GameDevice implements Device {
 
    @Override
    public void copy(String text) {
-      mc().keyboardHandler.setClipboard(text);
+      inGame(() -> mc().keyboardHandler.setClipboard(text));
    }
 }

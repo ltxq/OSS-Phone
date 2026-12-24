@@ -17,6 +17,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
+import java.util.function.BiConsumer;
 
 /**
  * Draws the TikTok app on the 512x1092 phone screen and turns mouse input into touch-like gestures:
@@ -32,6 +33,7 @@ public final class TikTokRenderer {
    static final float BTN_R = 30.0F;
    static final float SHARE_Y = 744.0F;
    static final float MUTE_Y = 836.0F;
+   static final float INBOX_Y = 928.0F;
    // Top bar.
    static final float TOP_Y0 = 78.0F;
    static final float TOP_Y1 = 126.0F;
@@ -92,7 +94,15 @@ public final class TikTokRenderer {
    private String toast = "";
    private long toastNanos;
 
-   public TikTokRenderer(Font regularBase, Font boldBase) {
+   private final BiConsumer<String, BufferedImage> share;
+   private final Runnable inbox;
+   /** So many friends sent something new. */
+   public int fresh;
+
+   /** @param share gets the link and the cover of the clip that is to be sent */
+   public TikTokRenderer(Font regularBase, Font boldBase, BiConsumer<String, BufferedImage> share, Runnable inbox) {
+      this.share = share;
+      this.inbox = inbox;
       this.fontReg18 = regularBase.deriveFont(18.0F);
       this.fontReg20 = regularBase.deriveFont(20.0F);
       this.fontBold16 = boldBase.deriveFont(16.0F);
@@ -220,6 +230,7 @@ public final class TikTokRenderer {
          g.setColor(Color.BLACK);
          g.fillRect(0, 0, W, H);
          this.drawStatusScreen(g, mx, my, app, status);
+         this.drawInbox(g, mx, my);
       }
 
       statusBar.draw(g);
@@ -263,7 +274,7 @@ public final class TikTokRenderer {
             // The old picture leaves, the new one comes in right behind it.
             int span = this.animAxis == 1 ? H : W;
             float incoming = off - Math.signum(this.animTo) * span;
-            boolean waiting = this.animAxis == 1 && app.waitingForSwitch(this.commitNanos);
+            boolean waiting = this.animAxis == 1 && (app.arriving() || app.waitingForSwitch(this.commitNanos));
             this.drawAt(g, this.snapshot, this.animAxis, off);
             if (waiting) {
                this.drawPlaceholder(g, this.animAxis, incoming, now);
@@ -282,6 +293,8 @@ public final class TikTokRenderer {
       } else if (this.pressed && this.axis != 0) {
          this.drawAt(g, frame, this.axis, this.dragOffset);
          this.drawNeighbor(g, this.dragOffset, now);
+      } else if (app.arriving()) {
+         this.drawPlaceholder(g, 1, 0.0F, now);
       } else if (this.holdForSwitch && app.waitingForSwitch(this.commitNanos)) {
          this.drawPlaceholder(g, 1, 0.0F, now);
       } else {
@@ -339,6 +352,7 @@ public final class TikTokRenderer {
       this.drawRoundButton(g, BTN_X, SHARE_Y, mx, my);
       drawShareArrow(g, BTN_X, SHARE_Y);
       drawCentered(g, "Share", this.fontBold16, BTN_X, SHARE_Y + BTN_R + 18.0F, Color.WHITE);
+      this.drawInbox(g, mx, my);
       this.drawRoundButton(g, BTN_X, MUTE_Y, mx, my);
       drawSpeaker(g, BTN_X, MUTE_Y, app.muted);
       if (app.paused && app.userPaused) {
@@ -368,6 +382,47 @@ public final class TikTokRenderer {
    }
 
 
+
+   private void drawInbox(Graphics2D g, float mx, float my) {
+      this.drawRoundButton(g, BTN_X, INBOX_Y, mx, my);
+      g.setColor(Color.WHITE);
+      g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(BTN_X - 14.0F, INBOX_Y - 12.0F);
+      p.lineTo(BTN_X + 14.0F, INBOX_Y - 12.0F);
+      p.lineTo(BTN_X + 14.0F, INBOX_Y + 8.0F);
+      p.lineTo(BTN_X + 2.0F, INBOX_Y + 8.0F);
+      p.lineTo(BTN_X - 6.0F, INBOX_Y + 15.0F);
+      p.lineTo(BTN_X - 6.0F, INBOX_Y + 8.0F);
+      p.lineTo(BTN_X - 14.0F, INBOX_Y + 8.0F);
+      p.closePath();
+      g.draw(p);
+      g.draw(new Line2D.Float(BTN_X - 6.0F, INBOX_Y - 2.0F, BTN_X + 6.0F, INBOX_Y - 2.0F));
+      if (this.fresh > 0) {
+         g.setColor(PINK);
+         g.fill(new Ellipse2D.Float(BTN_X + 10.0F, INBOX_Y - 34.0F, 26.0F, 26.0F));
+         drawCentered(g, this.fresh > 9 ? "9+" : String.valueOf(this.fresh), this.fontBold16, BTN_X + 23.0F, INBOX_Y - 15.0F, Color.WHITE);
+      }
+
+      drawCentered(g, "Inbox", this.fontBold16, BTN_X, INBOX_Y + BTN_R + 18.0F, Color.WHITE);
+   }
+
+   /** The middle of the picture that is on, in the shape of a card in a chat. */
+   private BufferedImage cover() {
+      BufferedImage frame = TikTokApp.get().latestFrame();
+      if (frame == null) {
+         return null;
+      }
+
+      int[] band = this.videoBand(frame);
+      int h = Math.min(band[1] - band[0], frame.getWidth() * 236 / 168);
+      int w = Math.min(frame.getWidth(), h * 168 / 236);
+      BufferedImage out = new BufferedImage(168, 236, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = out.createGraphics();
+      g.drawImage(dev.ossphone.comms.Pictures.fit(frame.getSubimage((frame.getWidth() - w) / 2, (band[0] + band[1] - h) / 2, w, h), 360), 0, 0, 168, 236, null);
+      g.dispose();
+      return out;
+   }
 
    private void drawLoginCard(Graphics2D g, float mx, float my) {
       g.setColor(new Color(0, 0, 0, 200));
@@ -446,6 +501,9 @@ public final class TikTokRenderer {
       WebEngine.Status status = app.status();
       if (my >= 1040.0F) {
          return false;
+      } else if (!app.loginMode && inCircle(mx, my, BTN_X, INBOX_Y)) {
+         this.inbox.run();
+         return true;
       } else if (status != WebEngine.Status.READY || app.latestFrame() == null) {
          if (mx >= CENTER_BTN_X0 && mx <= CENTER_BTN_X1 && my >= CENTER_BTN_Y0 && my <= CENTER_BTN_Y1) {
             switch (status) {
@@ -484,7 +542,13 @@ public final class TikTokRenderer {
 
          return true;
       } else if (inCircle(mx, my, BTN_X, SHARE_Y)) {
-         this.showToast(app.copyLink() ? "Link copied" : "This one can't be shared yet");
+         String url = app.shareUrl();
+         if (url == null) {
+            this.showToast("This one can't be shared yet");
+         } else {
+            this.share.accept(url, this.cover());
+         }
+
          return true;
       } else if (inCircle(mx, my, BTN_X, MUTE_Y)) {
          app.toggleMute();
@@ -632,7 +696,7 @@ public final class TikTokRenderer {
       this.holdForSwitch = false;
    }
 
-   private void showToast(String text) {
+   public void showToast(String text) {
       this.toast = text;
       this.toastNanos = System.nanoTime();
    }
@@ -711,6 +775,17 @@ public final class TikTokRenderer {
       drawNote(g, cx - 3.0F, cy - 3.0F, CYAN);
       drawNote(g, cx + 3.0F, cy + 3.0F, PINK);
       drawNote(g, cx, cy, Color.WHITE);
+   }
+
+   /** The mark without its frame, for a clip that has no cover. */
+   public static void note(Graphics2D g, float cx, float cy, float size) {
+      java.awt.geom.AffineTransform was = g.getTransform();
+      g.translate(cx, cy);
+      g.scale(size, size);
+      drawNote(g, -3.0F, -3.0F, CYAN);
+      drawNote(g, 3.0F, 3.0F, PINK);
+      drawNote(g, 0.0F, 0.0F, Color.WHITE);
+      g.setTransform(was);
    }
 
    private static void drawNote(Graphics2D g, float cx, float cy, Color c) {

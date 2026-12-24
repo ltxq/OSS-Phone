@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Minecraft 26.2: steady hand view, the phone in the selfie view, and the phone body drawn after the hands. */
+/** Minecraft 26.2: steady hand view, the phone in the selfie view, and the phone body drawn before the hands. */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
    @Shadow
@@ -39,7 +39,7 @@ public abstract class GameRendererMixin {
       return type.isFirstPerson() || PhoneRenderer.selfieView();
    }
 
-   /** After the hands (and the phone screen) are drawn, the phone body is drawn from its GPU buffer. */
+   /** The phone body is drawn from its GPU buffer before the hands: a clear case lies over it. */
    @Redirect(
       method = "renderItemInHand",
       at = @At(
@@ -48,12 +48,19 @@ public abstract class GameRendererMixin {
       )
    )
    private void ossphone$drawPhoneBody(FeatureRenderDispatcher dispatcher, SubmitNodeStorage storage) {
-      dispatcher.renderAllFeatures(storage);
       if (PhoneRenderer.meshPending()) {
          try (RenderPass pass = Mc.openOutputPass("ossphone body")) {
             PhoneRenderer.drawMesh(pass);
          }
       }
+
+      dispatcher.renderAllFeatures(storage);
+   }
+
+   /** Before the frame: what is behind the player, for the front camera of a video call. */
+   @Inject(method = "update", at = @At("HEAD"))
+   private void ossphone$behind(CallbackInfo ci) {
+      dev.ossphone.render.BehindCam.beforeFrame(net.minecraft.client.Minecraft.getInstance());
    }
 
    /** After the whole frame: the video call's front camera draws the player into its own small picture. */

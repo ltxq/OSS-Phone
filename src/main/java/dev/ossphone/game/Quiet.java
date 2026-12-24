@@ -19,7 +19,7 @@ public final class Quiet {
    /** An invitation to a game is of no use any more after this. */
    private static final long INVITE_MS = 60_000L;
 
-   public record Note(String app, String title, String body, long at) {
+   public record Note(String app, String title, String body, UUID with, long at) {
    }
 
    private static final List<Note> HELD = new ArrayList<>();
@@ -41,13 +41,13 @@ public final class Quiet {
    }
 
    /** True if this was put aside for later. */
-   public static boolean holds(String app, String title, String body) {
+   public static boolean holds(String app, String title, String body, UUID with) {
       if (!on()) {
          return false;
       }
 
       synchronized (HELD) {
-         HELD.add(new Note(app, title, body, System.currentTimeMillis()));
+         HELD.add(new Note(app, title, body, with, System.currentTimeMillis()));
          if (HELD.size() > 50) {
             HELD.remove(0);
          }
@@ -67,7 +67,7 @@ public final class Quiet {
          HELD.removeIf(n -> (n.app.equals("pool") || n.app.equals("chess") || n.app.equals("sports")) && now - n.at > INVITE_MS);
          List<Note> out = new ArrayList<>(HELD);
          HELD.clear();
-         return out.size() <= 3 ? out : List.of(new Note(out.get(out.size() - 1).app, "While it was quiet", out.size() + " notifications", now));
+         return out.size() <= 3 ? out : List.of(new Note(out.get(out.size() - 1).app, "While it was quiet", out.size() + " notifications", null, now));
       }
    }
 

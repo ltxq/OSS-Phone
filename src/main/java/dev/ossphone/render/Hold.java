@@ -66,6 +66,27 @@ public final class Hold {
       }
    }
 
+   /** Right before the eye the screen covers so much of the view, one way or the other, until it touches an edge. */
+   public static final float LEAST_COVER = 0.6F;
+   public static final float USUAL_COVER = 0.85F;
+   /** Sideways it is as wide as the view, so that a video or a game fills it. */
+   public static final float USUAL_COVER_SIDEWAYS = 0.96F;
+   private static final float NEAR = 0.52F;
+   private float coverUpright = USUAL_COVER;
+   private float coverSideways = USUAL_COVER_SIDEWAYS;
+   private float near = 1.0F;
+
+   /** How much the zoomed screen covers, up to 1: from edge to edge. */
+   public void cover(float upright, float sideways) {
+      this.coverUpright = upright;
+      this.coverSideways = sideways;
+   }
+
+   /** How many times its size the phone has right before the eye; its glass is nearer than its middle. */
+   private static float near(float cover, float across, float up, float wide, float high) {
+      return NEAR / MODEL_SCALE * cover * Math.min(wide / (across * 0.5F + cover * wide * PhoneModel.SCREEN_Z), high / (up * 0.5F + cover * high * PhoneModel.SCREEN_Z));
+   }
+
    /** The place the hand lies in and the bare arm is drawn from, in the eye's view. */
    public final Matrix4f hand = new Matrix4f();
    /** From the phone's millimetres to the eye's view. */
@@ -101,7 +122,8 @@ public final class Hold {
       this.side = side;
       Way w = Way.between(upright, sideways, turned);
       float free = 1.0F - zoom;
-      place(this.usual, Way.USUAL, 0.0F, 0.0F, turned, zoom, side);
+      this.near = lerp(turned, near(this.coverUpright, PhoneModel.SCREEN_W, PhoneModel.SCREEN_H, wide, high), near(this.coverSideways, PhoneModel.SCREEN_H, PhoneModel.SCREEN_W, wide, high) / smaller(1.0F));
+      place(this.usual, Way.USUAL, 0.0F, 0.0F, turned, zoom, side, this.near);
 
       // Kept in the picture. Where the usual place is over an edge already (a very narrow window), that far is fine.
       float[] was = this.extent(this.usual, turned, side, wide, high);
@@ -112,7 +134,7 @@ public final class Hold {
       this.x = 0.0F;
       this.y = 0.0F;
       for (int i = 0; i < 48; i++) {
-         place(this.body, w, this.x, this.y, turned, zoom, side);
+         place(this.body, w, this.x, this.y, turned, zoom, side, this.near);
          if (free < 0.001F) {
             break;
          }
@@ -144,11 +166,11 @@ public final class Hold {
       return least > most ? (least + most) * 0.5F : Math.max(least, Math.min(most, step));
    }
 
-   private static void place(Matrix4f m, Way w, float x, float y, float turned, float zoom, int side) {
+   private static void place(Matrix4f m, Way w, float x, float y, float turned, float zoom, int side, float near) {
       float free = 1.0F - zoom;
       float tx = (Tune.get("px", 0.47F) + x) * side * free;
-      float ty = lerp(zoom, Tune.get("py", -0.05F) + y, -0.005F);
-      float tz = lerp(zoom, Tune.get("pz", -0.68F), -0.52F);
+      float ty = lerp(zoom, Tune.get("py", -0.05F) + y, 0.0F);
+      float tz = lerp(zoom, Tune.get("pz", -0.68F), -NEAR);
       // Turn the screen to face the eye: the phone sits off to the side, so without this its edge shows and the
       // screen looks skewed. "face" 1 = square on to the eye, 0 = parallel to the view.
       float shift = -Tune.get("lx", 0.07F) * side * turned * free;
@@ -158,7 +180,7 @@ public final class Hold {
       float roll = (Tune.get("proll", 0.0F) - w.tilt) * side * free;
       m.translation(tx, ty, tz).rotateZ((float)Math.toRadians(roll)).rotateY((float)Math.toRadians(yaw)).rotateX((float)Math.toRadians(pitch));
       m.translate(shift, Tune.get("ly", -0.10F) * turned * free, 0.0F);
-      m.scale(lerp(zoom, w.size, 1.0F));
+      m.scale(lerp(zoom, w.size, near));
    }
 
    /** Turn about the screen's middle, a quarter to the right (top goes right), and shrink a little since it is now wide. */
@@ -308,6 +330,25 @@ public final class Hold {
       Matrix4f m = new Matrix4f(this.body);
       m.translate(-this.side * (half + size * out), lerp(this.turned, -tall * Tune.get("ilow", 0.42F), 0.0F), -PhoneModel.THICK * 0.5F * shrink - Tune.get("iback", 0.01F));
       return m.rotateZ((float)Math.toRadians(Tune.get("iroll", 8.0F)) * this.side).scale(size);
+   }
+
+   /**
+    * The arm, for a strap round the wrist, in the eye's view: its end, the way to the elbow and the way across it (three
+    * numbers each), half its thickness, how far from its end the wrist is, just clear of the phone, and half its width.
+    *
+    * @param slim an arm three dots wide instead of four
+    */
+   public float[] wrist(boolean slim) {
+      Matrix4f arm = new Matrix4f(this.hand).mul(joint(this.side));
+      // Both kinds end at the same place next to the body; a slim one is one dot narrower on the outside.
+      float middle = -this.side * (slim ? 0.5F : 1.0F) / 16.0F;
+      Vector3f end = arm.transformPosition(new Vector3f(middle, FINGERS, 0.0F));
+      Vector3f along = arm.transformPosition(new Vector3f(middle, SHOULDER, 0.0F)).sub(end).normalize();
+      Vector3f across = arm.transformDirection(new Vector3f(1.0F, 0.0F, 0.0F));
+      float thick = arm.transformDirection(new Vector3f(0.0F, 0.0F, HALF)).length();
+      Vector3f edge = this.body.transformPosition(new Vector3f(this.rim)).sub(end);
+      return new float[]{end.x, end.y, end.z, along.x, along.y, along.z, across.x, across.y, across.z, thick, Math.max(0.0F, edge.dot(along)) + thick * 0.55F,
+         arm.transformDirection(new Vector3f((slim ? 1.75F : 2.25F) / 16.0F, 0.0F, 0.0F)).length()};
    }
 
    /** Where a shield one block tall goes: behind the arm that holds the phone, strapped to it below the phone. */

@@ -87,8 +87,116 @@ public final class PhotoRoll {
    }
 
    private static List<Path> find(String names) {
+      return find(Device.get().photoDir(), names);
+   }
+
+   // ------------------------------------------------------------ deleted ones and favourites
+
+   /** Deleted photos wait here, as they are, until the player deletes them for good. */
+   private static Path bin() {
+      return Device.get().dataDir().resolve("deleted_photos");
+   }
+
+   /** The deleted ones, newest first. */
+   public static List<Path> deleted() {
+      return find(bin(), ".*\\.(png|jpe?g|mp4)");
+   }
+
+   private static synchronized Path move(Path file, Path dir) throws IOException {
+      Files.createDirectories(dir);
+      String name = file.getFileName().toString();
+      int dot = name.lastIndexOf('.');
+      Path to = dir.resolve(name);
+      for (int i = 2; Files.exists(to); i++) {
+         to = dir.resolve(name.substring(0, dot) + "_" + i + name.substring(dot));
+      }
+
+      Files.move(file, to);
+      if (video(file) && !to.getFileName().toString().equals(name)) {
+         // What is kept about a video goes by its name.
+         for (String kind : new String[]{".jpg", ".txt"}) {
+            if (Files.exists(about(file, kind))) {
+               Files.move(about(file, kind), about(to, kind), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+         }
+      }
+
+      return to;
+   }
+
+   /** Puts them with the deleted ones. Returns where they are now; what could not be moved is left out. */
+   public static List<Path> delete(List<Path> files) {
+      return moveAll(files, bin());
+   }
+
+   public static List<Path> putBack(List<Path> files) {
+      return moveAll(files, Device.get().photoDir());
+   }
+
+   private static List<Path> moveAll(List<Path> files, Path dir) {
+      List<Path> out = new ArrayList<>();
+      for (Path p : files) {
+         try {
+            out.add(move(p, dir));
+         } catch (IOException | RuntimeException e) {
+            Comms.LOGGER.warn("OSS Phone: could not move {}", p, e);
+         }
+      }
+
+      return out;
+   }
+
+   /** Deletes the files themselves: only those that were deleted before. */
+   public static void destroy(List<Path> files) {
+      for (Path p : files) {
+         try {
+            if (p.getParent().equals(bin())) {
+               Files.deleteIfExists(p);
+               if (video(p)) {
+                  Files.deleteIfExists(about(p, ".jpg"));
+                  Files.deleteIfExists(about(p, ".txt"));
+               }
+            }
+         } catch (IOException e) {
+            Comms.LOGGER.warn("OSS Phone: could not delete {}", p, e);
+         }
+      }
+   }
+
+   private static java.util.Set<String> loved;
+
+   private static synchronized java.util.Set<String> loved() {
+      if (loved == null) {
+         loved = new java.util.LinkedHashSet<>();
+         try {
+            loved.addAll(Files.readAllLines(Device.get().dataDir().resolve("favourite_photos.txt")));
+         } catch (IOException e) {
+            // None yet.
+         }
+      }
+
+      return loved;
+   }
+
+   public static synchronized boolean favourite(Path p) {
+      return loved().contains(p.getFileName().toString());
+   }
+
+   public static synchronized void favourite(Path p, boolean on) {
+      if (on ? loved().add(p.getFileName().toString()) : loved().remove(p.getFileName().toString())) {
+         try {
+            Path f = Device.get().dataDir().resolve("favourite_photos.txt");
+            Files.createDirectories(f.getParent());
+            Files.write(f, loved());
+         } catch (IOException e) {
+            Comms.LOGGER.warn("OSS Phone: could not save the favourites", e);
+         }
+      }
+   }
+
+   private static List<Path> find(Path dir, String names) {
       List<Found> found = new ArrayList<>();
-      try (Stream<Path> s = Files.list(Device.get().photoDir())) {
+      try (Stream<Path> s = Files.list(dir)) {
          s.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).matches(names))
             .forEach(p -> found.add(new Found(p, p.toFile().lastModified())));
       } catch (IOException | RuntimeException e) {

@@ -106,6 +106,9 @@ public final class TalkTest extends CallTest {
                open("shownNote").set(c, note);
                open("accounts").set(c, new TestMojang(open("me").get(c).toString()));
                open("myProof").set(c, null);
+               // It must not come by itself (that is tried now and then) before this test asks for it.
+               open("proofWait").set(c, 3_600_000L);
+               open("proofAt").set(c, System.currentTimeMillis());
                if (!this.first) {
                   // As if this game folder had a key of its own, from before keys were common to all folders.
                   this.common = (Identity)open("identity").get(c);
@@ -193,6 +196,31 @@ public final class TalkTest extends CallTest {
       return false;
    }
 
+   private static boolean same(Air.Held a, Air.Held b) {
+      return b != null && a.left() == b.left() && a.sideways() == b.sideways() && a.frame() == b.frame() && a.back() == b.back();
+   }
+
+   /** A case with a picture of one's own that is about as big as they get. */
+   private String dressed() {
+      try {
+         java.awt.image.BufferedImage p = new java.awt.image.BufferedImage(160, 160, java.awt.image.BufferedImage.TYPE_INT_RGB);
+         java.util.Random r = new java.util.Random(this.first ? 1 : 2);
+         for (int i = 0; i < 25600; i++) {
+            int g = 60 + r.nextInt(70);
+            p.setRGB(i % 160, i / 160, this.first ? 0xFF0000 | g << 8 | g : 0x0000FF | g << 16 | g << 8);
+         }
+
+         java.nio.file.Path file = java.nio.file.Files.createTempFile("ossphone", ".png");
+         javax.imageio.ImageIO.write(p, "png", file.toFile());
+         String id = dev.ossphone.cases.MyPictures.add(file);
+         java.nio.file.Files.delete(file);
+         OssPhone.LOGGER.info("[PHONETEST] own picture: {} bytes", dev.ossphone.cases.MyPictures.bytes(id).length);
+         return "1;b;ffffff;ff8fb8;14;0;1;3;pearls;f4efe6,e8b64c,ef6f8e;efe6d6;66;75;STEVE;0;1;;i:" + id + ",0,0,200,0,1|p:heart,-68,-120,88,20,1|";
+      } catch (java.io.IOException e) {
+         throw new java.io.UncheckedIOException(e);
+      }
+   }
+
    /** Each sees the phone in the other's hand: A holds it upright in the left hand, B sideways in the right. */
    private void hand(Comms c, UUID other) {
       Air air = c.air();
@@ -200,15 +228,21 @@ public final class TalkTest extends CallTest {
          air.setOpen(false);
          HandTest.stand(mc, other, this.theirs, 2.5, 0.0F);
       });
-      Air.Held mineHeld = new Air.Held(this.first, !this.first, this.first ? 0xFF112233 : 0xFFAABBCC, 0xFF445566);
+      Air.Held mineHeld = new Air.Held(this.first, !this.first, this.first ? 0xFF112233 : 0xFFAABBCC, 0xFF445566, this.dressed());
       Air.Held theirHeld = new Air.Held(!this.first, this.first, this.first ? 0xFFAABBCC : 0xFF112233, 0xFF445566);
-      this.check("the phone in their hand is seen, as they hold it", this.near(c, other, mineHeld, 40, () -> theirHeld.equals(air.heldBy(other))));
-      this.near(c, other, mineHeld, 4, () -> false);
+      this.check("the phone in their hand is seen, as they hold it", this.near(c, other, mineHeld, 40, () -> same(theirHeld, air.heldBy(other))));
+      this.check("and the picture of their own on its case arrives", this.near(c, other, mineHeld, 90, () -> {
+         Air.Held h = air.heldBy(other);
+         dev.ossphone.cases.Look look = h == null ? null : dev.ossphone.cases.Look.read(h.look());
+         return look != null && look.pictures().size() == 1 && !dev.ossphone.cases.MyPictures.mine().contains(look.pictures().get(0)) && dev.ossphone.cases.MyPictures.has(look.pictures().get(0));
+      }));
+      // The other one may still be waiting for ours.
+      this.near(c, other, mineHeld, 20, () -> false);
       this.shot("hand_other");
       if (this.first) {
          // Away with it; the other one still holds theirs.
          this.near(c, other, null, 12, () -> false);
-         this.check("theirs is still out", theirHeld.equals(air.heldBy(other)));
+         this.check("theirs is still out", same(theirHeld, air.heldBy(other)));
          this.ctx.runOnClient(mc -> dev.ossphone.OssConfig.get().setShownTo(2));
          this.near(c, other, mineHeld, 10, () -> false);
          this.ctx.runOnClient(mc -> dev.ossphone.OssConfig.get().setShownTo(0));

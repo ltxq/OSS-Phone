@@ -127,6 +127,11 @@ public final class ScreenCanvas {
 
          try {
             PhoneOS os = this.os;
+            if (os != null) {
+               // Also while the phone is away: a finger is let go, a photo was saved.
+               os.takeInput();
+            }
+
             // Sleep while the phone is away (no frames wanted for a while).
             if (os == null || start - this.lastWanted > 250_000_000L) {
                Thread.sleep(50L);
@@ -181,7 +186,8 @@ public final class ScreenCanvas {
             }
          } catch (InterruptedException var14) {
             return;
-         } catch (RuntimeException | LinkageError var15) {
+         } catch (Throwable var15) {
+            // Whatever it was: without this thread the phone could not even be put away.
             OssPhone.LOGGER.error("Phone screen failed to draw", var15);
             this.sleepQuietly(200L);
          }

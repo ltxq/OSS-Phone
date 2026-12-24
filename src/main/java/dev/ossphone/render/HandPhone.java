@@ -161,6 +161,10 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
             q.draw(vc, entry, 0, FULL_BRIGHT);
          }
       });
+      if (!phone.look().isEmpty()) {
+         Wardrobe.submit(pose, queue, phone.look(), phone.back(), light, state.distanceToCameraSq, state.walkAnimationSpeed);
+      }
+
       pose.popPose();
    }
 

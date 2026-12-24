@@ -12,6 +12,11 @@ final class DemoDevice implements Device {
    private BufferedImage view;
 
    @Override
+   public Climate climate(int x, int y, int z) {
+      return Math.abs(x) > 2000 ? null : x < 0 ? new Climate("Snowy Plains", 0.0F, true, true) : new Climate("Desert", 2.0F, false, false);
+   }
+
+   @Override
    public World world() {
       long ticks = System.currentTimeMillis() / 50L % 24000L;
       return new World("Clear", 21, "Plains", "Overworld", 4000L, 12L, 128, 70, -342, 30.0F, "Steve");

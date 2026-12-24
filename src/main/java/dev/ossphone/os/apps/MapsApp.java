@@ -1,11 +1,13 @@
 package dev.ossphone.os.apps;
 
 import dev.ossphone.air.AirItem;
+import dev.ossphone.maps.PinLook;
 import dev.ossphone.maps.Places;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
+import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
@@ -48,6 +50,8 @@ public final class MapsApp implements PhoneApp {
    private int builtSaved = -1;
    private static final Color PIN = new Color(234, 67, 53);
    private Places.Place selected;
+   /** Colors and signs are shown under the pin. */
+   private boolean looking;
    private boolean renaming;
    /** The list of places over the map. */
    private boolean listing;
@@ -105,6 +109,7 @@ public final class MapsApp implements PhoneApp {
       g.fill(new Ellipse2D.Float(px - 15.0F, py - 15.0F, 30.0F, 30.0F));
       g.setColor(Ui.BLUE);
       g.fill(new Ellipse2D.Float(px - 11.0F, py - 11.0F, 22.0F, 22.0F));
+      this.way(g, w, px, py, cx, cz, scale);
       this.aim(g, os, cx, cz);
       this.pins(g, os, w, cx, cz, scale);
       // Map buttons, top right.
@@ -146,14 +151,15 @@ public final class MapsApp implements PhoneApp {
       }
 
       // Bottom sheet.
+      float sheet = this.sheet();
       g.setColor(new Color(0, 0, 0, 30));
-      g.fill(Ui.round(0.0F, SHEET_Y - 2.0F, PhoneOS.W, PhoneOS.H - SHEET_Y + 40.0F, 24.0F));
+      g.fill(Ui.round(0.0F, sheet - 2.0F, PhoneOS.W, PhoneOS.H - sheet + 40.0F, 24.0F));
       g.setColor(Ui.SHEET);
-      g.fill(Ui.round(0.0F, SHEET_Y, PhoneOS.W, PhoneOS.H - SHEET_Y + 40.0F, 24.0F));
+      g.fill(Ui.round(0.0F, sheet, PhoneOS.W, PhoneOS.H - sheet + 40.0F, 24.0F));
       g.setColor(Ui.HANDLE);
-      g.fill(Ui.round(PhoneOS.W * 0.5F - 24.0F, SHEET_Y + 8.0F, 48.0F, 6.0F, 3.0F));
+      g.fill(Ui.round(PhoneOS.W * 0.5F - 24.0F, sheet + 8.0F, 48.0F, 6.0F, 3.0F));
       // Presses on the sheet stay on the sheet.
-      this.hits.add(0.0F, SHEET_Y, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - SHEET_Y, () -> {
+      this.hits.add(0.0F, sheet, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - sheet, () -> {
       });
       Places.Place p = this.selected;
       if (p != null) {
@@ -204,6 +210,71 @@ public final class MapsApp implements PhoneApp {
       }
    }
 
+   /** Where the sheet starts: higher with a pin on it. */
+   private float sheet() {
+      return this.selected == null ? SHEET_Y : this.looking ? 642.0F : 810.0F;
+   }
+
+   /** From the player to the pin that leads. */
+   private void way(Graphics2D g, Device.World w, float px, float py, int cx, int cz, int scale) {
+      Places.Place p = Places.guide();
+      if (p == null || !p.dimension.equals(w.dimension())) {
+         return;
+      }
+
+      float x = PhoneOS.W * 0.5F + (float)(p.x - cx) / scale * CELL;
+      float y = ROWS * CELL * 0.5F + (float)(p.z - cz) / scale * CELL;
+      double d = Math.hypot(x - px, y - py);
+      if (d < 26.0) {
+         return;
+      }
+
+      // Not longer than it can be seen: dots on a line of thousands of blocks take their time.
+      double k = Math.min(1.0, 2600.0 / d);
+      java.awt.geom.Line2D line = new java.awt.geom.Line2D.Double(px + (x - px) * 20.0 / d, py + (y - py) * 20.0 / d, px + (x - px) * k, py + (y - py) * k);
+      g.setColor(new Color(255, 255, 255, 220));
+      g.setStroke(new BasicStroke(10.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1.0F, new float[]{0.1F, 15.0F}, 0.0F));
+      g.draw(line);
+      g.setColor(Ui.BLUE);
+      g.setStroke(new BasicStroke(7.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1.0F, new float[]{0.1F, 15.0F}, 0.0F));
+      g.draw(line);
+   }
+
+   private Menu pinMenu(PhoneOS os, Places.Place p) {
+      boolean led = p == Places.guide();
+      return new Menu().add(led ? "Stop Guiding" : "Go There", Icons.LOCATION, () -> Places.guide(led ? null : p)).add("Color and Icon", Icons.PALETTE, () -> {
+         this.select(p);
+         this.looking = true;
+      }).add("Name", Icons.LETTERS, () -> os.ask("Name", p.name, p.name, to -> {
+         if (!to.isBlank()) {
+            Places.rename(p, to.strip());
+            this.revision++;
+         }
+      })).add("Copy Position", Icons.COPY, () -> {
+         Device.get().copy(p.x + " " + p.y + " " + p.z);
+         os.undo("Position copied", null);
+      }).add("Share", Icons.SHARE, () -> AirApp.share(os, AirItem.place(p))).red("Delete", Icons.TRASH, () -> this.delete(os, p));
+   }
+
+   private void delete(PhoneOS os, Places.Place p) {
+      Runnable back = Places.remove(p);
+      this.renaming = false;
+      if (this.selected == p) {
+         this.selected = null;
+      }
+
+      this.revision++;
+      os.undo("Pin deleted", () -> {
+         back.run();
+         this.revision++;
+      });
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.hits.menu(x, y);
+   }
+
    private void pins(Graphics2D g, PhoneOS os, Device.World w, int cx, int cz, int scale) {
       if (this.selected != null && !Places.all().contains(this.selected)) {
          this.select(null);
@@ -217,12 +288,12 @@ public final class MapsApp implements PhoneApp {
 
          float x = PhoneOS.W * 0.5F + (float)(p.x - cx) / scale * CELL;
          float y = ROWS * CELL * 0.5F + (float)(p.z - cz) / scale * CELL;
-         if (x < -20.0F || x > PhoneOS.W + 20.0F || y < 60.0F || y > SHEET_Y + 30.0F) {
+         if (x < -20.0F || x > PhoneOS.W + 20.0F || y < 60.0F || y > this.sheet() + 30.0F) {
             continue;
          }
 
          float size = p == this.selected ? 54.0F : 38.0F;
-         Icons.PIN.draw(g, x, y - size * 0.5F, size, PIN);
+         PinLook.pin(g, p, x, y, size);
          String name = Ui.fit(g, f, p.name, 170.0F);
          // White edges keep the name readable on any ground.
          for (int i = 0; i < 4; i++) {
@@ -231,11 +302,13 @@ public final class MapsApp implements PhoneApp {
 
          Ui.center(g, f, new Color(60, 20, 20), name, x, y + 18.0F);
          this.hits.add(x - 24.0F, y - 44.0F, 48.0F, 66.0F, () -> this.select(p));
+         this.hits.hold(x - 24.0F, y - 44.0F, 48.0F, 66.0F, () -> this.pinMenu(os, p));
       }
    }
 
    private void select(Places.Place p) {
       this.finishRename();
+      this.looking = this.looking && p != null && p == this.selected;
       this.selected = p;
       this.listing = false;
    }
@@ -272,7 +345,7 @@ public final class MapsApp implements PhoneApp {
 
    private void placeSheet(Graphics2D g, PhoneOS os, Device.World w, Places.Place p) {
       Font nf = os.fonts.thaiBold(26.0F);
-      float y = SHEET_Y + 56.0F;
+      float y = this.sheet() + 56.0F;
       String name = this.renaming ? this.typed : p.name;
       String shown = Ui.fit(g, nf, name.isEmpty() ? p.name : name, 270.0F);
       Ui.text(g, nf, this.renaming && name.isEmpty() ? Ui.TERTIARY : Ui.LABEL, shown, Ui.MARGIN, y);
@@ -289,15 +362,52 @@ public final class MapsApp implements PhoneApp {
       Ui.text(g, os.fonts.regular(18.0F), Ui.SECONDARY, "X " + p.x + "   Y " + p.y + "   Z " + p.z, Ui.MARGIN, y + 54.0F);
       float bx = PhoneOS.W - Ui.MARGIN - 28.0F;
       this.round(g, bx, y - 6.0F, Icons.PLUS, Ui.GRAY, true, () -> this.select(null));
-      this.round(g, bx - 68.0F, y - 6.0F, Icons.TRASH, Ui.RED, false, () -> {
-         Places.remove(p);
-         this.renaming = false;
-         this.selected = null;
-      });
+      this.round(g, bx - 68.0F, y - 6.0F, Icons.TRASH, Ui.RED, false, () -> this.delete(os, p));
       this.round(g, bx - 136.0F, y - 6.0F, Icons.SHARE, Ui.BLUE, false, () -> {
          this.finishRename();
          AirApp.share(os, AirItem.place(p));
       });
+      boolean led = p == Places.guide();
+      float half = (PhoneOS.W - Ui.MARGIN * 2.0F - 12.0F) * 0.5F;
+      this.pill(g, os, Ui.MARGIN, y + 74.0F, half, led ? "Stop" : "Go There", led ? Ui.RED : Ui.BLUE, Color.WHITE, () -> Places.guide(led ? null : p));
+      this.pill(g, os, Ui.MARGIN + half + 12.0F, y + 74.0F, half, "Color and Icon", Ui.BUTTON, Ui.LABEL, () -> this.looking = !this.looking);
+      if (!this.looking) {
+         return;
+      }
+
+      float step = (PhoneOS.W - Ui.MARGIN * 2.0F) / PinLook.COLORS.length;
+      for (int i = 0; i < PinLook.COLORS.length; i++) {
+         int c = i;
+         float x = Ui.MARGIN + step * (i + 0.5F);
+         g.setColor(PinLook.COLORS[i]);
+         g.fill(new Ellipse2D.Float(x - 19.0F, y + 148.0F, 38.0F, 38.0F));
+         if (c == p.color) {
+            g.setStroke(new BasicStroke(3.0F));
+            g.draw(new Ellipse2D.Float(x - 24.5F, y + 142.5F, 49.0F, 49.0F));
+         }
+
+         this.hits.add(x - step * 0.5F, y + 138.0F, step, 58.0F, () -> Places.look(p, c, p.sign));
+      }
+
+      String now = p.sign == null ? "dot" : p.sign;
+      for (int i = 0; i < PinLook.SIGNS.length; i++) {
+         String sign = PinLook.SIGNS[i];
+         float w5 = (PhoneOS.W - Ui.MARGIN * 2.0F) / 5.0F;
+         float x = Ui.MARGIN + w5 * (i % 5 + 0.5F);
+         float cy = y + 236.0F + i / 5 * 62.0F;
+         boolean on = sign.equals(now);
+         g.setColor(on ? PinLook.color(p) : Ui.BUTTON);
+         g.fill(Ui.round(x - 40.0F, cy - 27.0F, 80.0F, 54.0F, 14.0F));
+         PinLook.sign(g, sign, x, cy, 28.0F, on ? Color.WHITE : Ui.LABEL, on ? PinLook.color(p) : Ui.BUTTON);
+         this.hits.add(x - w5 * 0.5F, cy - 31.0F, w5, 62.0F, () -> Places.look(p, p.color, sign));
+      }
+   }
+
+   private void pill(Graphics2D g, PhoneOS os, float x, float y, float w, String label, Color fill, Color ink, Runnable run) {
+      g.setColor(fill);
+      g.fill(Ui.round(x, y, w, 48.0F, 24.0F));
+      Ui.center(g, os.fonts.semibold(19.0F), ink, label, x + w * 0.5F, y + 31.0F);
+      this.hits.add(x, y, w, 48.0F, run);
    }
 
    private void round(Graphics2D g, float cx, float cy, Icons.Glyph glyph, Color c, boolean turned, Runnable run) {
@@ -351,7 +461,7 @@ public final class MapsApp implements PhoneApp {
       Font nf = os.fonts.thaiBold(21.0F);
       for (Places.Place p : found) {
          if (y + rowH > listTop && y < listEnd) {
-            Icons.PIN.draw(g, Ui.MARGIN + 20.0F, y + 34.0F, 32.0F, PIN);
+            PinLook.pin(g, p, Ui.MARGIN + 20.0F, y + 54.0F, 40.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, p.name, PhoneOS.W - 230.0F), Ui.MARGIN + 52.0F, y + 32.0F);
             Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, "X " + p.x + "  Z " + p.z + (p.from == null ? "" : "  ·  from " + p.from), Ui.MARGIN + 52.0F, y + 56.0F);
             Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, away(w, p), PhoneOS.W - Ui.MARGIN, y + 32.0F);
@@ -365,6 +475,7 @@ public final class MapsApp implements PhoneApp {
                   this.panZ = p.z - w.z();
                }
             });
+            this.hits.hold(0.0F, hitY, PhoneOS.W, Math.min(y + rowH, listEnd) - hitY, () -> this.pinMenu(os, p));
          }
 
          y += rowH;
@@ -468,6 +579,8 @@ public final class MapsApp implements PhoneApp {
          this.typed = "";
       } else if (this.renaming) {
          this.finishRename();
+      } else if (this.looking) {
+         this.looking = false;
       } else if (this.selected != null) {
          this.selected = null;
       } else {
@@ -488,7 +601,7 @@ public final class MapsApp implements PhoneApp {
       if (this.hits.press(x, y)) {
          this.revision++;
          return false;
-      } else if (y < SHEET_Y) {
+      } else if (y < this.sheet()) {
          this.dragging = true;
          this.dragX = x;
          this.dragY = y;
@@ -530,6 +643,6 @@ public final class MapsApp implements PhoneApp {
    @Override
    public int stateHash() {
       Device.World w = Device.get().world();
-      return ((this.revision * 31 + w.x()) * 31 + w.z()) * 31 + Math.round(w.yaw() / 3.0F) + (int)(System.currentTimeMillis() / (this.wantsText() ? 530L : 2000L)) + Device.get().mapRevision() * 7;
+      return ((this.revision * 31 + w.x()) * 31 + w.z()) * 31 + Math.round(w.yaw() / 3.0F) + (int)(System.currentTimeMillis() / (this.wantsText() ? 530L : 2000L)) + Device.get().mapRevision() * 7 + this.hits.revision() * 131;
    }
 }

@@ -4,6 +4,7 @@ import dev.ossphone.air.AirItem;
 import dev.ossphone.camera.ClipPlayer;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
+import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.PhotoRoll;
@@ -44,6 +45,20 @@ public final class PhotosApp implements PhoneApp {
    private List<Path> files = List.of();
    private float scrollY;
    private int viewing = -1;
+   /** What the library shows: everything, the favourites, or what was deleted. */
+   private enum Album { LIBRARY, FAVOURITES, DELETED }
+
+   private Album album = Album.LIBRARY;
+   /** The library by single photos, by month or by year. */
+   private static final int ALL = 0;
+   private static final int MONTHS = 1;
+   private static final int YEARS = 2;
+   private int by = ALL;
+   private Map<Path, Long> times = Map.of();
+   /** Photos that are chosen; null while nothing is being chosen. */
+   private java.util.Set<Path> chosen;
+   private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
+   private static final DateTimeFormatter YEAR = DateTimeFormatter.ofPattern("yyyy", Locale.ENGLISH);
    private BufferedImage full;
    private Path fullPath;
    private volatile int loaded;
@@ -56,11 +71,197 @@ public final class PhotosApp implements PhoneApp {
    @Override
    public void opened(PhoneOS os) {
       this.note = null;
+      this.chosen = null;
       this.reload();
    }
 
    private void reload() {
-      this.files = PhotoRoll.library();
+      List<Path> all = this.album == Album.DELETED ? PhotoRoll.deleted() : PhotoRoll.library();
+      this.files = this.album == Album.FAVOURITES ? all.stream().filter(PhotoRoll::favourite).toList() : all;
+      Map<Path, Long> at = new java.util.HashMap<>();
+      this.files.forEach(p -> at.put(p, modified(p)));
+      this.times = at;
+      if (this.chosen != null) {
+         this.chosen.retainAll(this.files);
+      }
+   }
+
+   private void show(Album a) {
+      this.album = a;
+      this.by = ALL;
+      this.chosen = null;
+      this.scrollY = 0.0F;
+      this.reload();
+   }
+
+   // ------------------------------------------------------------ what can be done with photos
+
+   private static String many(int n) {
+      return n == 1 ? "1 Photo" : n + " Photos";
+   }
+
+   private void delete(PhoneOS os, List<Path> which) {
+      if (which.isEmpty()) {
+         return;
+      }
+
+      ClipPlayer.get().stop();
+      List<Path> away = PhotoRoll.delete(which);
+      this.chosen = null;
+      this.after();
+      os.undo(away.isEmpty() ? "Could not delete" : many(away.size()) + " deleted", away.isEmpty() ? null : () -> {
+         PhotoRoll.putBack(away);
+         this.after();
+      });
+   }
+
+   private void putBack(PhoneOS os, List<Path> which) {
+      List<Path> back = PhotoRoll.putBack(which);
+      this.chosen = null;
+      this.after();
+      os.undo(many(back.size()) + " put back", null);
+   }
+
+   /** Asks once more: this cannot be undone. */
+   private void destroy(PhoneOS os, List<Path> which, float x, float y) {
+      os.show(new Menu().red("Delete " + many(which.size()) + " for Good", Icons.TRASH, () -> {
+         ClipPlayer.get().stop();
+         PhotoRoll.destroy(which);
+         this.chosen = null;
+         this.after();
+      }).add("Keep", Icons.BACK, () -> {
+      }), x, y);
+   }
+
+   /** The files changed: the next photo comes into view, or the library if there is none. */
+   private void after() {
+      this.reload();
+      this.fullPath = null;
+      if (this.viewing >= this.files.size()) {
+         this.viewing = this.files.size() - 1;
+      }
+
+      this.hits.bump();
+   }
+
+   private void love(List<Path> which) {
+      boolean on = !which.stream().allMatch(PhotoRoll::favourite);
+      which.forEach(p -> PhotoRoll.favourite(p, on));
+      this.chosen = null;
+      if (this.album == Album.FAVOURITES) {
+         this.after();
+      }
+   }
+
+   private Menu photoMenu(PhoneOS os, Path p, float x, float y) {
+      Menu m = new Menu().add(this.viewing < 0, "Select", Icons.CHECK, () -> this.chosen = new java.util.LinkedHashSet<>(List.of(p)));
+      if (this.album == Album.DELETED) {
+         m.add("Put Back", Icons.BACK, () -> this.putBack(os, List.of(p)));
+         m.red("Delete for Good", Icons.TRASH, () -> this.destroy(os, List.of(p), x, y));
+      } else {
+         m.add(PhotoRoll.favourite(p) ? "Not a Favourite" : "Favourite", Icons.HEART, () -> this.love(List.of(p)));
+         m.add(!PhotoRoll.video(p), "Share", Icons.SHARE, () -> AirApp.share(os, AirItem.photo(p)));
+         m.red("Delete", Icons.TRASH, () -> this.delete(os, List.of(p)));
+      }
+
+      return m;
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      if (this.crop != null || this.editor != null || this.chosen != null) {
+         return null;
+      }
+
+      if (this.viewing >= 0) {
+         return this.viewing < this.files.size() && (os.landscapeActive() || y > 150.0F && y < 900.0F) ? this.photoMenu(os, this.files.get(this.viewing), x, y) : null;
+      }
+
+      int i = this.at(x, y);
+      return i < 0 || this.hits.at(x, y) ? null : this.photoMenu(os, this.files.get(i), x, y);
+   }
+
+   /** Which photo of the grid is there, or -1. */
+   private int at(float x, float y) {
+      if (this.by != ALL || y < 160.0F || y > 1040.0F) {
+         return -1;
+      }
+
+      int col = Math.min(COLS - 1, (int)(x / (CELL + GAP)));
+      int row = (int)Math.floor((y - 170.0F + this.scrollY) / (CELL + GAP));
+      int index = row * COLS + col;
+      return row >= 0 && index < this.files.size() ? index : -1;
+   }
+
+   // ------------------------------------------------------------ months and years
+
+   private record Group(String name, int from, int to) {
+   }
+
+   private List<Group> groups() {
+      DateTimeFormatter f = this.by == YEARS ? YEAR : MONTH;
+      List<Group> out = new java.util.ArrayList<>();
+      for (int i = 0; i < this.files.size(); i++) {
+         String name = f.format(Instant.ofEpochMilli(this.times.getOrDefault(this.files.get(i), 0L)).atZone(ZoneId.systemDefault()));
+         if (out.isEmpty() || !out.getLast().name.equals(name)) {
+            out.add(new Group(name, i, i + 1));
+         } else {
+            out.set(out.size() - 1, new Group(name, out.getLast().from, i + 1));
+         }
+      }
+
+      return out;
+   }
+
+   private static final float CARD_H = 250.0F;
+
+   private void groupCards(Graphics2D g, PhoneOS os) {
+      List<Group> all = this.groups();
+      float y = 178.0F - this.scrollY;
+      for (Group one : all) {
+         if (y + CARD_H > 120.0F && y < PhoneOS.H) {
+            java.awt.Shape box = Ui.round(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, CARD_H - 14.0F, 20.0F);
+            BufferedImage t = this.thumb(this.files.get(one.from));
+            g.setColor(Ui.BLANK);
+            g.fill(box);
+            java.awt.Shape clip = g.getClip();
+            g.clip(box);
+            if (t != null) {
+               float w = PhoneOS.W - Ui.INSET * 2.0F;
+               g.drawImage(t, (int)Ui.INSET, (int)(y - (w - CARD_H) * 0.5F), (int)w + 1, (int)w + 1, null);
+            }
+
+            g.setPaint(new GradientPaint(0.0F, y, new Color(0, 0, 0, 120), 0.0F, y + 100.0F, new Color(0, 0, 0, 0)));
+            g.fillRect(0, (int)y, PhoneOS.W, 100);
+            g.setClip(clip);
+            Ui.text(g, os.fonts.bold(30.0F), Color.WHITE, one.name, Ui.INSET + 20.0F, y + 44.0F);
+            Ui.text(g, os.fonts.semibold(17.0F), new Color(255, 255, 255, 220), (one.to - one.from) + (one.to - one.from == 1 ? " Item" : " Items"), Ui.INSET + 20.0F, y + 68.0F);
+            float top = Math.max(y, 160.0F);
+            float end = Math.min(y + CARD_H - 14.0F, 950.0F);
+            if (end > top) {
+               this.cards.add(new float[]{top, end, one.from});
+            }
+         }
+
+         y += CARD_H;
+      }
+   }
+
+   private final List<float[]> cards = new java.util.ArrayList<>();
+
+   private void openCard(int from) {
+      if (this.by == YEARS) {
+         this.by = MONTHS;
+         List<Group> all = this.groups();
+         for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).from <= from && all.get(i).to > from) {
+               this.scrollY = this.clampScroll(i * CARD_H);
+            }
+         }
+      } else {
+         this.by = ALL;
+         this.scrollY = this.clampScroll(from / COLS * (CELL + GAP));
+      }
    }
 
    private void bring() {
@@ -168,10 +369,15 @@ public final class PhotosApp implements PhoneApp {
    private void library(Graphics2D g, PhoneOS os) {
       g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      this.cards.clear();
+      if (this.by != ALL) {
+         this.groupCards(g, os);
+      }
+
       float top = 170.0F - this.scrollY;
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-      for (int i = 0; i < this.files.size(); i++) {
+      for (int i = 0; this.by == ALL && i < this.files.size(); i++) {
          float x = i % COLS * (CELL + GAP);
          float y = top + i / COLS * (CELL + GAP);
          if (y > PhoneOS.H || y + CELL < 0.0F) {
@@ -196,6 +402,29 @@ public final class PhotosApp implements PhoneApp {
                Ui.right(g, os.fonts.semibold(16.0F), Color.WHITE, time(secs), x + CELL - 10.0F, y + CELL - 12.0F);
             }
          }
+
+         if (PhotoRoll.favourite(p)) {
+            Icons.HEART.draw(g, x + 21.0F, y + 22.0F, 21.0F, new Color(0, 0, 0, 90));
+            Icons.HEART.draw(g, x + 20.0F, y + 20.0F, 19.0F, Color.WHITE);
+         }
+
+         if (this.chosen != null) {
+            boolean on = this.chosen.contains(p);
+            if (on) {
+               g.setColor(new Color(255, 255, 255, 90));
+               g.fillRect((int)x, (int)y, (int)Math.ceil(CELL), (int)Math.ceil(CELL));
+            }
+
+            java.awt.Shape dot = new java.awt.geom.Ellipse2D.Float(x + CELL - 38.0F, y + 10.0F, 28.0F, 28.0F);
+            g.setColor(on ? Ui.BLUE : new Color(0, 0, 0, 60));
+            g.fill(dot);
+            g.setColor(Color.WHITE);
+            g.setStroke(new java.awt.BasicStroke(2.2F));
+            g.draw(dot);
+            if (on) {
+               Icons.CHECK.draw(g, x + CELL - 24.0F, y + 24.0F, 18.0F, Color.WHITE);
+            }
+         }
       }
 
       // Title over a soft white fade.
@@ -203,26 +432,94 @@ public final class PhotosApp implements PhoneApp {
       g.fillRect(0, 0, PhoneOS.W, 175);
       g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, 120);
-      Ui.text(g, os.fonts.bold(40.0F), Ui.LABEL, "Library", Ui.MARGIN, 128.0F);
+      String title = this.chosen != null ? (this.chosen.isEmpty() ? "Select" : this.chosen.size() + " Selected")
+         : this.album == Album.LIBRARY ? "Library" : this.album == Album.FAVOURITES ? "Favourites" : "Recently Deleted";
+      Ui.text(g, os.fonts.bold(this.album == Album.DELETED && this.chosen == null ? 32.0F : 40.0F), Ui.LABEL, title, this.album != Album.LIBRARY && this.chosen == null ? 46.0F : Ui.MARGIN, 128.0F);
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, this.note != null ? this.note : this.files.size() + " Items", Ui.MARGIN, 154.0F);
-      Icons.PLUS.draw(g, PhoneOS.W - 42.0F, 114.0F, 28.0F, Ui.BLUE);
-      this.hits.add(PhoneOS.W - 84.0F, 72.0F, 84.0F, 84.0F, this::bring);
-      if (this.files.isEmpty()) {
-         Ui.center(g, os.fonts.semibold(26.0F), Ui.LABEL, "No Photos", PhoneOS.W * 0.5F, 480.0F);
-         Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Photos from Camera and screenshots (F2)", PhoneOS.W * 0.5F, 514.0F);
-         Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "show up here. Click + to add from your computer.", PhoneOS.W * 0.5F, 538.0F);
+      if (this.album != Album.LIBRARY && this.chosen == null) {
+         Icons.CHEVRON_LEFT.draw(g, 26.0F, 114.0F, 28.0F, Ui.BLUE);
+         this.hits.add(0.0F, 72.0F, 330.0F, 84.0F, () -> this.show(Album.LIBRARY));
       }
 
-      // Years / Months / All.
-      float w = 300.0F;
-      float x = (PhoneOS.W - w) * 0.5F;
-      g.setColor(new Color(40, 40, 44, 200));
-      g.fill(Ui.round(x, 960.0F, w, 50.0F, 25.0F));
-      g.setColor(new Color(110, 110, 116, 220));
-      g.fill(Ui.round(x + w - 104.0F, 964.0F, 100.0F, 42.0F, 21.0F));
-      Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, "Years", x + 50.0F, 991.0F);
-      Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, "Months", x + 150.0F, 991.0F);
-      Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, "All", x + w - 54.0F, 991.0F);
+      if (this.chosen != null) {
+         Ui.right(g, os.fonts.semibold(21.0F), Ui.BLUE, "Done", PhoneOS.W - Ui.MARGIN, 124.0F);
+         this.hits.add(PhoneOS.W - 100.0F, 72.0F, 100.0F, 84.0F, () -> this.chosen = null);
+         boolean every = this.chosen.size() == this.files.size();
+         Ui.right(g, os.fonts.regular(21.0F), Ui.BLUE, every ? "None" : "All", PhoneOS.W - 102.0F, 124.0F);
+         this.hits.add(PhoneOS.W - 170.0F, 72.0F, 70.0F, 84.0F, () -> this.chosen = new java.util.LinkedHashSet<>(every ? List.of() : this.files));
+      } else {
+         Icons.MORE.draw(g, PhoneOS.W - 42.0F, 114.0F, 30.0F, Ui.BLUE);
+         this.hits.add(PhoneOS.W - 74.0F, 72.0F, 74.0F, 84.0F, () -> os.show(new Menu()
+            .add(!this.files.isEmpty(), "Select", Icons.CHECK, () -> {
+               this.chosen = new java.util.LinkedHashSet<>();
+               this.by = ALL;
+            })
+            .add(this.album != Album.LIBRARY, "Library", Icons.PHOTO, () -> this.show(Album.LIBRARY))
+            .add(this.album != Album.FAVOURITES, "Favourites", Icons.HEART, () -> this.show(Album.FAVOURITES))
+            .add(this.album != Album.DELETED, "Recently Deleted", Icons.TRASH, () -> this.show(Album.DELETED)), PhoneOS.W - 30.0F, 130.0F));
+         if (this.album == Album.LIBRARY) {
+            Icons.PLUS.draw(g, PhoneOS.W - 100.0F, 114.0F, 28.0F, Ui.BLUE);
+            this.hits.add(PhoneOS.W - 132.0F, 72.0F, 58.0F, 84.0F, this::bring);
+         }
+      }
+
+      if (this.files.isEmpty()) {
+         boolean library = this.album == Album.LIBRARY;
+         Ui.center(g, os.fonts.semibold(26.0F), Ui.LABEL, library ? "No Photos" : this.album == Album.DELETED ? "Nothing Deleted" : "No Favourites", PhoneOS.W * 0.5F, 480.0F);
+         Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, library ? "Photos from Camera and screenshots (F2)" : this.album == Album.DELETED ? "Deleted photos stay here until you" : "Hold a photo to make it one.", PhoneOS.W * 0.5F, 514.0F);
+         if (this.album != Album.FAVOURITES) {
+            Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, library ? "show up here. Click + to add from your computer." : "delete them for good.", PhoneOS.W * 0.5F, 538.0F);
+         }
+      }
+
+      if (this.chosen != null) {
+         this.chosenBar(g, os);
+      } else if (this.album == Album.LIBRARY) {
+         // Years / Months / All.
+         float w = 300.0F;
+         float x = (PhoneOS.W - w) * 0.5F;
+         g.setColor(new Color(40, 40, 44, 200));
+         g.fill(Ui.round(x, 960.0F, w, 50.0F, 25.0F));
+         String[] names = {"Years", "Months", "All"};
+         int[] which = {YEARS, MONTHS, ALL};
+         for (int i = 0; i < 3; i++) {
+            int to = which[i];
+            float cx = x + 50.0F + i * 100.0F;
+            if (this.by == to) {
+               g.setColor(new Color(110, 110, 116, 220));
+               g.fill(Ui.round(cx - 46.0F, 964.0F, 92.0F, 42.0F, 21.0F));
+            }
+
+            Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, names[i], cx, 991.0F);
+            this.hits.add(cx - 50.0F, 954.0F, 100.0F, 62.0F, () -> {
+               this.by = to;
+               this.scrollY = 0.0F;
+            });
+         }
+      }
+   }
+
+   /** What can be done with the chosen photos. */
+   private void chosenBar(Graphics2D g, PhoneOS os) {
+      boolean gone = this.album == Album.DELETED;
+      List<Path> which = List.copyOf(this.chosen);
+      g.setColor(Ui.BAR);
+      g.fillRect(0, 962, PhoneOS.W, PhoneOS.H - 962);
+      g.setColor(Ui.SEPARATOR);
+      g.fillRect(0, 962, PhoneOS.W, 1);
+      Color left = which.isEmpty() ? Ui.TERTIARY : Ui.BLUE;
+      (gone ? Icons.BACK : Icons.HEART).draw(g, 60.0F, 1000.0F, 28.0F, left);
+      Ui.text(g, os.fonts.regular(19.0F), left, gone ? "Put Back" : "Favourite", 86.0F, 1007.0F);
+      Color right = which.isEmpty() ? Ui.TERTIARY : Ui.RED;
+      Icons.TRASH.draw(g, PhoneOS.W - 54.0F, 1000.0F, 28.0F, right);
+      Ui.right(g, os.fonts.regular(19.0F), right, gone ? "Delete for Good" : "Delete", PhoneOS.W - 82.0F, 1007.0F);
+      if (!which.isEmpty()) {
+         this.hits.add(0.0F, 962.0F, 220.0F, 78.0F, gone ? () -> this.putBack(os, which) : () -> this.love(which));
+         this.hits.add(PhoneOS.W - 230.0F, 962.0F, 230.0F, 78.0F, gone ? () -> this.destroy(os, which, PhoneOS.W - 40.0F, 860.0F) : () -> this.delete(os, which));
+      }
+
+      this.hits.add(0.0F, 955.0F, PhoneOS.W, 8.0F, () -> {
+      });
    }
 
    @Override
@@ -367,23 +664,41 @@ public final class PhotosApp implements PhoneApp {
       this.hits.add(0.0F, 66.0F, 110.0F, 70.0F, this::leave);
       if (video) {
          this.videoControls(g, os, p, false);
-         Ui.center(g, os.fonts.regular(14.0F), Ui.DARK_SECONDARY, "In the screenshots folder: " + p.getFileName(), PhoneOS.W * 0.5F, 990.0F);
+         Ui.center(g, os.fonts.regular(14.0F), Ui.DARK_SECONDARY, (this.album == Album.DELETED ? "" : "In the screenshots folder: ") + p.getFileName(), PhoneOS.W * 0.5F, 1026.0F);
+      }
+
+      if (this.album == Album.DELETED) {
+         this.pill(g, os, 24.0F, 190.0F, "Put Back", () -> this.putBack(os, List.of(p)));
+         this.pill(g, os, PhoneOS.W - 234.0F, 210.0F, "Delete for Good", () -> this.destroy(os, List.of(p), PhoneOS.W - 40.0F, 800.0F));
+         return;
+      }
+
+      boolean love = PhotoRoll.favourite(p);
+      this.round(g, 412.0F, Icons.HEART, love ? Ui.PINK : Color.WHITE, () -> this.love(List.of(p)));
+      this.round(g, 468.0F, Icons.TRASH, Color.WHITE, () -> this.delete(os, List.of(p)));
+      if (video) {
          return;
       }
 
       Icons.SHARE.draw(g, PhoneOS.W - 38.0F, 98.0F, 30.0F, Color.WHITE);
       this.hits.add(PhoneOS.W - 80.0F, 66.0F, 80.0F, 70.0F, () -> AirApp.share(os, AirItem.photo(p)));
       // Use as Wallpaper.
-      float bw = 230.0F;
-      float bx = (PhoneOS.W - bw) * 0.5F;
+      this.pill(g, os, 24.0F, 96.0F, "Edit", () -> this.edit(os));
+      this.pill(g, os, 130.0F, 240.0F, this.wallpaperNote != null ? this.wallpaperNote : "Use as Wallpaper", () -> this.crop(p));
+   }
+
+   private void pill(Graphics2D g, PhoneOS os, float x, float w, String label, Runnable run) {
       g.setColor(new Color(255, 255, 255, 40));
-      g.fill(Ui.round(bx, 960.0F, bw, 48.0F, 24.0F));
-      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, this.wallpaperNote != null ? this.wallpaperNote : "Use as Wallpaper", PhoneOS.W * 0.5F, 991.0F);
+      g.fill(Ui.round(x, 960.0F, w, 48.0F, 24.0F));
+      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, label, x + w * 0.5F, 991.0F);
+      this.hits.add(x, 960.0F, w, 48.0F, run);
+   }
+
+   private void round(Graphics2D g, float cx, Icons.Glyph glyph, Color c, Runnable run) {
       g.setColor(new Color(255, 255, 255, 40));
-      g.fill(Ui.round(24.0F, 960.0F, 104.0F, 48.0F, 24.0F));
-      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, "Edit", 76.0F, 991.0F);
-      this.hits.add(24.0F, 960.0F, 104.0F, 48.0F, () -> this.edit(os));
-      this.hits.add(bx, 960.0F, bw, 48.0F, () -> this.crop(p));
+      g.fill(new java.awt.geom.Ellipse2D.Float(cx - 24.0F, 960.0F, 48.0F, 48.0F));
+      glyph.draw(g, cx, 984.0F, 24.0F, c);
+      this.hits.add(cx - 28.0F, 956.0F, 56.0F, 56.0F, run);
    }
 
    /** Opens the picture as it will fill the screen, to move and scale it. */
@@ -500,11 +815,15 @@ public final class PhotosApp implements PhoneApp {
 
          this.dragDx = 0.0F;
       } else if (tap && y > 120.0F && y < 950.0F) {
-         int col = Math.min(COLS - 1, (int)(x / (CELL + GAP)));
-         int row = (int)((y - 170.0F + this.scrollY) / (CELL + GAP));
-         int index = row * COLS + col;
-         if (row >= 0 && index < this.files.size()) {
-            this.viewing = index;
+         if (this.by != ALL) {
+            this.cards.stream().filter(c -> y >= c[0] && y <= c[1]).findFirst().ifPresent(c -> this.openCard((int)c[2]));
+         } else if (this.at(x, y) >= 0) {
+            int i = this.at(x, y);
+            if (this.chosen == null) {
+               this.viewing = i;
+            } else if (!this.chosen.remove(this.files.get(i))) {
+               this.chosen.add(this.files.get(i));
+            }
          }
       }
 
@@ -513,7 +832,7 @@ public final class PhotosApp implements PhoneApp {
 
    private float clampScroll(float s) {
       int rows = (this.files.size() + COLS - 1) / COLS;
-      float max = Math.max(0.0F, 170.0F + rows * (CELL + GAP) - 940.0F);
+      float max = Math.max(0.0F, this.by == ALL ? 170.0F + rows * (CELL + GAP) - 940.0F : 178.0F + this.groups().size() * CARD_H - 940.0F);
       return Math.max(0.0F, Math.min(max, s));
    }
 
@@ -547,6 +866,14 @@ public final class PhotosApp implements PhoneApp {
          this.leave();
          this.hits.bump();
          return true;
+      } else if (this.chosen != null) {
+         this.chosen = null;
+         this.hits.bump();
+         return true;
+      } else if (this.album != Album.LIBRARY) {
+         this.show(Album.LIBRARY);
+         this.hits.bump();
+         return true;
       } else {
          return false;
       }
@@ -555,7 +882,7 @@ public final class PhotosApp implements PhoneApp {
    @Override
    public int stateHash() {
       WallpaperCrop crop = this.crop;
-      return (crop == null ? 0 : crop.revision() * 509 + 1) + ((this.hits.revision() * 31 + this.loaded) * 31 + this.files.size() + this.viewing) * 31 + java.util.Objects.hashCode(this.wallpaperNote) + ClipPlayer.get().revision() * 8191 + (this.editor == null ? 0 : this.editor.revision() * 127 + 1);
+      return (crop == null ? 0 : crop.revision() * 509 + 1) + ((this.hits.revision() * 31 + this.loaded) * 31 + this.files.size() + this.viewing) * 31 + (this.chosen == null ? 0 : this.chosen.size() + 71) + this.by * 7 + this.album.ordinal() * 13 + java.util.Objects.hashCode(this.wallpaperNote) + ClipPlayer.get().revision() * 8191 + (this.editor == null ? 0 : this.editor.revision() * 127 + 1);
    }
 
    @Override

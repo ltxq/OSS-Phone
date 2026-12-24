@@ -81,6 +81,20 @@ public final class Mc {
       Minecraft.getInstance().options.hideGui = !Minecraft.getInstance().options.hideGui;
    }
 
+   /** Draws the world once more into the main target, as the player looks now, without hands: as for the game's panorama. */
+   public static void drawWorld(Minecraft mc) {
+      var renderer = mc.gameRenderer;
+      renderer.setRenderBlockOutline(false);
+      renderer.setPanoramicScreenshotParameters(new net.minecraft.client.renderer.PanoramicScreenshotParameters(new org.joml.Vector3f(renderer.getMainCamera().forwardVector())));
+      try {
+         renderer.updateCamera(mc.getDeltaTracker());
+         renderer.renderLevel(mc.getDeltaTracker());
+      } finally {
+         renderer.setPanoramicScreenshotParameters(null);
+         renderer.setRenderBlockOutline(true);
+      }
+   }
+
    public static RenderTarget mainTarget() {
       return Minecraft.getInstance().getMainRenderTarget();
    }
@@ -147,6 +161,28 @@ public final class Mc {
    /** Draws a target, larger or smaller, into another one. */
    public static void copyColor(RenderTarget from, TextureTarget to) {
       copy(from.getColorTextureView(), to, net.minecraft.client.renderer.RenderPipelines.TRACY_BLIT, com.mojang.blaze3d.textures.FilterMode.LINEAR);
+   }
+
+   private static RenderPipeline middlePipeline;
+
+   /**
+    * Draws the middle of a target into one that is less wide for its height. (The game's own copy of a part of a texture
+    * takes the wrong part: it reads up to the width instead of so much further.)
+    */
+   public static void copyMiddle(RenderTarget from, TextureTarget to) {
+      if (middlePipeline == null) {
+         middlePipeline = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("ossphone", "pipeline/middle"))
+            .withVertexShader("core/screenquad")
+            .withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/middle"))
+            .withSampler("InSampler")
+            .withDepthWrite(false)
+            .withDepthTestFunction(com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST)
+            .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.EMPTY, com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLES)
+            .build();
+      }
+
+      copy(from.getColorTextureView(), to, middlePipeline, com.mojang.blaze3d.textures.FilterMode.LINEAR);
    }
 
    /** How near everything is: 0.05 / blocks in 24 bits (red is the highest byte). */

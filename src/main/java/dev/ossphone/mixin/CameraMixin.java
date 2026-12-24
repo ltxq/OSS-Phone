@@ -20,6 +20,11 @@ public abstract class CameraMixin {
    @Shadow
    protected abstract void move(float zoom, float dy, float dx);
 
+   @Shadow
+   private float getMaxZoom(float distance) {
+      return distance;
+   }
+
    @ModifyVariable(method = "getMaxZoom", at = @At("HEAD"), argsOnly = true)
    private float ossphone$armLength(float distance) {
       return PhoneRenderer.selfieView() ? Math.min(distance, Tune.get("sd", 1.15F)) : distance;
@@ -27,6 +32,12 @@ public abstract class CameraMixin {
 
    @Inject(method = "alignWithEntity", at = @At("TAIL"))
    private void ossphone$toTheHand(float partialTicks, CallbackInfo ci) {
+      if (dev.ossphone.render.BehindCam.drawing()) {
+         // As far before the face as the lens, or up to the wall there.
+         this.move(-this.getMaxZoom(dev.ossphone.render.BehindCam.back()), 0.0F, 0.0F);
+         return;
+      }
+
       if (PhoneRenderer.selfieView()) {
          float side = OssConfig.get().leftHand() ? -1.0F : 1.0F;
          this.move(0.0F, Tune.get("sy", -0.07F), Tune.get("sx", 0.06F) * side);

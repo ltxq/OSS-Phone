@@ -14,6 +14,15 @@ public final class Keys {
    public static int RIGHT = 79;
    public static int UP = 82;
    public static int DOWN = 81;
+   public static int HOME = 74;
+   public static int END = 77;
+   public static int DELETE = 76;
+   /** Ctrl (or Cmd) with C, X and A, while something is written. */
+   public static final int COPY = -10;
+   public static final int CUT = -11;
+   public static final int ALL = -12;
+   /** Added to an arrow, HOME or END: with Shift, which chooses text. */
+   public static final int SHIFTED = 1 << 24;
 
    /** Sprint or sneak, for apps that ask for the walking keys ({@link PhoneApp#wantsKeys}). */
    public static final int DASH = -2;

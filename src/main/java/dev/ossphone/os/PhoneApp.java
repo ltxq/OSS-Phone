@@ -29,6 +29,11 @@ public interface PhoneApp {
       return false;
    }
 
+   /** Text from the computer's clipboard, which may have several lines. */
+   default boolean pasted(String text, PhoneOS os) {
+      return this.typed(text.replaceAll("\\R", " "), os);
+   }
+
    default boolean key(int key, PhoneOS os) {
       return false;
    }
@@ -55,7 +60,15 @@ public interface PhoneApp {
    default void background(PhoneOS os) {
    }
 
-   /** Right click anywhere on the phone. */
+   /**
+    * What can be done with the thing there, or null: shown when it is held or clicked with the right button. Only asks,
+    * does nothing yet; a tap on such a thing counts when the button is let go.
+    */
+   default Menu menu(float x, float y, PhoneOS os) {
+      return null;
+   }
+
+   /** Right click where there is no {@link #menu}. */
    default boolean secondaryClick(PhoneOS os) {
       return false;
    }

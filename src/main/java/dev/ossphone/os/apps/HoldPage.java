@@ -58,9 +58,9 @@ final class HoldPage {
       }
    }
 
-   private static final String[] SLIDERS = {"Tilt", "Turn", "Lean back", "Size"};
+   private static final String[] SLIDERS = {"Tilt", "Turn", "Lean back", "Size", "Zoomed in"};
    private static final float SLIDER_Y = 612.0F;
-   private static final float SLIDER_H = 72.0F;
+   private static final float SLIDER_H = 60.0F;
    private static final float TRACK_X = 48.0F;
    private static final float TRACK_W = PhoneOS.W - TRACK_X * 2.0F;
 
@@ -68,8 +68,10 @@ final class HoldPage {
    private final Hold hold = new Hold();
    private final Hold small = new Hold();
    private boolean side;
-   /** What is being dragged: -1 nothing, 0 to 3 a slider, 4 the phone in the scene. */
+   /** What is being dragged: -1 nothing, 0 to 4 a slider, PHONE the phone in the scene. */
    private int held = -1;
+   private static final int ZOOM = 4;
+   private static final int PHONE = 9;
    private float fromX;
    private float fromY;
    private Way start;
@@ -96,7 +98,7 @@ final class HoldPage {
 
    /** For the row on the main page. */
    static String summary() {
-      return cfg().way(false).equals(Way.USUAL) && cfg().way(true).equals(Way.USUAL) ? "Default" : "Custom";
+      return cfg().way(false).equals(Way.USUAL) && cfg().way(true).equals(Way.USUAL) && cfg().cover(false) == Hold.USUAL_COVER && cfg().cover(true) == Hold.USUAL_COVER_SIDEWAYS ? "Default" : "Custom";
    }
 
    private static float aspect() {
@@ -111,7 +113,8 @@ final class HoldPage {
    }
 
    private void solve(Hold hold, Way way) {
-      hold.solve(way, way, this.side ? 1.0F : 0.0F, 0.0F, hand(), HIGH * aspect(), HIGH);
+      hold.cover(cfg().cover(false), cfg().cover(true));
+      hold.solve(way, way, this.side ? 1.0F : 0.0F, this.held == ZOOM ? 1.0F : 0.0F, hand(), HIGH * aspect(), HIGH);
    }
 
    void render(Graphics2D g, PhoneOS os) {
@@ -119,7 +122,7 @@ final class HoldPage {
       this.solve(this.hold, way);
       this.tabs(g, os);
       this.scene(g);
-      String says = this.atLimit ? "That's as far as it goes" : (this.side ? "Drag the phone. Yours follows when it is sideways." : "Drag the phone. The real one moves along.");
+      String says = this.held == ZOOM ? "How much of your view it fills when you zoom in" : this.atLimit ? "That's as far as it goes" : (this.side ? "Drag the phone. Yours follows when it is sideways." : "Drag the phone. The real one moves along.");
       Ui.center(g, os.fonts.regular(16.0F), this.atLimit ? new Color(214, 108, 0) : Ui.SECONDARY, says, PhoneOS.W * 0.5F, 484.0F);
       this.presets(g, os, way);
       Ui.card(g, SLIDER_Y - 10.0F, SLIDER_H * SLIDERS.length + 16.0F, Ui.CARD);
@@ -127,11 +130,14 @@ final class HoldPage {
          this.slider(g, os, i, way);
       }
 
-      boolean changed = !way.equals(Way.USUAL);
+      boolean changed = !way.equals(Way.USUAL) || cfg().cover(this.side) != (this.side ? Hold.USUAL_COVER_SIDEWAYS : Hold.USUAL_COVER);
       Ui.card(g, 924.0F, 58.0F, Ui.CARD);
       Ui.center(g, os.fonts.regular(21.0F), changed ? Ui.RED : Ui.TERTIARY, this.side ? "Reset Sideways" : "Reset Upright", PhoneOS.W * 0.5F, 960.0F);
       if (changed) {
-         this.hits.add(Ui.INSET, 924.0F, PhoneOS.W - Ui.INSET * 2.0F, 58.0F, () -> this.set(Way.USUAL, true));
+         this.hits.add(Ui.INSET, 924.0F, PhoneOS.W - Ui.INSET * 2.0F, 58.0F, () -> {
+            cfg().setCover(this.side, null, false);
+            this.set(Way.USUAL, true);
+         });
       }
    }
 
@@ -364,8 +370,9 @@ final class HoldPage {
    }
 
    /** A slider's place, -1 to 1; tilt and turn as the eye sees them, whichever hand it is in. */
-   private static float place(int slider, Way w) {
+   private float place(int slider, Way w) {
       return switch (slider) {
+         case ZOOM -> (cfg().cover(this.side) - Hold.LEAST_COVER) / (1.0F - Hold.LEAST_COVER) * 2.0F - 1.0F;
          case 0 -> hand() * w.tilt() / Hold.MOST_TILT;
          case 1 -> hand() * w.turn() / Hold.MOST_TURN;
          case 2 -> w.lean() / Hold.MOST_LEAN;
@@ -383,6 +390,10 @@ final class HoldPage {
    }
 
    private static String value(int slider, float at) {
+      if (slider == ZOOM) {
+         return Math.round((Hold.LEAST_COVER + (at + 1.0F) * 0.5F * (1.0F - Hold.LEAST_COVER)) * 100.0F) + "%";
+      }
+
       if (slider == 3) {
          return Math.round(100.0F + at * (Hold.MOST_SIZE - 1.0F) * 100.0F) + "%";
       }
@@ -399,20 +410,20 @@ final class HoldPage {
       float y = SLIDER_Y + i * SLIDER_H;
       float at = place(i, way);
       boolean most = Math.abs(at) > 0.999F;
-      Ui.text(g, os.fonts.regular(20.0F), Ui.LABEL, SLIDERS[i], TRACK_X - 6.0F, y + 26.0F);
-      Ui.right(g, os.fonts.regular(19.0F), most ? new Color(214, 108, 0) : Ui.SECONDARY, value(i, at) + (most ? (i == 3 && at < 0.0F ? " (least)" : " (most)") : ""), PhoneOS.W - TRACK_X + 6.0F, y + 26.0F);
+      Ui.text(g, os.fonts.regular(20.0F), Ui.LABEL, SLIDERS[i], TRACK_X - 6.0F, y + 21.0F);
+      Ui.right(g, os.fonts.regular(19.0F), most ? new Color(214, 108, 0) : Ui.SECONDARY, value(i, at) + (most ? (i >= 3 && at < 0.0F ? " (least)" : " (most)") : ""), PhoneOS.W - TRACK_X + 6.0F, y + 21.0F);
       float mid = TRACK_X + TRACK_W * 0.5F;
       float knob = mid + at * TRACK_W * 0.5F;
       g.setColor(TRACK);
-      g.fill(Ui.round(TRACK_X, y + 44.0F, TRACK_W, 6.0F, 6.0F));
+      g.fill(Ui.round(TRACK_X, y + 36.0F, TRACK_W, 6.0F, 6.0F));
       g.setColor(new Color(0xB8B8C0));
-      g.fill(new Rectangle2D.Float(mid - 1.0F, y + 39.0F, 2.0F, 16.0F));
+      g.fill(new Rectangle2D.Float(mid - 1.0F, y + 31.0F, 2.0F, 16.0F));
       g.setColor(most ? LIMIT : Ui.BLUE);
-      g.fill(Ui.round(Math.min(mid, knob), y + 44.0F, Math.abs(knob - mid), 6.0F, 6.0F));
+      g.fill(Ui.round(Math.min(mid, knob), y + 36.0F, Math.abs(knob - mid), 6.0F, 6.0F));
       g.setColor(new Color(0, 0, 0, 40));
-      g.fill(new Ellipse2D.Float(knob - 14.0F, y + 34.0F, 28.0F, 28.0F));
+      g.fill(new Ellipse2D.Float(knob - 14.0F, y + 26.0F, 28.0F, 28.0F));
       g.setColor(Color.WHITE);
-      g.fill(new Ellipse2D.Float(knob - 13.0F, y + 33.0F, 26.0F, 26.0F));
+      g.fill(new Ellipse2D.Float(knob - 13.0F, y + 25.0F, 26.0F, 26.0F));
    }
 
    // ------------------------------------------------------------ dragging
@@ -435,7 +446,7 @@ final class HoldPage {
       if (y >= SLIDER_Y && y < SLIDER_Y + SLIDER_H * SLIDERS.length) {
          this.held = (int)((y - SLIDER_Y) / SLIDER_H);
       } else if (scene().contains(x, y)) {
-         this.held = 4;
+         this.held = PHONE;
          // From where it really is: an edge may have stopped it on the way to where it was sent.
          this.solve(this.hold, this.start);
          this.start = new Way(this.hold.x, this.hold.y, this.start.tilt(), this.start.turn(), this.start.lean(), this.start.size());
@@ -455,7 +466,14 @@ final class HoldPage {
          return;
       }
 
-      if (this.held < 4) {
+      if (this.held == ZOOM) {
+         float at = Math.max(0.0F, Math.min(1.0F, (x - TRACK_X) / TRACK_W));
+         cfg().setCover(this.side, Hold.LEAST_COVER + at * (1.0F - Hold.LEAST_COVER), false);
+         this.changes++;
+         return;
+      }
+
+      if (this.held < PHONE) {
          float at = Math.max(-1.0F, Math.min(1.0F, (x - TRACK_X - TRACK_W * 0.5F) / (TRACK_W * 0.5F)));
          this.set(placed(this.held, this.start, Math.abs(at) < 0.05F ? 0.0F : at), false);
          return;

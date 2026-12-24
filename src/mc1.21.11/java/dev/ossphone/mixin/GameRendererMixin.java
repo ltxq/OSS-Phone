@@ -30,6 +30,12 @@ public abstract class GameRendererMixin {
       return type.isFirstPerson() || PhoneRenderer.selfieView();
    }
 
+   /** Before the frame: what is behind the player, for the front camera of a video call. */
+   @Inject(method = "render", at = @At("HEAD"))
+   private void ossphone$behind(CallbackInfo ci) {
+      dev.ossphone.render.BehindCam.beforeFrame(net.minecraft.client.Minecraft.getInstance());
+   }
+
    /** After the whole frame: the video call's front camera draws the player into its own small picture. */
    @Inject(method = "render", at = @At("TAIL"))
    private void ossphone$selfieCam(CallbackInfo ci) {

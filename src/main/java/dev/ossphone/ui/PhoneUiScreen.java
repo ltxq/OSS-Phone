@@ -79,7 +79,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       if (on) {
          if (this.pressed) {
             this.pressed = false;
-            os().release(-1000.0F, -1000.0F);
+            post(os -> os.release(-1000.0F, -1000.0F));
          }
 
          this.lookFromX = mc.mouseHandler.xpos();
@@ -113,11 +113,13 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       if (this.pressed) {
          // Closed in the middle of a drag: let go where it is.
          this.pressed = false;
-         os().release(-1000.0F, -1000.0F);
+         post(os -> os.release(-1000.0F, -1000.0F));
       }
 
       PhoneRenderer.steadyMouse(false);
-      this.playing.values().forEach(code -> os().held(code, false));
+      post(PhoneOS::leave);
+      PhoneRenderer.setMouse(-1000.0F, -1000.0F);
+      this.playing.values().forEach(code -> post(os -> os.held(code, false)));
       this.playing.clear();
       this.walking.stop();
       Mc.stopTextInput(this);
@@ -127,6 +129,21 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    private static PhoneOS os() {
       return PhoneRenderer.os();
    }
+
+   /** Everything the player does goes this way, so that the game never waits for the phone (see {@link PhoneOS#post}). */
+   private static void post(java.util.function.Consumer<PhoneOS> input) {
+      PhoneOS os = os();
+      os.post(() -> input.accept(os));
+   }
+
+   /** The finger that is down; {@code look}: it turned out to turn the view. */
+   private static final class Touch {
+      private volatile boolean look;
+   }
+
+   private Touch touch = new Touch();
+   /** Escape was pressed and the phone has not said yet whether it had a use for it. */
+   private long askedBack;
 
    private Vector2f canvas(double x, double y) {
       return PhoneRenderer.toCanvas(x, y, this.width, this.height);
@@ -157,25 +174,36 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
       if (gaming) {
          if (event.button() == LEFT_BUTTON) {
-            os().press(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
-            os().release(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
+            post(os -> {
+               os.press(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
+               os.release(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
+            });
          } else if (event.button() == RIGHT_BUTTON) {
-            os().secondaryClick();
+            post(PhoneOS::secondaryClick);
          }
       } else if (event.button() == LEFT_BUTTON) {
          Vector2f p = this.canvas(event.x(), event.y());
          if (p.x >= 0.0F && p.x <= PhoneOS.W && p.y >= 0.0F && p.y <= PhoneOS.H) {
-            if (os().grabsLook(p.x, p.y)) {
-               this.startLooking();
-            } else {
-               this.pressed = true;
-               os().press(p.x, p.y);
-            }
+            this.pressed = true;
+            Touch t = this.touch = new Touch();
+            post(os -> {
+               t.look = os.grabsLook(p.x, p.y);
+               if (t.look) {
+                  Minecraft.getInstance().execute(() -> {
+                     if (this.pressed && this.touch == t && Mc.screen() == this) {
+                        this.pressed = false;
+                        this.startLooking();
+                     }
+                  });
+               } else {
+                  os.press(p.x, p.y);
+               }
+            });
          } else {
             this.startLooking();
          }
       } else if (event.button() == RIGHT_BUTTON) {
-         os().secondaryClick();
+         post(PhoneOS::secondaryClick);
       }
 
       return true;
@@ -187,7 +215,12 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          // Turning is done from the raw mouse motion while looking (MouseHandlerMixin).
       } else if (this.pressed && event.button() == LEFT_BUTTON) {
          Vector2f p = this.canvas(event.x(), event.y());
-         os().drag(p.x, p.y);
+         Touch t = this.touch;
+         post(os -> {
+            if (!t.look) {
+               os.drag(p.x, p.y);
+            }
+         });
       }
 
       return true;
@@ -200,7 +233,12 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       } else if (this.pressed && event.button() == LEFT_BUTTON) {
          this.pressed = false;
          Vector2f p = this.canvas(event.x(), event.y());
-         os().release(p.x, p.y);
+         Touch t = this.touch;
+         post(os -> {
+            if (!t.look) {
+               os.release(p.x, p.y);
+            }
+         });
       }
 
       return true;
@@ -209,7 +247,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    @Override
    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
       Vector2f p = this.canvas(x, y);
-      os().scroll(p.x, p.y, vertical);
+      post(os -> os.scroll(p.x, p.y, vertical));
       return true;
    }
 
@@ -219,17 +257,41 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       if (OssPhone.DEVICE.takeKey(event)) {
          return true;
       } else if (event.key() == Keys.ESCAPE) {
-         if (!os().back()) {
+         long now = System.nanoTime();
+         if (this.askedBack != 0L && now - this.askedBack > 700_000_000L) {
+            // The phone does not answer: away with it.
+            this.askedBack = 0L;
             this.putAway(mc);
+            return true;
          }
+
+         this.askedBack = this.askedBack == 0L ? now : this.askedBack;
+         post(os -> {
+            boolean used = os.back();
+            mc.execute(() -> {
+               this.askedBack = 0L;
+               if (!used && Mc.screen() == this) {
+                  this.putAway(mc);
+               }
+            });
+         });
 
          return true;
-      } else if (os().wantsText()) {
+      } else if (os().typing()) {
          if (event.isPaste()) {
-            return os().typed(mc.keyboardHandler.getClipboard().replaceAll("\\R", " ")) || true;
+            String text = mc.keyboardHandler.getClipboard();
+            post(os -> os.pasted(text));
+            return true;
          }
 
-         return os().key(event.key()) || true;
+         int raw = event.key();
+         boolean moves = raw == Keys.LEFT || raw == Keys.RIGHT || raw == Keys.UP || raw == Keys.DOWN || raw == Keys.HOME || raw == Keys.END;
+         int key = event.isCopy() ? Keys.COPY : event.isCut() ? Keys.CUT : event.isSelectAll() ? Keys.ALL : moves && event.hasShiftDown() ? raw | Keys.SHIFTED : raw;
+         post(os -> os.key(key));
+         return true;
+      } else if (OssPhone.replyKey.matches(event) && os().canReply()) {
+         post(PhoneOS::reply);
+         return true;
       } else if (OssPhone.answerKey.matches(event) && dev.ossphone.comms.Comms.get().callState() == dev.ossphone.comms.Comms.CallState.RINGING) {
          dev.ossphone.comms.Comms.get().answer();
          return true;
@@ -243,14 +305,20 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          // Keep the phone up and go back to playing; press the key again to use the phone.
          Mc.setScreen(null);
          return true;
-      } else if (OssPhone.rotateKey.matches(event) && !PhoneRenderer.os().wantsText()) {
-         PhoneRenderer.os().toggleLandscape();
+      } else if (OssPhone.rotateKey.matches(event)) {
+         post(PhoneOS::toggleLandscape);
          return true;
       } else if (OssPhone.zoomKey.matches(event)) {
          PhoneRenderer.state().toggleZoom();
          return true;
       } else {
-         return this.play(event) || this.walking.press(event) || os().key(event.key()) || super.keyPressed(event);
+         if (this.play(event) || this.walking.press(event)) {
+            return true;
+         }
+
+         int key = event.key();
+         post(os -> os.key(key));
+         return super.keyPressed(event);
       }
    }
 
@@ -258,7 +326,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    public boolean keyReleased(KeyEvent event) {
       Integer code = this.playing.remove(com.mojang.blaze3d.platform.InputConstants.getKey(event));
       if (code != null) {
-         os().held(code, false);
+         post(os -> os.held(code, false));
          return true;
       }
 
@@ -267,7 +335,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    /** A game on the phone that is walked about in gets the keys that move the player, and the arrows. */
    private boolean play(KeyEvent event) {
-      if (!os().wantsKeys()) {
+      if (!os().walked()) {
          return false;
       }
 
@@ -281,7 +349,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
       // Held keys repeat.
       if (this.playing.put(com.mojang.blaze3d.platform.InputConstants.getKey(event), code) == null) {
-         os().held(code, true);
+         post(os -> os.held(code, true));
       }
 
       return true;
@@ -289,7 +357,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean charTyped(CharacterEvent event) {
-      return os().typed(event.codepointAsString());
+      String text = event.codepointAsString();
+      post(os -> os.typed(text));
+      return true;
    }
 
    @Override

@@ -89,7 +89,9 @@ public final class ChatTest extends CallTest {
          this.rightClick(80.0F, 926.0F);
          context.waitTicks(20);
          this.shot("chat_marks");
-         this.tap(104.0F, 857.0F);
+         // The second of the row of emoji above the menu.
+         Object menu = field(dev.ossphone.os.PhoneOS.class, PhoneRenderer.os(), "menu");
+         this.tap((Float)field(dev.ossphone.os.Menu.class, menu, "x") + 86.0F, (Float)field(dev.ossphone.os.Menu.class, menu, "y") + 26.0F);
          this.check("a thumb is on it", "👍".equals(this.last().myMark));
          this.check("they see it: " + this.js("JSON.stringify(window.__marks)"), this.wait(60, () -> this.js("JSON.stringify(window.__marks)").contains("yours 👍")));
          String mine = this.chat().get(1).id;

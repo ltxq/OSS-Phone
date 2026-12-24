@@ -286,6 +286,24 @@ public final class MeTube {
       return SITE + "results?search_query=" + URLEncoder.encode(q, StandardCharsets.UTF_8);
    }
 
+   /** The video that is open, for {@link WatchLater}, or null. */
+   public WatchLater.Video video() {
+      PhonePage p = this.page;
+      if (p == null || this.videoId.isEmpty() || !this.watching && !this.shorts) {
+         return null;
+      }
+
+      String title = p.title() == null ? "" : p.title().replaceFirst("^\\(\\d+\\) ", "").replaceFirst(" - YouTube$", "").strip();
+      return new WatchLater.Video(this.videoId, title.isEmpty() || title.equals("YouTube") ? "Video" : title, this.shorts);
+   }
+
+   /** Opens a video that was put aside, also when there is no page yet. */
+   public void open(WatchLater.Video v) {
+      String url = SITE + (v.small() ? "shorts/" : "watch?v=") + v.id();
+      this.startUrl = url;
+      this.navigate(url);
+   }
+
    private void navigate(String url) {
       PhonePage p = this.page;
       if (p != null) {

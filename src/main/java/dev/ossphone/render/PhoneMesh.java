@@ -21,7 +21,7 @@ import org.joml.Matrix4f;
  * when the colour or the light changes) and each frame just draws that buffer with the phone's transform,
  * instead of sending some 50,000 vertices through the CPU every frame.
  *
- * <p>Drawn inside the game's own hand pass (see GameRendererMixin), right after the hands and the phone screen,
+ * <p>Drawn inside the game's own hand pass (see GameRendererMixin), right before the hands and the phone screen,
  * so it shares their projection and depth buffer.
  */
 final class PhoneMesh {
@@ -63,7 +63,7 @@ final class PhoneMesh {
       return !this.failed;
    }
 
-   /** Runs in the hand render pass after everything else was drawn. */
+   /** Runs in the hand render pass before everything else is drawn. */
    void draw(RenderPass pass) {
       Matrix4f mv = this.pending;
       this.pending = null;

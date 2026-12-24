@@ -21,11 +21,22 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** What the Browser app shows: one page, the bookmarks, and where typed text leads. */
+/** What the Browser app shows: one page for all tabs, the bookmarks, where one has been, and where typed text leads. */
 public final class PhoneBrowser {
    public record Bookmark(String title, String url) {
    }
 
+   public record Visit(String title, String url, long at) {
+   }
+
+   private static final class Kept {
+      List<Bookmark> tabs = new ArrayList<>();
+      int now;
+      List<Visit> visits = new ArrayList<>();
+   }
+
+   private static final int MOST_VISITS = 1000;
+   public static final int MOST_TABS = 30;
    private static final Logger LOGGER = LoggerFactory.getLogger("ossphone-web");
    private static final PhoneBrowser INSTANCE = new PhoneBrowser();
    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -38,7 +49,14 @@ public final class PhoneBrowser {
 
    private final PageKeeper keeper = new PageKeeper(CLOSE_AFTER_SECONDS, this::open, away -> {
    });
-   private String url = "";
+   private List<BrowserTab> tabs;
+   private int now;
+   private List<Visit> visits;
+   /** Goes up with every change of tab, see {@link BrowserTab}. */
+   private int stay;
+   /** The address of the tab before: a last word of its page may still come. */
+   private String left = "";
+   private long leftAt;
    private int width = 360;
    private int height = 588;
    private double scale = 512.0 / 360.0;
@@ -60,7 +78,7 @@ public final class PhoneBrowser {
    }
 
    private PhonePage open() {
-      PhonePage page = new PhonePage(new PhonePage.Setup("browser", dir(), this.width, this.height, this.scale, FPS, this.url, "", STORE, true));
+      PhonePage page = new PhonePage(new PhonePage.Setup("browser", dir(), this.width, this.height, this.scale, FPS, this.url(), "", STORE, true));
       page.onMessage(o -> this.onMessage(page, o));
       return page;
    }
@@ -98,12 +116,256 @@ public final class PhoneBrowser {
          page.resize(w, h, k);
       }
 
+      this.follow(page);
+      return page;
+   }
+
+   private synchronized void follow(PhonePage page) {
       String at = page.url();
-      if (!at.isEmpty()) {
-         this.url = at;
+      if (at.isEmpty() || at.equals("about:blank") || at.equals(this.left) && System.currentTimeMillis() - this.leftAt < 3000L && !at.equals(this.url()) || page.failed() != null) {
+         return;
       }
 
-      return page;
+      if (this.tab().see(at, page.title(), page.loading(), this.stay)) {
+         this.visits();
+         this.visits.removeIf(v -> v.url().equals(at) && System.currentTimeMillis() - v.at() < 86_400_000L);
+         this.visits.add(0, new Visit(this.tab().title(), at, System.currentTimeMillis()));
+         if (this.visits.size() > MOST_VISITS) {
+            this.visits.subList(MOST_VISITS, this.visits.size()).clear();
+         }
+
+         this.keep();
+      } else if (!page.loading() && !this.visits().isEmpty() && this.visits.get(0).url().equals(at) && !this.visits.get(0).title().equals(this.tab().title())) {
+         // Many pages find their title late.
+         this.visits.set(0, new Visit(this.tab().title(), at, this.visits.get(0).at()));
+      }
+   }
+
+   // ------------------------------------------------------------------ tabs
+
+   private static Path keptFile() {
+      return Device.get().dataDir().resolve("browser_tabs.json");
+   }
+
+   private synchronized void load() {
+      if (this.tabs != null) {
+         return;
+      }
+
+      Kept k = null;
+      try {
+         k = Files.exists(keptFile()) ? GSON.fromJson(Files.readString(keptFile()), Kept.class) : null;
+      } catch (IOException | RuntimeException e) {
+         LOGGER.warn("Could not read the tabs");
+      }
+
+      this.tabs = new ArrayList<>();
+      this.visits = new ArrayList<>();
+      if (k != null && k.tabs != null) {
+         k.tabs.stream().filter(b -> b != null && b.url() != null && b.title() != null && Schemes.allowed(b.url())).limit(MOST_TABS).forEach(b -> this.tabs.add(new BrowserTab(b.url(), b.title())));
+         this.now = Math.max(0, Math.min(k.now, this.tabs.size() - 1));
+      }
+
+      if (k != null && k.visits != null) {
+         k.visits.stream().filter(v -> v != null && v.url() != null && v.title() != null && Schemes.allowed(v.url())).forEach(this.visits::add);
+      }
+
+      if (this.tabs.isEmpty()) {
+         this.tabs.add(new BrowserTab("", ""));
+      }
+   }
+
+   private synchronized void keep() {
+      Kept k = new Kept();
+      for (BrowserTab t : this.tabs) {
+         if (!t.url().isEmpty()) {
+            k.now = t == this.tab() ? k.tabs.size() : k.now;
+            k.tabs.add(new Bookmark(t.title(), t.url()));
+         }
+      }
+
+      k.visits = this.visits;
+      try {
+         Files.createDirectories(keptFile().getParent());
+         Files.writeString(keptFile(), GSON.toJson(k));
+      } catch (IOException | RuntimeException e) {
+         LOGGER.warn("Could not save the tabs");
+      }
+   }
+
+   public synchronized List<BrowserTab> tabs() {
+      this.load();
+      return List.copyOf(this.tabs);
+   }
+
+   public synchronized BrowserTab tab() {
+      this.load();
+      return this.tabs.get(this.now);
+   }
+
+   /** Keeps what the tab looks like now, for the page of all tabs. */
+   public void portrait() {
+      PhonePage page = this.page();
+      java.awt.image.BufferedImage from = page == null ? null : page.frame();
+      if (from == null || from.getWidth() > from.getHeight() || this.url().isEmpty()) {
+         return;
+      }
+
+      java.awt.image.BufferedImage to = new java.awt.image.BufferedImage(222, 196, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      java.awt.Graphics2D g = to.createGraphics();
+      g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+      g.drawImage(from, 0, 0, 222, Math.round(from.getHeight() * 222.0F / from.getWidth()), null);
+      g.dispose();
+      this.tab().picture(to);
+   }
+
+   public synchronized void choose(BrowserTab t) {
+      this.load();
+      int i = this.tabs.indexOf(t);
+      if (i < 0 || i == this.now) {
+         return;
+      }
+
+      this.leave();
+      this.now = i;
+      this.arrive();
+   }
+
+   private void leave() {
+      this.left = this.url();
+      this.leftAt = System.currentTimeMillis();
+   }
+
+   private void arrive() {
+      this.stay++;
+      PhonePage page = this.page();
+      if (page != null && !this.url().isEmpty()) {
+         page.navigate(this.url());
+      }
+
+      this.keep();
+   }
+
+   /** A new empty tab after the others; the last one if there are too many. */
+   public synchronized void newTab() {
+      this.load();
+      int empty = -1;
+      for (int i = 0; i < this.tabs.size(); i++) {
+         empty = this.tabs.get(i).url().isEmpty() ? i : empty;
+      }
+
+      if (empty < 0 && this.tabs.size() >= MOST_TABS) {
+         return;
+      }
+
+      this.leave();
+      if (empty < 0) {
+         this.tabs.add(new BrowserTab("", ""));
+      }
+
+      this.now = empty < 0 ? this.tabs.size() - 1 : empty;
+      this.stay++;
+      this.keep();
+   }
+
+   /** The way back is in what it returns. */
+   public synchronized Runnable closeTab(BrowserTab t) {
+      this.load();
+      int i = this.tabs.indexOf(t);
+      if (i < 0) {
+         return null;
+      }
+
+      boolean shown = i == this.now;
+      if (shown) {
+         this.leave();
+      }
+
+      this.tabs.remove(i);
+      if (this.tabs.isEmpty()) {
+         this.tabs.add(new BrowserTab("", ""));
+      }
+
+      if (i < this.now || this.now >= this.tabs.size()) {
+         this.now = Math.max(0, this.now - 1);
+      }
+
+      if (shown) {
+         this.arrive();
+      } else {
+         this.keep();
+      }
+
+      return () -> {
+         synchronized (this) {
+            this.tabs.add(Math.min(i, this.tabs.size()), t);
+            if (i <= this.now) {
+               this.now++;
+            }
+
+            this.keep();
+         }
+      };
+   }
+
+   public synchronized boolean canBack() {
+      return this.tab().canBack();
+   }
+
+   public synchronized boolean canForward() {
+      return this.tab().canForward();
+   }
+
+   /** One page back (-1) or forward (1) in this tab. */
+   public synchronized void move(int by) {
+      PhonePage page = this.page();
+      BrowserTab t = this.tab();
+      if (page == null || !(by < 0 ? t.canBack() : t.canForward())) {
+         return;
+      }
+
+      String to = t.move(by, by < 0 ? page.canBack() : page.canForward(), this.stay);
+      if (to != null) {
+         page.navigate(to);
+      } else if (by < 0) {
+         page.back();
+      } else {
+         page.forward();
+      }
+   }
+
+   // ------------------------------------------------------------------ where one has been
+
+   private synchronized List<Visit> visits() {
+      this.load();
+      return this.visits;
+   }
+
+   /** The newest first. */
+   public synchronized List<Visit> history() {
+      return List.copyOf(this.visits());
+   }
+
+   public synchronized Runnable forget(Visit v) {
+      List<Visit> before = this.history();
+      this.visits.remove(v);
+      this.keep();
+      return () -> this.remember(before);
+   }
+
+   public synchronized Runnable forgetAll() {
+      List<Visit> before = this.history();
+      this.visits.clear();
+      this.keep();
+      return () -> this.remember(before);
+   }
+
+   private synchronized void remember(List<Visit> before) {
+      List<Visit> all = new ArrayList<>(this.visits());
+      before.stream().filter(v -> !all.contains(v)).forEach(all::add);
+      all.sort(Comparator.comparingLong(Visit::at).reversed());
+      this.visits = all;
+      this.keep();
    }
 
    /** The app went out of sight. */
@@ -116,13 +378,13 @@ public final class PhoneBrowser {
       return this.keeper.page();
    }
 
-   /** Something was opened since the game started. */
+   /** This tab shows a page. */
    public boolean visited() {
-      return !this.url.isEmpty();
+      return !this.url().isEmpty();
    }
 
    public String url() {
-      return this.url;
+      return this.tab().url();
    }
 
    /** Opens what was typed: an address, or a search for anything else. */
@@ -132,7 +394,7 @@ public final class PhoneBrowser {
          return;
       }
 
-      this.url = to;
+      this.tab().see(to, "", true, this.stay);
       PhonePage page = this.page();
       if (page != null) {
          page.navigate(to);
@@ -215,7 +477,7 @@ public final class PhoneBrowser {
       return this.clearing;
    }
 
-   /** Closes the page and removes cookies and everything else sites kept. Bookmarks stay. */
+   /** Closes all tabs and removes cookies and everything else sites kept. Bookmarks and the history stay. */
    public void clear() {
       if (this.clearing) {
          return;
@@ -223,7 +485,15 @@ public final class PhoneBrowser {
 
       this.clearing = true;
       this.keeper.close();
-      this.url = "";
+      synchronized (this) {
+         this.load();
+         this.tabs.clear();
+         this.tabs.add(new BrowserTab("", ""));
+         this.now = 0;
+         this.stay++;
+         this.keep();
+      }
+
       Thread.ofPlatform().daemon(true).name("ossphone-browser-clear").start(() -> {
          try {
             if (HelperProcess.MAC && SystemWeb.usable()) {

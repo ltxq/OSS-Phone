@@ -24,7 +24,10 @@ public final class OssPhone implements ClientModInitializer {
    public static KeyMapping holdKey;
    /** Not set until the player chooses keys for them. */
    public static KeyMapping answerKey;
+   public static KeyMapping backKey;
    public static KeyMapping hangUpKey;
+   /** Answers the message that just came in, right in its notification. */
+   public static KeyMapping replyKey;
    public static KeyMapping zoomKey;
    public static KeyMapping rotateKey;
    public static final GameDevice DEVICE = new GameDevice();
@@ -41,12 +44,17 @@ public final class OssPhone implements ClientModInitializer {
       Keys.RIGHT = InputConstants.KEY_RIGHT;
       Keys.UP = InputConstants.KEY_UP;
       Keys.DOWN = InputConstants.KEY_DOWN;
+      Keys.HOME = InputConstants.KEY_HOME;
+      Keys.END = InputConstants.KEY_END;
+      Keys.DELETE = InputConstants.KEY_DELETE;
       openKey = Mc.key("key.ossphone.open", InputConstants.KEY_Y);
       holdKey = Mc.key("key.ossphone.hold", InputConstants.KEY_J);
       zoomKey = Mc.key("key.ossphone.zoom", InputConstants.KEY_Z);
       rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
+      backKey = Mc.key("key.ossphone.back", InputConstants.UNKNOWN.getValue());
       answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
       hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.UNKNOWN.getValue());
+      replyKey = Mc.key("key.ossphone.reply", InputConstants.KEY_RETURN);
       Device.set(DEVICE);
       dev.ossphone.os.icons.AppIcons.warm();
       ClientTickEvents.END_CLIENT_TICK.register(OssPhone::tick);
@@ -59,10 +67,17 @@ public final class OssPhone implements ClientModInitializer {
    }
 
    /** Keys while no screen is open (the phone screen handles them itself while it is open). */
+   private static int ticks;
+
    private static void tick(Minecraft mc) {
       DEVICE.tick(mc);
       if (mc.player != null && dev.ossphone.os.icons.AppIcons.ahead()) {
          PhoneRenderer.os().warm();
+      }
+
+      if (mc.player != null && ++ticks % 5 == 0) {
+         dev.ossphone.os.Reminders.gameTick(dev.ossphone.game.ScreenAlerts::remind);
+         dev.ossphone.maps.Places.tick(dev.ossphone.game.ScreenAlerts::remind);
       }
 
       try {
@@ -80,6 +95,17 @@ public final class OssPhone implements ClientModInitializer {
 
       while (hangUpKey.consumeClick()) {
          dev.ossphone.comms.Comms.get().hangUp();
+      }
+
+      while (replyKey.consumeClick()) {
+         if (Mc.screen() == null) {
+            if (dev.ossphone.game.ScreenAlerts.canReply()) {
+               Mc.setScreen(new dev.ossphone.ui.ReplyScreen());
+            } else if (PhoneRenderer.state().held() && PhoneRenderer.os().canReply()) {
+               openPhone(mc);
+               PhoneRenderer.os().post(PhoneRenderer.os()::reply);
+            }
+         }
       }
 
       while (openKey.consumeClick()) {
@@ -100,7 +126,13 @@ public final class OssPhone implements ClientModInitializer {
 
       while (rotateKey.consumeClick()) {
          if (Mc.screen() == null && PhoneRenderer.state().held()) {
-            PhoneRenderer.os().toggleLandscape();
+            PhoneRenderer.os().post(PhoneRenderer.os()::toggleLandscape);
+         }
+      }
+
+      while (backKey.consumeClick()) {
+         if (Mc.screen() == null && PhoneRenderer.state().held()) {
+            PhoneRenderer.turnOver();
          }
       }
 

@@ -17,7 +17,8 @@ import javax.swing.*;
 /** The phone in a window of its own, without Minecraft, to try an app. See simulate.sh. Not part of the mod. */
 public class Simulator extends JPanel {
    private static final Map<Integer, Integer> KEYS = Map.ofEntries(Map.entry(KeyEvent.VK_LEFT, Keys.LEFT), Map.entry(KeyEvent.VK_RIGHT, Keys.RIGHT), Map.entry(KeyEvent.VK_UP, Keys.UP),
-      Map.entry(KeyEvent.VK_DOWN, Keys.DOWN), Map.entry(KeyEvent.VK_SPACE, Keys.SPACE), Map.entry(KeyEvent.VK_ENTER, Keys.ENTER), Map.entry(KeyEvent.VK_BACK_SPACE, Keys.BACKSPACE));
+      Map.entry(KeyEvent.VK_DOWN, Keys.DOWN), Map.entry(KeyEvent.VK_SPACE, Keys.SPACE), Map.entry(KeyEvent.VK_ENTER, Keys.ENTER), Map.entry(KeyEvent.VK_BACK_SPACE, Keys.BACKSPACE),
+      Map.entry(KeyEvent.VK_HOME, Keys.HOME), Map.entry(KeyEvent.VK_END, Keys.END), Map.entry(KeyEvent.VK_DELETE, Keys.DELETE));
    /** The keys that move the player, also as they come out of a Thai keyboard. */
    private static final Map<Integer, String> WALK = Map.of(Keys.UP, "wW\u0e44\"", Keys.LEFT, "aA\u0e1f\u0e24", Keys.DOWN, "sS\u0e2b\u0e06", Keys.RIGHT, "dD\u0e01\u0e0f");
    private static Path home;
@@ -57,7 +58,26 @@ public class Simulator extends JPanel {
          wear(picture("entity/player/wide/steve"));
       }
 
+      friends(home.resolve("friends"));
       SwingUtilities.invokeAndWait(() -> open(args.length > 1 ? args[1] : null));
+   }
+
+   /** Two friends who are not there, so that chats and the inbox of TokTok can be tried. What is sent to them waits. */
+   private static void friends(Path dir) throws Exception {
+      var store = new dev.ossphone.comms.CommsStore(dir);
+      if (store.contacts().isEmpty()) {
+         var alex = java.util.UUID.randomUUID();
+         store.ensure(alex, "Alex (demo)");
+         store.ensure(java.util.UUID.randomUUID(), "Mint (demo)");
+         var add = store.getClass().getDeclaredMethod("addTheirs", java.util.UUID.class, String.class, String.class, long.class, dev.ossphone.comms.CommsStore.Photo.class, String.class);
+         add.setAccessible(true);
+         add.invoke(store, alex, "demo1", "Look at this one!", System.currentTimeMillis() - 60_000L, null, null);
+         add.invoke(store, alex, "demo2", "https://www.tiktok.com/@tiktok/video/7106594312292453675", System.currentTimeMillis() - 50_000L, null, null);
+      }
+
+      var field = dev.ossphone.comms.Comms.class.getDeclaredField("store");
+      field.setAccessible(true);
+      field.set(dev.ossphone.comms.Comms.get(), store);
    }
 
    /** The demo device, plus pictures from the Minecraft jar on the class path. */
@@ -271,11 +291,13 @@ public class Simulator extends JPanel {
             Simulator.this.requestFocusInWindow();
             this.mouseMoved(e);
             if (SwingUtilities.isRightMouseButton(e)) {
-               Simulator.this.os.secondaryClick();
+               Simulator.this.post(os -> os.secondaryClick());
                return;
             }
 
-            Simulator.this.os.press(Simulator.this.mx, Simulator.this.my);
+            float x = Simulator.this.mx;
+            float y = Simulator.this.my;
+            Simulator.this.post(os -> os.press(x, y));
          }
 
          @Override
@@ -284,7 +306,9 @@ public class Simulator extends JPanel {
                return;
             }
 
-            Simulator.this.os.release(Simulator.this.mx, Simulator.this.my);
+            float x = Simulator.this.mx;
+            float y = Simulator.this.my;
+            Simulator.this.post(os -> os.release(x, y));
          }
 
          @Override
@@ -294,7 +318,9 @@ public class Simulator extends JPanel {
                return;
             }
 
-            Simulator.this.os.drag(Simulator.this.mx, Simulator.this.my);
+            float x = Simulator.this.mx;
+            float y = Simulator.this.my;
+            Simulator.this.post(os -> os.drag(x, y));
          }
 
          @Override
@@ -321,7 +347,10 @@ public class Simulator extends JPanel {
 
          @Override
          public void mouseWheelMoved(MouseWheelEvent e) {
-            Simulator.this.os.scroll(Simulator.this.mx, Simulator.this.my, -e.getPreciseWheelRotation());
+            float x = Simulator.this.mx;
+            float y = Simulator.this.my;
+            double by = -e.getPreciseWheelRotation();
+            Simulator.this.post(os -> os.scroll(x, y, by));
          }
       };
       this.addMouseListener(mouse);
@@ -332,7 +361,7 @@ public class Simulator extends JPanel {
          public void focusLost(FocusEvent e) {
             if (Simulator.this.locked) {
                // The window went to the back: the game waits.
-               Simulator.this.os.back();
+               Simulator.this.post(os -> os.back());
             }
 
             Simulator.this.letGo();
@@ -342,15 +371,34 @@ public class Simulator extends JPanel {
          @Override
          public void keyPressed(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
-               Simulator.this.os.back();
-            } else if (Simulator.this.os.wantsKeys() && walk(e) != null) {
+               Simulator.this.post(os -> os.back());
+            } else if (Simulator.this.os.walked() && walk(e) != null) {
                // Held keys repeat.
                int code = walk(e);
                if (Simulator.this.held.add(code)) {
-                  Simulator.this.os.held(code, true);
+                  Simulator.this.post(os -> os.held(code, true));
+               }
+            } else if (e.isControlDown() || e.isMetaDown()) {
+               int code = switch (e.getKeyCode()) {
+                  case KeyEvent.VK_C -> Keys.COPY;
+                  case KeyEvent.VK_X -> Keys.CUT;
+                  case KeyEvent.VK_A -> Keys.ALL;
+                  default -> 0;
+               };
+               if (code != 0) {
+                  Simulator.this.post(os -> os.key(code));
+               } else if (e.getKeyCode() == KeyEvent.VK_V) {
+                  try {
+                     String text = (String)Toolkit.getDefaultToolkit().getSystemClipboard().getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+                     Simulator.this.post(os -> os.pasted(text));
+                  } catch (Exception x) {
+                     // Nothing to paste.
+                  }
                }
             } else if (KEYS.containsKey(e.getKeyCode())) {
-               Simulator.this.os.key(KEYS.get(e.getKeyCode()));
+               int code = KEYS.get(e.getKeyCode());
+               boolean chosen = e.isShiftDown() && code != Keys.ENTER && code != Keys.SPACE && code != Keys.BACKSPACE && code != Keys.DELETE;
+               Simulator.this.post(os -> os.key(chosen ? code | Keys.SHIFTED : code));
             }
          }
 
@@ -358,14 +406,14 @@ public class Simulator extends JPanel {
          public void keyReleased(KeyEvent e) {
             Integer code = walk(e);
             if (code != null && Simulator.this.held.remove(code)) {
-               Simulator.this.os.held(code, false);
+               Simulator.this.post(os -> os.held(code, false));
             }
          }
 
          @Override
          public void keyTyped(KeyEvent e) {
-            if (!Simulator.this.os.wantsKeys() && e.getKeyChar() >= ' ' && e.getKeyChar() != 127) {
-               Simulator.this.os.typed(String.valueOf(e.getKeyChar()));
+            if (!e.isControlDown() && !e.isMetaDown() && !Simulator.this.os.walked() && e.getKeyChar() >= ' ' && e.getKeyChar() != 127) {
+               Simulator.this.post(os -> os.typed(String.valueOf(e.getKeyChar())));
             }
          }
       });
@@ -384,11 +432,16 @@ public class Simulator extends JPanel {
       }
 
       Integer code = KEYS.get(k);
-      return code == null || code == Keys.ENTER || code == Keys.BACKSPACE ? null : code;
+      return code == null || code != Keys.LEFT && code != Keys.RIGHT && code != Keys.UP && code != Keys.DOWN && code != Keys.SPACE ? null : code;
+   }
+
+   /** As in the mod: the window does not wait for the picture that is being painted. */
+   private void post(java.util.function.Consumer<PhoneOS> input) {
+      this.os.post(() -> input.accept(this.os));
    }
 
    private void letGo() {
-      this.held.forEach(code -> this.os.held(code, false));
+      this.held.forEach(code -> this.post(os -> os.held(code, false)));
       this.held.clear();
    }
 
@@ -434,6 +487,7 @@ public class Simulator extends JPanel {
          }
 
          // Before every picture the phone is asked whether anything changed. Music goes on only while it is.
+         this.os.takeInput();
          this.os.stateHash();
          Graphics2D g = upright.createGraphics();
          try {

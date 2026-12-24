@@ -1,6 +1,8 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.maps.Places;
 import dev.ossphone.os.Device;
+import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
@@ -9,20 +11,113 @@ import dev.ossphone.os.WeatherLook;
 import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.util.List;
 
-/** The weather where the player stands, in the game. */
+/** The weather in the game: where the player stands, and at the pins of Maps. */
 public final class WeatherApp implements PhoneApp {
    private static final Color CARD = new Color(255, 255, 255, 34);
    private static final Color DIM = new Color(255, 255, 255, 150);
 
+   private final Hits hits = new Hits();
+   /** The pin that is shown, or null: where the player is. */
+   private Places.Place place;
+   private boolean listing;
+   private float scrollY;
+
+   private void list(Graphics2D g, PhoneOS os) {
+      g.setColor(Color.BLACK);
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      List<Places.Place> pins = Places.all();
+      this.scrollY = Math.max(0.0F, Math.min(this.scrollY, 186.0F + (pins.size() + 1) * 132.0F - 1040.0F));
+      float y = 186.0F - this.scrollY;
+      this.card(g, os, y, "My Location", Device.get().world(), null);
+      for (Places.Place p : pins) {
+         y += 132.0F;
+         if (y > 40.0F && y < PhoneOS.H) {
+            this.card(g, os, y, p.name, Places.weather(p), p);
+         }
+      }
+
+      if (pins.isEmpty()) {
+         Ui.center(g, os.fonts.regular(18.0F), DIM, "Pins you put in Maps show here.", PhoneOS.W * 0.5F, y + 176.0F);
+      }
+
+      g.setColor(Color.BLACK);
+      g.fillRect(0, 0, PhoneOS.W, 172);
+      Ui.largeTitle(g, os, "Weather", 150.0F, Color.WHITE);
+   }
+
+   private void card(Graphics2D g, PhoneOS os, float y, String name, Device.World w, Places.Place p) {
+      float cw = PhoneOS.W - Ui.MARGIN * 2.0F;
+      java.awt.Font nf = os.fonts.thaiBold(26.0F);
+      if (w == null) {
+         g.setColor(new Color(44, 44, 46));
+         g.fill(Ui.round(Ui.MARGIN, y, cw, 118.0F, 20.0F));
+         Ui.text(g, nf, Color.WHITE, Ui.fit(g, nf, name, cw - 40.0F), Ui.MARGIN + 18.0F, y + 40.0F);
+         Ui.text(g, os.fonts.regular(18.0F), DIM, "Go near it once to see its weather.", Ui.MARGIN + 18.0F, y + 98.0F);
+         return;
+      }
+
+      g.setPaint(new GradientPaint(0.0F, y, WeatherLook.top(w), 0.0F, y + 118.0F, WeatherLook.bottom(w)));
+      g.fill(Ui.round(Ui.MARGIN, y, cw, 118.0F, 20.0F));
+      Ui.text(g, nf, Color.WHITE, Ui.fit(g, nf, name, cw - 150.0F), Ui.MARGIN + 18.0F, y + 40.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Color.WHITE, Ui.fit(g, os.fonts.regular(17.0F), w.biome() + (p != null && !w.dimension().equals(Device.get().world().dimension()) ? ", " + w.dimension() : ""), cw - 150.0F), Ui.MARGIN + 18.0F, y + 64.0F);
+      Ui.text(g, os.fonts.semibold(18.0F), Color.WHITE, WeatherLook.label(w), Ui.MARGIN + 18.0F, y + 100.0F);
+      Ui.right(g, os.fonts.light(62.0F), Color.WHITE, w.tempC() + "\u00b0", PhoneOS.W - Ui.MARGIN - 14.0F, y + 66.0F);
+      WeatherLook.glyph(w).draw(g, PhoneOS.W - Ui.MARGIN - 34.0F, y + 94.0F, 28.0F, WeatherLook.glyphColor(w));
+      this.hits.add(0.0F, y, PhoneOS.W, 126.0F, () -> {
+         this.place = p;
+         this.listing = false;
+      });
+   }
+
+   @Override
+   public boolean press(float x, float y, PhoneOS os) {
+      return this.hits.press(x, y) && false;
+   }
+
+   @Override
+   public void scroll(float x, float y, double amount, PhoneOS os) {
+      this.scrollY -= (float)amount * 90.0F;
+      this.hits.bump();
+   }
+
+   @Override
+   public boolean back(PhoneOS os) {
+      if (!this.listing && this.place == null) {
+         return false;
+      }
+
+      this.listing = !this.listing;
+      this.place = null;
+      this.hits.bump();
+      return true;
+   }
+
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
-      Device.World w = Device.get().world();
+      this.hits.clear();
+      if (this.place != null && !Places.all().contains(this.place)) {
+         this.place = null;
+      }
+
+      if (this.listing) {
+         this.list(g, os);
+         return;
+      }
+
+      Device.World w = this.place == null ? null : Places.weather(this.place);
+      if (w == null) {
+         this.place = null;
+         w = Device.get().world();
+      }
+
       g.setPaint(new GradientPaint(0.0F, 0.0F, WeatherLook.top(w), 0.0F, PhoneOS.H, WeatherLook.bottom(w)));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       float cx = PhoneOS.W * 0.5F;
-      Ui.center(g, os.fonts.semibold(16.0F), Color.WHITE, "MY LOCATION", cx, 112.0F);
-      Ui.center(g, os.fonts.regular(36.0F), Color.WHITE, w.biome(), cx, 156.0F);
+      Ui.center(g, os.fonts.semibold(16.0F), Color.WHITE, this.place == null ? "MY LOCATION" : w.biome().toUpperCase(java.util.Locale.ROOT), cx, 112.0F);
+      java.awt.Font bf = os.fonts.thai(36.0F);
+      Ui.center(g, bf, Color.WHITE, Ui.fit(g, bf, this.place == null ? w.biome() : this.place.name, PhoneOS.W - 60.0F), cx, 156.0F);
       Ui.center(g, os.fonts.light(120.0F), Color.WHITE, w.tempC() + "°", cx + 18.0F, 276.0F);
       Ui.center(g, os.fonts.semibold(22.0F), DIM, WeatherLook.label(w), cx, 310.0F);
       Ui.center(g, os.fonts.semibold(22.0F), Color.WHITE, "H:" + (w.tempC() + 4) + "°  L:" + (w.tempC() - 6) + "°", cx, 340.0F);
@@ -37,7 +132,7 @@ public final class WeatherApp implements PhoneApp {
 
       for (int i = 0; i < 6; i++) {
          long ticks = (w.dayTicks() + i * 1000L) % 24000L;
-         Device.World at = new Device.World(w.condition(), temp(w, ticks), w.biome(), w.dimension(), ticks, w.day(), w.x(), w.y(), w.z(), w.yaw(), w.player());
+         Device.World at = new Device.World(w.condition(), i == 0 ? w.tempC() : temp(w, ticks), w.biome(), w.dimension(), ticks, w.day(), w.x(), w.y(), w.z(), w.yaw(), w.player());
          float x = Ui.MARGIN + 10.0F + colW * (i + 0.5F);
          String hour = i == 0 ? "Now" : String.format("%02d", (ticks + 6000L) % 24000L / 1000L);
          Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, hour, x, y + 86.0F);
@@ -54,8 +149,10 @@ public final class WeatherApp implements PhoneApp {
       this.tile(g, os, Ui.MARGIN, y, tw, "POSITION", w.x() + ", " + w.z(), "Height " + w.y());
       this.tile(g, os, Ui.MARGIN + tw + 16.0F, y, tw, "FEELS LIKE", (w.tempC() - (w.condition().equals("Clear") ? 0 : 3)) + "°", w.condition().equals("Clear") ? "Similar to the actual temperature." : "Wet weather makes it feel colder.");
       Icons.LIST.draw(g, PhoneOS.W - 44.0F, 1012.0F, 24.0F, Color.WHITE);
-      g.setColor(Color.WHITE);
-      g.fill(new java.awt.geom.Ellipse2D.Float(PhoneOS.W * 0.5F - 4.0F, 1008.0F, 8.0F, 8.0F));
+      this.hits.add(PhoneOS.W - 90.0F, 976.0F, 90.0F, 64.0F, () -> {
+         this.listing = true;
+         this.scrollY = 0.0F;
+      });
    }
 
    private String summary(Device.World w) {
@@ -97,7 +194,7 @@ public final class WeatherApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      return Device.get().world().hashCode();
+      return (Device.get().world().hashCode() * 31 + Device.get().storm()) * 31 + this.hits.revision();
    }
 
    @Override

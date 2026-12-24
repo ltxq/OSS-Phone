@@ -84,7 +84,60 @@ public final class Stage extends Workshop {
 
    /** The island can be shown. */
    public static boolean ready() {
-      return Island.HERE.ready();
+      if (!Island.HERE.ready()) {
+         return false;
+      }
+
+      synchronized (Stage.class) {
+         if (rehearsal == null) {
+            rehearsal = dev.ossphone.os.Aside.later(() -> {
+               rehearse();
+               return true;
+            });
+            // The first of them would hold up the picture in which golf is chosen.
+            dev.ossphone.os.Aside.later(() -> {
+               for (Hole.Course c : Hole.Course.values()) {
+                  for (int i = 0; i < 3; i++) {
+                     Hole.of(c, i);
+                  }
+               }
+
+               return true;
+            });
+         }
+
+         return rehearsal.isDone();
+      }
+   }
+
+   private static java.util.concurrent.CompletableFuture<Boolean> rehearsal;
+
+   /**
+    * Java is slow at whatever it does for the first time: the first pictures took a quarter of a second each. So they are
+    * painted small and unseen, while the loading page shows.
+    */
+   private static void rehearse() {
+      try {
+         Stage s = new Stage(128, 273, 1.0);
+         long end = System.nanoTime() + 600_000_000L;
+         for (int i = 0; i < 40 && System.nanoTime() < end; i++) {
+            s.island(null, i * 0.1, 0.1);
+            s.image();
+         }
+
+         for (Sport sport : new Sport[]{Sport.BOWLING, Sport.ARCHERY, Sport.TENNIS}) {
+            Match m = Match.of(sport, Match.Rival.BOT, 1, "", true, 5L);
+            end = System.nanoTime() + 250_000_000L;
+            for (int i = 0; i < 20 && System.nanoTime() < end; i++) {
+               m.tick(0.03);
+               m.events.clear();
+               s.play(m, i * 0.03, 0.03);
+               s.image();
+            }
+         }
+      } catch (RuntimeException e) {
+         // Then the first pictures take longer.
+      }
    }
 
    /** What a place's sign points at. */
@@ -219,7 +272,8 @@ public final class Stage extends Workshop {
          }
       }
 
-      this.clouds(at == null ? 58.0 : 70.0, now);
+      // From above they lay over the island: there one looks through them.
+      this.clouds(at == null ? 58.0 : 70.0, now, at == null ? 6 : 0);
       this.breeze(this.eyeX + Math.sin(this.yaw) * 14.0, this.eyeZ + Math.cos(this.yaw) * 14.0, land::height, 2.6, 0.9);
       this.sparks(dt);
    }

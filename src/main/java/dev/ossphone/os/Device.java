@@ -26,6 +26,29 @@ public interface Device {
 
    World world();
 
+   /** What the weather of a place comes from: its name, its warmth (as the game counts it), if it rains there at all and if that is snow. */
+   record Climate(String biome, float warm, boolean wet, boolean snows) {
+      public static int temp(float warm, boolean night, boolean clear) {
+         return Math.round(Math.max(-20.0F, Math.min(42.0F, -12.0F + warm * 30.0F))) + (night ? -4 : 0) + (clear ? 0 : -3);
+      }
+
+      /** The weather there now. {@code storm}: see {@link Device#storm}; 0 for another dimension. */
+      public World at(World here, int storm, String dimension, int x, int y, int z) {
+         String condition = storm == 0 || !this.wet ? "Clear" : storm == 2 ? "Thunder" : this.snows ? "Snow" : "Rain";
+         return new World(condition, temp(this.warm, here.night(), condition.equals("Clear")), this.biome, dimension, here.dayTicks(), here.day(), x, y, z, here.yaw(), here.player());
+      }
+   }
+
+   /** Null where the game has nothing loaded now. */
+   default Climate climate(int x, int y, int z) {
+      return null;
+   }
+
+   /** 0 no rain in this dimension, 1 rain, 2 thunder; it may still be dry where the player stands. */
+   default int storm() {
+      return 0;
+   }
+
    /**
     * Top-down colors (ARGB) of the ground around (cx, cz), cols x rows cells of `scale` blocks each.
     * Ground the game has loaded is read as it is now, the rest from the saved map; ground never seen is 0.
@@ -191,12 +214,16 @@ public interface Device {
       return Holder.device;
    }
 
-   /** The key the player set for "answer" or "hangup", or null if none is set. */
+   /** Opens the window in which the phone gets its case, stickers and strap. */
+   default void decorate() {
+   }
+
+   /** The key the player set for "answer", "hangup" or "reply", or null if none is set. */
    default String callKey(String what) {
       return null;
    }
 
-   /** The next key pressed becomes the key for "answer" or "hangup" (Escape: no key). Null: not waiting any more. */
+   /** The next key pressed becomes the key for "answer", "hangup" or "reply" (Escape: no key). Null: not waiting any more. */
    default void askCallKey(String what) {
    }
 

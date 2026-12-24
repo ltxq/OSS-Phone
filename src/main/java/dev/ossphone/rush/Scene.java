@@ -493,6 +493,12 @@ public abstract class Scene {
 
    /** The game's own clouds: square and flat, drifting to the side. */
    protected void clouds(double high, double now) {
+      this.clouds(high, now, 0);
+   }
+
+   /** {@code sheer}: how much of what is behind them shows, 0 to 8. */
+   protected void clouds(double high, double now, int sheer) {
+      this.sheer(sheer);
       Tex t = this.tex("environment/clouds");
       this.r.fog(this.haze, 150.0F, 330.0F);
       double drift = now * 0.9;
@@ -507,7 +513,11 @@ public abstract class Scene {
                continue;
             }
 
-            this.face("#FFFFFF", 0.93, true, x0, y, z0, x0 + CLOUD, y, z0, x0 + CLOUD, y, z0 + CLOUD, x0, y, z0 + CLOUD, 1.0, 1.0);
+            if (sheer == 0 || this.eyeY <= y + 4.0F) {
+               // Seen through, only one of the two may show.
+               this.face("#FFFFFF", 0.93, true, x0, y, z0, x0 + CLOUD, y, z0, x0 + CLOUD, y, z0 + CLOUD, x0, y, z0 + CLOUD, 1.0, 1.0);
+            }
+
             if (this.eyeY > y + 4.0F) {
                this.face("#FFFFFF", 1.0, true, x0, y + 4.0F, z0, x0 + CLOUD, y + 4.0F, z0, x0 + CLOUD, y + 4.0F, z0 + CLOUD, x0, y + 4.0F, z0 + CLOUD, 1.0, 1.0);
             }
@@ -524,6 +534,7 @@ public abstract class Scene {
          }
       }
 
+      this.sheer(0);
       this.r.fog(this.haze, this.hazeFrom, this.hazeTo);
    }
 

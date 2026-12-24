@@ -201,11 +201,9 @@ public final class Comms {
          this.prove();
       }
 
-      this.pool.tick();
-      this.chess.tick();
-      this.sports.tick();
+      this.tickGames();
       dev.ossphone.game.Quiet.tick(mc);
-      dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body()));
+      dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body(), n.with()));
 
       if (this.airTicks % 100 == 0) {
          this.sessions.forEach(this::checkAccount);
@@ -231,6 +229,26 @@ public final class Comms {
       if (this.call == CallState.OUTGOING && now - this.callBegan > NO_ANSWER_MS) {
          this.say("No answer");
          this.js("pp.hangup");
+      }
+   }
+
+   private static final java.util.concurrent.ExecutorService GAMES = java.util.concurrent.Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).name("OSS Phone games").factory());
+   private final java.util.concurrent.atomic.AtomicBoolean ticking = new java.util.concurrent.atomic.AtomicBoolean();
+
+   /** Not on the game's thread: a match is locked while the phone paints it. */
+   private void tickGames() {
+      if (this.ticking.compareAndSet(false, true)) {
+         GAMES.execute(() -> {
+            try {
+               this.pool.tick();
+               this.chess.tick();
+               this.sports.tick();
+            } catch (RuntimeException | LinkageError e) {
+               LOGGER.warn("OSS Phone: a game with a friend failed", e);
+            } finally {
+               this.ticking.set(false);
+            }
+         });
       }
    }
 
@@ -289,7 +307,9 @@ public final class Comms {
 
       VideoQuality q = VideoQuality.now();
       // Front camera: the character drawn on its own (the game view stays as it is); back camera: the game view.
-      java.awt.image.BufferedImage view = Device.get().viewfinder();
+      // Behind the player is not what the player sees.
+      Scenery around = this.frontCam ? scenery() : null;
+      java.awt.image.BufferedImage view = this.frontCam && dev.ossphone.render.SelfieCam.latest() != null ? null : Device.get().viewfinder();
       java.awt.image.BufferedImage face = null;
       if (this.frontCam) {
          dev.ossphone.render.SelfieCam.request();
@@ -307,7 +327,7 @@ public final class Comms {
       java.awt.image.BufferedImage faceNow = face;
       Thread.ofVirtual().start(() -> {
          try {
-            java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, view, dev.ossphone.OssConfig.get().blurBackground(), q) : portrait(view, q);
+            java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, around, q) : portrait(view, q);
             this.localPreview = frame;
             LocalHttp http = this.http;
             if (http != null && this.camOn) {
@@ -338,13 +358,12 @@ public final class Comms {
       VideoQuality q = VideoQuality.now();
       dev.ossphone.render.SelfieCam.request();
       java.awt.image.BufferedImage face = dev.ossphone.render.SelfieCam.latest();
-      // The back camera of a call has the game's view for itself.
-      java.awt.image.BufferedImage view = sending ? null : Device.get().viewfinder();
+      Scenery around = scenery();
       if (face != null && face != this.triedOf && this.trying.compareAndSet(false, true)) {
          this.triedOf = face;
          Thread.ofVirtual().start(() -> {
             try {
-               this.tried = selfieFrame(face, view, dev.ossphone.OssConfig.get().blurBackground(), q);
+               this.tried = selfieFrame(face, around, q);
             } finally {
                this.trying.set(false);
             }
@@ -356,10 +375,37 @@ public final class Comms {
 
    /** How tall a picture of the game's view a call needs now: behind the player's own picture it may be a blur. */
    public int viewHeight() {
-      return this.frontCam && dev.ossphone.OssConfig.get().blurBackground() ? VideoQuality.LOW.h : VideoQuality.now().h;
+      return this.frontCam ? VideoQuality.LOW.h : VideoQuality.now().h;
    }
 
-   private record Behind(java.awt.image.BufferedImage of, boolean blur, VideoQuality q, int[] pixels) {
+   /** What goes behind the player: a picture, and by how much of its height it has moved to the left since. */
+   record Scenery(java.awt.image.BufferedImage image, float moved, boolean blur) {
+   }
+
+   /** The client thread: the world behind the player. */
+   private static Scenery scenery() {
+      var mc = Minecraft.getInstance();
+      boolean blur = dev.ossphone.OssConfig.get().blurBackground();
+      if (mc.player == null) {
+         return new Scenery(null, 0.0F, blur);
+      }
+
+      if (!dev.ossphone.render.BehindCam.works()) {
+         // Only its colours are right then, so no more is shown of it.
+         return new Scenery(Device.get().viewfinder(), 0.0F, true);
+      }
+
+      var look = dev.ossphone.render.BehindCam.look();
+      if (look == null) {
+         return new Scenery(null, 0.0F, blur);
+      }
+
+      // Turned since: the picture moves along until the next one is there.
+      double by = Math.max(-40.0, Math.min(40.0, Math.IEEEremainder(dev.ossphone.render.BehindCam.yaw(mc.player) - look.yaw(), 360.0)));
+      return new Scenery(look.image(), (float)(Math.tan(Math.toRadians(by)) * 0.5 / Math.tan(Math.toRadians(look.view() * 0.5))), blur);
+   }
+
+   private record Behind(java.awt.image.BufferedImage of, boolean blur, VideoQuality q, int w, int[] pixels) {
    }
 
    /** The surroundings change less often than the player's picture in front of them. */
@@ -369,23 +415,28 @@ public final class Comms {
       return ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
    }
 
-   /** The character in front of the surroundings, the other way round as in a mirror. */
-   static java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, java.awt.image.BufferedImage around, boolean blur, VideoQuality q) {
+   /** The character in front of what is behind it, as others see it: not turned over. */
+   static java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, Scenery around, VideoQuality q) {
       Behind b = behind;
-      if (b == null || b.of != around || b.blur != blur || b.q != q) {
-         b = new Behind(around, blur, q, pixels(surroundings(around, blur, q)));
+      if (b == null || b.of != around.image || b.blur != around.blur || b.q != q) {
+         java.awt.image.BufferedImage wide = surroundings(around.image, around.blur, q);
+         b = new Behind(around.image, around.blur, q, wide.getWidth(), pixels(wide));
          behind = b;
       }
 
       java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(q.w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
       int[] to = pixels(out);
-      System.arraycopy(b.pixels, 0, to, 0, to.length);
+      int from = Math.max(0, Math.min(b.w - q.w, (b.w - q.w) / 2 + Math.round(around.moved * q.h)));
+      for (int y = 0; y < q.h; y++) {
+         System.arraycopy(b.pixels, y * b.w + from, to, y * q.w, q.w);
+      }
+
       if (face.getWidth() == q.w && face.getHeight() == q.h) {
          // Every pixel is the player's or it is not: no need to mix.
-         int[] from = pixels(face);
+         int[] mine = pixels(face);
          for (int i = 0; i < to.length; i++) {
-            if (from[i] < 0) {
-               to[i] = from[i] & 0xFFFFFF;
+            if (mine[i] < 0) {
+               to[i] = mine[i] & 0xFFFFFF;
             }
          }
       } else {
@@ -397,25 +448,28 @@ public final class Comms {
       return out;
    }
 
+   /** As high as the call's picture, and at least as wide. */
    private static java.awt.image.BufferedImage surroundings(java.awt.image.BufferedImage around, boolean blur, VideoQuality q) {
-      java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(q.w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      int w = around == null ? q.w : Math.max(q.w, Math.round((float)around.getWidth() * q.h / around.getHeight()));
+      java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
       java.awt.Graphics2D g = out.createGraphics();
       if (around == null) {
          g.setPaint(new java.awt.GradientPaint(0, 0, new java.awt.Color(120, 168, 255), 0, q.h, new java.awt.Color(70, 110, 60)));
-         g.fillRect(0, 0, q.w, q.h);
+         g.fillRect(0, 0, w, q.h);
       } else {
-         java.awt.image.BufferedImage view = portrait(around, blur ? VideoQuality.LOW : q);
+         java.awt.image.BufferedImage view = around;
          if (blur) {
             // Shrink a lot, then stretch back up.
-            java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(27, 48, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            int sw = Math.max(1, Math.round(48.0F * w / q.h));
+            java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(sw, 48, java.awt.image.BufferedImage.TYPE_INT_RGB);
             java.awt.Graphics2D sg = small.createGraphics();
-            sg.drawImage(view.getScaledInstance(27, 48, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
+            sg.drawImage(view.getScaledInstance(sw, 48, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
             sg.dispose();
             view = small;
-            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
          }
 
-         g.drawImage(view, q.w, 0, -q.w, q.h, null);
+         g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+         g.drawImage(view, 0, 0, w, q.h, null);
       }
 
       g.dispose();
@@ -964,8 +1018,8 @@ public final class Comms {
             }
 
             CommsStore.Photo photo = PhotoPost.read(d);
-            if (this.store.addTheirs(peer, msgId, photo == null ? text : photo.secs > 0 ? "Voice message" : "Photo", d.get("at").getAsLong(), photo) && photo == null) {
-               this.notifyChat(peer, text);
+            if (this.store.addTheirs(peer, msgId, photo == null ? text : photo.secs > 0 ? "Voice message" : "Photo", d.get("at").getAsLong(), photo, photo == null ? cover(d, text) : null) && photo == null) {
+               this.notifyChat(peer, isClip(text) ? "Sent a clip" : text);
             }
 
             if (photo != null && this.store.lacksPhoto(peer, msgId)) {
@@ -1068,6 +1122,11 @@ public final class Comms {
 
    private void checkVerified(UUID peer, Session s) {
       if (s.verified || s.theirKey == null || !s.proofOk) {
+         return;
+      }
+
+      if (this.store.blocked(peer)) {
+         this.js("pp.verified", id(peer), false);
          return;
       }
 
@@ -1334,6 +1393,11 @@ public final class Comms {
          d.add(voice ? "voice" : "photo", PhotoPost.describe(m.photo));
       }
 
+      if (m.cover != null) {
+         // Older versions show the link.
+         d.addProperty("cover", m.cover);
+      }
+
       d.addProperty("at", m.at);
       this.sendData(to, d);
       this.store.setStatus(to, m.id, CommsStore.SENT);
@@ -1578,24 +1642,29 @@ public final class Comms {
 
    /** About a message: nothing if the player is looking at that very chat. */
    private void notifyChat(UUID with, String body) {
-      if (!(PhoneRenderer.state().held() && PhoneRenderer.os().showing("messages") && with.equals(dev.ossphone.os.apps.MessagesApp.reading()))) {
-         this.notifyPhone("messages", this.store.name(with), body);
+      if (!(PhoneRenderer.state().held() && dev.ossphone.os.apps.MessagesApp.looksAt(PhoneRenderer.os(), with))) {
+         this.notifyPhone("messages", this.store.name(with), body, with);
       }
    }
 
    private void notifyPhone(String app, String title, String body) {
+      this.notifyPhone(app, title, body, null);
+   }
+
+   /** {@code with}: whose message it is, who can be answered right there. */
+   private void notifyPhone(String app, String title, String body, UUID with) {
       try {
-         if (dev.ossphone.game.Quiet.holds(app, title, body)) {
+         if (dev.ossphone.game.Quiet.holds(app, title, body, with)) {
             return;
          }
 
          if (dev.ossphone.game.ScreenAlerts.on()) {
-            dev.ossphone.game.ScreenAlerts.show(title, body);
+            dev.ossphone.game.ScreenAlerts.show(title, body, with);
             dev.ossphone.os.Device.get().alert(app);
             return;
          }
 
-         PhoneRenderer.os().notify(app, title, body);
+         PhoneRenderer.os().notify(app, title, body, with);
       } catch (RuntimeException | LinkageError ignored) {
       }
    }
@@ -1631,6 +1700,12 @@ public final class Comms {
    public void addByName(String name, Consumer<String> done) {
       String wanted = name.strip();
       Minecraft mc = Minecraft.getInstance();
+      if (!mc.isSameThread()) {
+         // The list of players belongs to the game's thread.
+         mc.execute(() -> this.addByName(name, done));
+         return;
+      }
+
       if (mc.getConnection() != null) {
          for (PlayerInfo p : mc.getConnection().getOnlinePlayers()) {
             if (p.getProfile().name().equalsIgnoreCase(wanted)) {
@@ -1742,6 +1817,11 @@ public final class Comms {
 
       if (this.net != Net.ONLINE) {
          this.say("You're offline — calls need the internet");
+         return;
+      }
+
+      if (this.store.blocked(id)) {
+         this.say("Unblock " + this.store.name(id) + " first");
          return;
       }
 
@@ -1927,7 +2007,46 @@ public final class Comms {
          return;
       }
 
-      CommsStore.Message m = this.store.addMine(to, text.strip());
+      this.goOut(to, this.store.addMine(to, text.strip()));
+   }
+
+   /** Sends a link to a clip; {@code cover}: how it looks, or null. The clip itself plays from the web on the other side. */
+   public void sendClip(UUID to, String link, java.awt.image.BufferedImage cover) {
+      if (this.store == null || !isClip(link)) {
+         return;
+      }
+
+      String small = null;
+      try {
+         // It has to fit into one message, together with the rest.
+         for (float q = 0.75F; cover != null && small == null && q > 0.1F; q -= 0.15F) {
+            byte[] data = Pictures.jpeg(Pictures.fit(cover, 236), q);
+            small = data.length <= MAX_COVER / 4 * 3 ? java.util.Base64.getEncoder().encodeToString(data) : null;
+         }
+      } catch (java.io.IOException | RuntimeException e) {
+         LOGGER.warn("OSS Phone: a clip goes without its cover", e);
+      }
+
+      this.goOut(to, this.store.addClip(to, link, small));
+   }
+
+   private static final int MAX_COVER = 9000;
+
+   private static boolean isClip(String text) {
+      return text.strip().equals(dev.ossphone.tiktok.TikTokApp.findLink(text));
+   }
+
+   /** Only with a link, and only what can be a small picture. */
+   private static String cover(JsonObject d, String text) {
+      if (!isClip(text) || !d.has("cover") || !d.get("cover").isJsonPrimitive()) {
+         return null;
+      }
+
+      String c = d.get("cover").getAsString();
+      return c.length() <= MAX_COVER + 4 && c.matches("[A-Za-z0-9+/]+={0,2}") ? c : null;
+   }
+
+   private void goOut(UUID to, CommsStore.Message m) {
       if (this.verified(to)) {
          this.sendMessage(to, m);
       } else if (this.net == Net.ONLINE) {
@@ -1976,9 +2095,31 @@ public final class Comms {
       }
    }
 
+   /** Blocked: they can neither call nor write, and are not told. */
+   public void block(UUID id, boolean on) {
+      if (this.store == null) {
+         return;
+      }
+
+      UUID now = this.store.now(id);
+      this.store.block(id, on);
+      this.sessions.remove(now);
+      if (on) {
+         if (now.equals(this.callPeer)) {
+            this.hangUp();
+         }
+
+         this.js("pp.verified", id(now), false);
+      } else if (this.net == Net.ONLINE) {
+         this.js("pp.open", this.at(id));
+      }
+
+      this.revision.incrementAndGet();
+   }
+
    /** Tries to reach a contact now (after adding them, or to send what waits). */
    public void reach(UUID id) {
-      if (this.net == Net.ONLINE && !this.verified(id)) {
+      if (this.net == Net.ONLINE && !this.verified(id) && !this.store.blocked(id)) {
          this.js("pp.open", this.at(id));
       }
    }

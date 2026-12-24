@@ -33,6 +33,9 @@ public final class MusicPlayer {
 
    public enum Repeat { OFF, ALL, ONE }
 
+   /** OWN: as the player put them. */
+   public enum Sort { OWN, TITLE, ARTIST }
+
    /** A song of the list. */
    public static final class Song {
       private final int id;
@@ -62,6 +65,11 @@ public final class MusicPlayer {
       float volume = 1.0F;
       boolean shuffle;
       Repeat repeat = Repeat.ALL;
+      Sort sort = Sort.OWN;
+      /** All songs in the player's own order; new ones follow. */
+      List<String> order = new ArrayList<>();
+      /** Names and the files in them, in order. */
+      java.util.Map<String, List<String>> playlists = new java.util.LinkedHashMap<>();
    }
 
    private static final Logger LOGGER = LoggerFactory.getLogger("ossphone-music");
@@ -91,6 +99,8 @@ public final class MusicPlayer {
    private long pausedNanos;
    private int badInRow;
    private List<Song> order = List.of();
+   /** The playlist that plays, or null for all songs. */
+   private volatile String from;
    private volatile BufferedImage cover;
    private volatile int revision;
 
@@ -122,6 +132,9 @@ public final class MusicPlayer {
                   if (read != null && read.songs != null && read.hidden != null) {
                      this.saved = read;
                      this.saved.repeat = read.repeat == null ? Repeat.ALL : read.repeat;
+                     this.saved.sort = read.sort == null ? Sort.OWN : read.sort;
+                     this.saved.order = read.order == null ? new ArrayList<>() : read.order;
+                     this.saved.playlists = read.playlists == null ? new java.util.LinkedHashMap<>() : read.playlists;
                   }
                }
             } catch (IOException | RuntimeException e) {
@@ -189,7 +202,9 @@ public final class MusicPlayer {
                }
             }
 
-            this.songs = List.copyOf(now);
+            synchronized (this.lock) {
+               this.songs = this.sorted(now);
+            }
          } catch (IOException | RuntimeException e) {
             LOGGER.warn("Could not look for songs", e);
          } finally {
@@ -221,11 +236,191 @@ public final class MusicPlayer {
       this.scan();
    }
 
-   /** Takes a song off the list. The file stays. */
-   public void remove(Song song) {
+   private List<Song> sorted(List<Song> all) {
+      List<Song> out = new ArrayList<>(all);
+      Comparator<Song> title = Comparator.comparing(s -> s.title, String.CASE_INSENSITIVE_ORDER);
+      switch (this.saved().sort) {
+         case TITLE -> out.sort(title);
+         // Those without one at the end.
+         case ARTIST -> out.sort(Comparator.comparing((Song s) -> s.artist.isEmpty()).thenComparing(s -> s.artist, String.CASE_INSENSITIVE_ORDER).thenComparing(title));
+         default -> {
+            java.util.Map<String, Integer> at = new java.util.HashMap<>();
+            this.saved().order.forEach(f -> at.putIfAbsent(f, at.size()));
+            out.sort(Comparator.comparingInt(s -> at.getOrDefault(s.file.toString(), Integer.MAX_VALUE)));
+         }
+      }
+
+      return List.copyOf(out);
+   }
+
+   public Sort sort() {
+      return this.saved().sort;
+   }
+
+   public void sort(Sort by) {
+      synchronized (this.lock) {
+         this.saved().sort = by;
+         this.songs = this.sorted(this.songs);
+      }
+
+      this.save();
+      this.revision++;
+   }
+
+   // ------------------------------------------------------------------ playlists
+
+   public List<String> playlists() {
+      synchronized (this.lock) {
+         return List.copyOf(this.saved().playlists.keySet());
+      }
+   }
+
+   /** Songs of a playlist, or all of them for null. */
+   public List<Song> songs(String playlist) {
+      if (playlist == null) {
+         return this.songs;
+      }
+
+      synchronized (this.lock) {
+         List<String> files = this.saved().playlists.get(playlist);
+         if (files == null) {
+            return List.of();
+         }
+
+         java.util.Map<String, Song> known = new java.util.HashMap<>();
+         this.songs.forEach(s -> known.put(s.file.toString(), s));
+         return files.stream().map(known::get).filter(java.util.Objects::nonNull).toList();
+      }
+   }
+
+   /** False if there is one of that name. */
+   public boolean create(String playlist) {
+      synchronized (this.lock) {
+         if (playlist.isBlank() || this.saved().playlists.putIfAbsent(playlist, new ArrayList<>()) != null) {
+            return false;
+         }
+      }
+
+      this.changed();
+      return true;
+   }
+
+   /** False if there is another one of that name. */
+   public boolean rename(String playlist, String to) {
+      synchronized (this.lock) {
+         java.util.Map<String, List<String>> all = this.saved().playlists;
+         if (to.isBlank() || all.containsKey(to) || !all.containsKey(playlist)) {
+            return false;
+         }
+
+         java.util.Map<String, List<String>> next = new java.util.LinkedHashMap<>();
+         all.forEach((k, v) -> next.put(k.equals(playlist) ? to : k, v));
+         this.saved().playlists = next;
+         if (playlist.equals(this.from)) {
+            this.from = to;
+         }
+      }
+
+      this.changed();
+      return true;
+   }
+
+   /** Deletes a playlist, not its songs. The way back is in what it returns. */
+   public Runnable delete(String playlist) {
+      java.util.Map<String, List<String>> before;
+      synchronized (this.lock) {
+         before = this.saved().playlists;
+         java.util.Map<String, List<String>> next = new java.util.LinkedHashMap<>(before);
+         next.remove(playlist);
+         this.saved().playlists = next;
+      }
+
+      this.changed();
+      return () -> {
+         synchronized (this.lock) {
+            this.saved().playlists = before;
+         }
+
+         this.changed();
+      };
+   }
+
+   /** Puts a song at the end of a playlist, once. */
+   public void put(String playlist, Song song) {
+      synchronized (this.lock) {
+         List<String> files = this.saved().playlists.get(playlist);
+         if (files != null && !files.contains(song.file.toString())) {
+            files.add(song.file.toString());
+         }
+      }
+
+      this.changed();
+   }
+
+   public Runnable takeOut(String playlist, Song song) {
+      String file = song.file.toString();
+      int at;
+      synchronized (this.lock) {
+         List<String> files = this.saved().playlists.get(playlist);
+         at = files == null ? -1 : files.indexOf(file);
+         if (at >= 0) {
+            files.remove(at);
+         }
+      }
+
+      this.changed();
+      return () -> {
+         synchronized (this.lock) {
+            List<String> files = this.saved().playlists.get(playlist);
+            if (files != null && at >= 0 && !files.contains(file)) {
+               files.add(Math.min(at, files.size()), file);
+            }
+         }
+
+         this.changed();
+      };
+   }
+
+   /** Puts a song where another one is now, in a playlist or (null) among all songs. */
+   public void move(String playlist, Song song, Song to) {
+      synchronized (this.lock) {
+         List<String> files;
+         if (playlist == null) {
+            files = new ArrayList<>(this.songs.stream().map(s -> s.file.toString()).toList());
+         } else {
+            files = this.saved().playlists.get(playlist);
+         }
+
+         if (files == null || !files.contains(song.file.toString()) || !files.contains(to.file.toString())) {
+            return;
+         }
+
+         int at = files.indexOf(to.file.toString());
+         files.remove(song.file.toString());
+         files.add(at, song.file.toString());
+         if (playlist == null) {
+            this.saved().order = files;
+            this.saved().sort = Sort.OWN;
+            this.songs = this.sorted(this.songs);
+         }
+      }
+
+      this.changed();
+   }
+
+   private void changed() {
+      this.save();
+      this.revision++;
+   }
+
+   /** Takes a song off the list. The file stays. The way back is in what it returns. */
+   public Runnable remove(Song song) {
+      List<Song> before = this.songs;
+      boolean listed;
       synchronized (this.lock) {
          String s = song.file.toString();
-         if (!this.saved().songs.remove(s)) {
+         listed = this.saved().songs.remove(s);
+         if (!listed) {
             this.saved().hidden.add(s);
          }
 
@@ -242,6 +437,23 @@ public final class MusicPlayer {
 
       this.save();
       this.revision++;
+      return () -> {
+         synchronized (this.lock) {
+            this.saved().hidden.remove(song.file.toString());
+            if (listed) {
+               this.saved().songs.add(song.file.toString());
+            }
+
+            if (!this.songs.contains(song)) {
+               List<Song> back = new ArrayList<>(this.songs);
+               back.add(Math.max(0, Math.min(before.indexOf(song), back.size())), song);
+               this.songs = List.copyOf(back);
+               this.saved().order = new ArrayList<>(back.stream().map(o -> o.file.toString()).toList());
+            }
+         }
+
+         this.changed();
+      };
    }
 
    public List<Song> songs() {
@@ -256,6 +468,12 @@ public final class MusicPlayer {
    // ------------------------------------------------------------------ playing
 
    public void play(Song song) {
+      this.play(song, null);
+   }
+
+   /** Plays it, and then what follows it in that playlist (null: in all songs). */
+   public void play(Song song, String playlist) {
+      this.from = playlist;
       this.badInRow = 0;
       this.start(song, 0.0, true);
    }
@@ -413,7 +631,11 @@ public final class MusicPlayer {
 
    /** The order to play in: the list, or shuffled once and kept. */
    private List<Song> order() {
-      List<Song> all = this.songs;
+      List<Song> all = this.songs(this.from);
+      if (all.isEmpty()) {
+         all = this.songs;
+      }
+
       if (!this.saved().shuffle) {
          return all;
       }

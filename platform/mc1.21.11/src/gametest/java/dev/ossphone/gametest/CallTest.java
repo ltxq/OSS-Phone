@@ -98,7 +98,7 @@ public class CallTest extends PhoneTest {
       this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
       this.ctx.waitTicks(20);
       this.app("settings");
-      this.tap(256.0F, 934.0F + 58.0F * 0.5F);
+      this.tap(256.0F, 992.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("sounds_main");
       this.heard.clear();
@@ -302,7 +302,7 @@ public class CallTest extends PhoneTest {
       this.unlock();
       this.app("settings");
       this.key(InputConstants.KEY_Z, 30);
-      this.tap(256.0F, 934.0F + 58.0F * 0.5F);
+      this.tap(256.0F, 992.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("sounds_with_mic");
       this.check("the microphone rests while its page is closed", !(Boolean)field(Comms.class, Comms.get(), "micOpen"));

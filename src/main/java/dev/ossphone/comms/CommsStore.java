@@ -32,6 +32,12 @@ public final class CommsStore {
       public String newKey;
       /** The key was shown to belong to the owner of the Minecraft account (see {@link AccountProof}). */
       public boolean account;
+      /** What the player calls them, only here; null: by their own name. */
+      public String nick;
+
+      public String shown() {
+         return this.nick != null ? this.nick : this.name;
+      }
    }
 
    public static final class Call {
@@ -51,6 +57,8 @@ public final class CommsStore {
       public int status;
       /** Null for text. */
       public Photo photo;
+      /** With a link to a clip: a very small JPEG of it in Base64, or null. */
+      public String cover;
       /** What each side put on the message (one emoji), or null. */
       public String myMark;
       public String theirMark;
@@ -78,6 +86,10 @@ public final class CommsStore {
       List<Call> calls = new ArrayList<>();
       /** Ids a server without account checks gave to players, and the ids their phones really have. */
       Map<String, String> moved = new LinkedHashMap<>();
+      /** Who may not call or write any more, and by which name they were known. */
+      Map<String, String> blocked = new LinkedHashMap<>();
+      /** Messages that were deleted: they do not come back if they are sent again. */
+      List<String> gone = new ArrayList<>();
    }
 
    private final Path dir;
@@ -112,6 +124,14 @@ public final class CommsStore {
          if (this.book.moved == null) {
             this.book.moved = new LinkedHashMap<>();
          }
+
+         if (this.book.blocked == null) {
+            this.book.blocked = new LinkedHashMap<>();
+         }
+
+         if (this.book.gone == null) {
+            this.book.gone = new ArrayList<>();
+         }
       }
 
       return this.book;
@@ -130,7 +150,7 @@ public final class CommsStore {
 
    public synchronized List<Contact> contacts() {
       List<Contact> list = new ArrayList<>(this.book().contacts);
-      list.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name));
+      list.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.shown(), b.shown()));
       return list;
    }
 
@@ -258,7 +278,7 @@ public final class CommsStore {
 
    public synchronized String name(UUID id) {
       Contact c = this.contact(id);
-      return c != null ? c.name : id.toString().substring(0, 8);
+      return c != null ? c.shown() : id.toString().substring(0, 8);
    }
 
    synchronized void setKey(UUID id, String key, boolean replace) {
@@ -310,9 +330,48 @@ public final class CommsStore {
       return this.book().contacts.stream().anyMatch(c -> !c.uuid.equals(s) && c.name.equalsIgnoreCase(name));
    }
 
-   public synchronized void remove(UUID id) {
-      String s = this.now(id).toString();
-      this.book().contacts.removeIf(c -> c.uuid.equals(s));
+   /** Returns what brings them back. */
+   public synchronized Runnable remove(UUID id) {
+      Contact c = this.contact(id);
+      this.book().contacts.remove(c);
+      this.saveBook();
+      return () -> {
+         synchronized (this) {
+            if (c != null && this.contact(id) == null) {
+               this.book().contacts.add(c);
+               this.saveBook();
+            }
+         }
+      };
+   }
+
+   /** Blank: their own name again. */
+   public synchronized void nick(UUID id, String to) {
+      Contact c = this.contact(id);
+      if (c != null) {
+         c.nick = to.isBlank() || to.equals(c.name) ? null : to.strip();
+         this.saveBook();
+      }
+   }
+
+   public synchronized boolean blocked(UUID id) {
+      return this.book().blocked.containsKey(this.now(id).toString());
+   }
+
+   /** Ids and names of those who are blocked. */
+   public synchronized Map<UUID, String> blocked() {
+      Map<UUID, String> out = new LinkedHashMap<>();
+      this.book().blocked.forEach((id, name) -> out.put(UUID.fromString(id), name));
+      return out;
+   }
+
+   synchronized void block(UUID id, boolean on) {
+      if (on) {
+         this.book().blocked.put(this.now(id).toString(), this.name(id));
+      } else {
+         this.book().blocked.remove(this.now(id).toString());
+      }
+
       this.saveBook();
    }
 
@@ -322,6 +381,20 @@ public final class CommsStore {
       List<Call> list = new ArrayList<>(this.book().calls);
       list.sort((a, b) -> Long.compare(b.at, a.at));
       return list;
+   }
+
+   /** Takes calls out of the list. Returns what brings them back. */
+   public synchronized Runnable forget(List<Call> which) {
+      List<Call> away = this.book().calls.stream().filter(c -> which.stream().anyMatch(w -> w == c)).toList();
+      this.book().calls.removeAll(away);
+      this.saveBook();
+      return () -> {
+         synchronized (this) {
+            this.book().calls.addAll(away);
+            this.book().calls.sort((a, b) -> Long.compare(a.at, b.at));
+            this.saveBook();
+         }
+      };
    }
 
    synchronized void logCall(UUID id, boolean out, int seconds, boolean missed, boolean video) {
@@ -357,6 +430,7 @@ public final class CommsStore {
          c.text = m.text;
          c.at = m.at;
          c.status = m.status;
+         c.cover = m.cover;
          c.myMark = m.myMark;
          c.theirMark = m.theirMark;
          if (m.photo != null) {
@@ -421,6 +495,58 @@ public final class CommsStore {
 
       ids.sort((a, b) -> Long.compare(this.chat(b).getLast().at, this.chat(a).getLast().at));
       return ids;
+   }
+
+   private static String mark(Message m) {
+      return (m.mine ? "+" : "-") + m.id;
+   }
+
+   /** Takes messages away on this phone only ({@code which} null: the whole chat). Returns what brings them back. */
+   public synchronized Runnable delete(UUID id, Message which) {
+      List<Message> chat = this.chat(id);
+      List<Message> away = chat.stream().filter(m -> which == null || m.mine == which.mine && m.id.equals(which.id)).toList();
+      chat.removeAll(away);
+      List<String> gone = this.book().gone;
+      away.stream().filter(m -> !m.mine).forEach(m -> gone.add(mark(m)));
+      while (gone.size() > 500) {
+         gone.removeFirst();
+      }
+
+      this.saveChat(id);
+      this.saveBook();
+      boolean[] back = new boolean[1];
+      Thread.ofVirtual().start(() -> {
+         try {
+            // As long as it can be undone, their photos and voices stay.
+            Thread.sleep(15_000L);
+            synchronized (this) {
+               if (!back[0]) {
+                  for (Message m : away) {
+                     if (m.photo != null) {
+                        Files.deleteIfExists(this.file(id, m.id, m.photo.secs > 0));
+                     }
+                  }
+               }
+
+               back[0] = true;
+            }
+         } catch (InterruptedException | java.io.IOException e) {
+            Comms.LOGGER.debug("OSS Phone: a photo of a deleted message is still there", e);
+         }
+      });
+      return () -> {
+         synchronized (this) {
+            if (!back[0]) {
+               back[0] = true;
+               List<Message> now = this.chat(id);
+               now.addAll(away);
+               now.sort((a, b) -> Long.compare(a.at, b.at));
+               away.forEach(m -> gone.remove(mark(m)));
+               this.saveChat(id);
+               this.saveBook();
+            }
+         }
+      };
    }
 
    public Path photoFile(UUID id, String msgId) {
@@ -518,6 +644,26 @@ public final class CommsStore {
       return this.addMine(id, text, null, null);
    }
 
+   synchronized Message addClip(UUID id, String link, String cover) {
+      Message m = this.addMine(id, link);
+      m.cover = cover;
+      this.saveChat(id);
+      return m;
+   }
+
+   /** So many friends wrote after that time, and were not answered yet. */
+   public synchronized int since(long at) {
+      int n = 0;
+      for (Contact c : this.book().contacts) {
+         List<Message> chat = this.chat(UUID.fromString(c.uuid));
+         if (!chat.isEmpty() && !chat.getLast().mine && chat.getLast().at > at) {
+            n++;
+         }
+      }
+
+      return n;
+   }
+
    synchronized Message addMine(UUID id, String text, Photo photo, byte[] data) {
       Message m = new Message();
       m.id = Identity.nonce().substring(0, 16);
@@ -540,8 +686,12 @@ public final class CommsStore {
    }
 
    /** False if it was already here (sent again after a lost ack). */
-   synchronized boolean addTheirs(UUID id, String msgId, String text, long at, Photo photo) {
+   synchronized boolean addTheirs(UUID id, String msgId, String text, long at, Photo photo, String cover) {
       List<Message> chat = this.chat(id);
+      if (this.book().gone.contains("-" + msgId)) {
+         return false;
+      }
+
       for (Message m : chat) {
          if (!m.mine && m.id.equals(msgId)) {
             return false;
@@ -555,6 +705,7 @@ public final class CommsStore {
       m.at = Math.min(at, System.currentTimeMillis());
       m.status = DELIVERED;
       m.photo = photo;
+      m.cover = cover;
       chat.add(m);
       this.saveChat(id);
       return true;

@@ -4,7 +4,9 @@
   "key.ossphone.hold": "ถือมือถือเดิน / กลับมาใช้",
   "key.ossphone.rotate": "หมุนมือถือแนวนอน",
   "key.ossphone.zoom": "เอามือถือมาไว้กลางจอ",
+  "key.ossphone.back": "พลิกดูหลังเครื่อง",
   "key.ossphone.answer": "รับสาย",
+  "key.ossphone.reply": "ตอบข้อความที่เพิ่งเข้า",
   "key.ossphone.hangup": "วางสาย / ปฏิเสธสาย",
   "ossphone.screen": "มือถือ"
 }

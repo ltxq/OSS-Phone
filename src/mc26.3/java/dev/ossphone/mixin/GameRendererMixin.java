@@ -42,7 +42,7 @@ public abstract class GameRendererMixin {
       return type.isFirstPerson() || PhoneRenderer.selfieView();
    }
 
-   /** After the hands (and the phone screen) are drawn, the phone body is drawn from its GPU buffer in the same pass. */
+   /** The phone body is drawn from its GPU buffer in the same pass as the hands, before them: a clear case lies over it. */
    @Redirect(
       method = "renderItemInHand",
       at = @At(
@@ -51,8 +51,8 @@ public abstract class GameRendererMixin {
       )
    )
    private void ossphone$drawPhoneBody(com.mojang.renderpearl.api.commands.RenderPass pass, net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame frame) {
-      net.minecraft.client.renderer.feature.FeatureRenderDispatcher.renderAllFeatures(pass, frame);
       PhoneRenderer.drawMesh(pass);
+      net.minecraft.client.renderer.feature.FeatureRenderDispatcher.renderAllFeatures(pass, frame);
    }
 
    @Inject(
@@ -63,6 +63,12 @@ public abstract class GameRendererMixin {
       if (player.firstPersonHandsAndItems == null && PhoneRenderer.selfieView()) {
          PhoneRenderer.submit(new PoseStack(), this.handAndScreenSubmitNodeStorage, null);
       }
+   }
+
+   /** Before the frame: what is behind the player, for the front camera of a video call. */
+   @Inject(method = "update", at = @At("HEAD"))
+   private void ossphone$behind(CallbackInfo ci) {
+      dev.ossphone.render.BehindCam.beforeFrame(net.minecraft.client.Minecraft.getInstance());
    }
 
    /** After the whole frame: the video call's front camera draws the player into its own small picture. */

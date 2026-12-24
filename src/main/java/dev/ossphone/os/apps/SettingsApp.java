@@ -85,7 +85,7 @@ public final class SettingsApp implements PhoneApp {
    // ------------------------------------------------------------ first page and search
 
    /** The rows of the first page, card by card. */
-   private static final String[][] CARDS = {{"look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"about"}};
+   private static final String[][] CARDS = {{"case", "look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"about"}};
    private static final String[] LOOK = {"Light", "Dark", "Automatic"};
    private static final String[] QUIET = {"Off", "On", "In Fights"};
    private float mainScroll;
@@ -101,6 +101,7 @@ public final class SettingsApp implements PhoneApp {
    private static String value(String page) {
       return switch (page) {
          case "look" -> LOOK[cfg().look()];
+         case "case" -> safe(() -> dev.ossphone.cases.Cases.get().look().cased() ? 1 : 0, 0) == 1 ? "On" : "None";
          case "color" -> OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
          case "hand" -> new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
          case "position" -> HoldPage.summary();
@@ -120,8 +121,9 @@ public final class SettingsApp implements PhoneApp {
    }
 
    private static final Find[] FINDS = {
+      new Find("Case & Strap", "cover bumper clear stickers beads charm lanyard string back decorate เคส สติกเกอร์ สายคล้อง ลูกปัด ตกแต่ง หลังเครื่อง", "case", null),
       new Find("Appearance", "dark mode light night theme automatic \u0e42\u0e2b\u0e21\u0e14\u0e21\u0e37\u0e14 \u0e18\u0e35\u0e21 \u0e2a\u0e27\u0e48\u0e32\u0e07 \u0e01\u0e25\u0e32\u0e07\u0e04\u0e37\u0e19", "look", null),
-      new Find("Phone Color", "case frame colour \u0e2a\u0e35\u0e40\u0e04\u0e23\u0e37\u0e48\u0e2d\u0e07 \u0e2a\u0e35\u0e21\u0e37\u0e2d\u0e16\u0e37\u0e2d", "color", null),
+      new Find("Phone Color", "frame colour \u0e2a\u0e35\u0e40\u0e04\u0e23\u0e37\u0e48\u0e2d\u0e07 \u0e2a\u0e35\u0e21\u0e37\u0e2d\u0e16\u0e37\u0e2d", "color", null),
       new Find("Wallpaper", "background picture photo lock home screen \u0e27\u0e2d\u0e25\u0e40\u0e1b\u0e40\u0e1b\u0e2d\u0e23\u0e4c \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07 \u0e23\u0e39\u0e1b", "wallpaper", null),
       new Find("App Icons", "glass craft neon pack \u0e44\u0e2d\u0e04\u0e2d\u0e19", "icons", null),
       new Find("Font", "letters text minecraft \u0e1f\u0e2d\u0e19\u0e15\u0e4c \u0e15\u0e31\u0e27\u0e2d\u0e31\u0e01\u0e29\u0e23", "font", null),
@@ -131,6 +133,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Do Not Disturb", "silence focus quiet dnd fight boss pvp \u0e2b\u0e49\u0e32\u0e21\u0e23\u0e1a\u0e01\u0e27\u0e19 \u0e40\u0e07\u0e35\u0e22\u0e1a", "quiet", null),
       new Find("People Who May Call", "allow contacts do not disturb \u0e2d\u0e19\u0e38\u0e0d\u0e32\u0e15 \u0e42\u0e17\u0e23", "quiet", null),
       new Find("Notifications", "alerts banner messages on screen \u0e41\u0e08\u0e49\u0e07\u0e40\u0e15\u0e37\u0e2d\u0e19", "alerts", null),
+      new Find("Reply Key", "message answer notification keyboard button \u0e1b\u0e38\u0e48\u0e21 \u0e15\u0e2d\u0e1a \u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21", "alerts", null),
       new Find("Answer Key", "call keyboard button accept \u0e1b\u0e38\u0e48\u0e21 \u0e23\u0e31\u0e1a\u0e2a\u0e32\u0e22", "alerts", null),
       new Find("Hang Up Key", "call keyboard button decline end \u0e1b\u0e38\u0e48\u0e21 \u0e27\u0e32\u0e07\u0e2a\u0e32\u0e22", "alerts", null),
       new Find("Sounds & Mic", "volume loud ring vibrate silent \u0e40\u0e2a\u0e35\u0e22\u0e07 \u0e2a\u0e31\u0e48\u0e19", "sounds", "main"),
@@ -166,6 +169,7 @@ public final class SettingsApp implements PhoneApp {
 
    private static Color color(String page) {
       return switch (page) {
+         case "case" -> Ui.PINK;
          case "color" -> Ui.ORANGE;
          case "hand", "angle" -> Ui.BLUE;
          case "position", "alerts" -> Ui.RED;
@@ -180,6 +184,7 @@ public final class SettingsApp implements PhoneApp {
    private static Icons.Glyph glyph(String page) {
       return switch (page) {
          case "look" -> HALF;
+         case "case" -> Icons.HEART;
          case "color" -> Icons.PALETTE;
          case "hand" -> Icons.HAND;
          case "position", "angle" -> Icons.FLIP;
@@ -276,6 +281,11 @@ public final class SettingsApp implements PhoneApp {
    }
 
    private void go(String page, String part) {
+      if (page.equals("case")) {
+         Device.get().decorate();
+         return;
+      }
+
       this.soundsPage.open(part == null ? "main" : part);
       this.page = page;
    }
@@ -613,13 +623,14 @@ public final class SettingsApp implements PhoneApp {
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, screen ? "Calls and messages show at the edge of the" : "Calls and messages show on the phone. It comes", Ui.INSET + 18.0F, y);
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, screen ? "game while the phone is put away." : "up by itself when someone calls.", Ui.INSET + 18.0F, y + 24.0F);
       y += 66.0F;
-      Ui.caption(g, os, "Keys for calls", y, false);
+      Ui.caption(g, os, "Keys", y, false);
       y += 14.0F;
-      Ui.card(g, y, Ui.ROW * 2.0F, Ui.CARD);
+      Ui.card(g, y, Ui.ROW * 3.0F, Ui.CARD);
       this.keyRow(g, os, y, Ui.GREEN, Icons.HANDSET, "Answer", "answer", true);
-      this.keyRow(g, os, y + Ui.ROW, Ui.RED, Icons.HANDSET_DOWN, "Hang Up", "hangup", false);
+      this.keyRow(g, os, y + Ui.ROW, Ui.RED, Icons.HANDSET_DOWN, "Hang Up", "hangup", true);
+      this.keyRow(g, os, y + Ui.ROW * 2.0F, Ui.BLUE, Icons.BUBBLE, "Reply to a New Message", "reply", false);
       boolean asked = Device.get().askedCallKey() != null;
-      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, asked ? "Press the key you want. Esc: no key." : "They work while you play, without the phone.", Ui.INSET + 18.0F, y + Ui.ROW * 2.0F + 32.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, asked ? "Press the key you want. Esc: no key." : "They work while you play, without the phone.", Ui.INSET + 18.0F, y + Ui.ROW * 3.0F + 32.0F);
    }
 
    private void keyRow(Graphics2D g, PhoneOS os, float y, Color color, Icons.Glyph glyph, String title, String what, boolean line) {

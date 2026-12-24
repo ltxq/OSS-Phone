@@ -43,9 +43,9 @@ public final class PhoneRenderer {
       return OS;
    }
 
-   /** True while the phone should replace the item in the given arm. */
+   /** True while the phone should replace the item in the given arm, or both arms are out of the way to decorate it. */
    public static boolean coversArm(boolean rightArm) {
-      return STATE.visible() && rightArm != OssConfig.get().leftHand();
+      return STATE.visible() && (rightArm != OssConfig.get().leftHand() || CaseRender.decorating());
    }
 
    /** While a photo is taken the phone and both hands are hidden. */
@@ -66,12 +66,12 @@ public final class PhoneRenderer {
 
    /** The crosshair is hidden while the phone screen is in use (mouse on the phone), zoomed, or in the selfie view. */
    public static boolean hideCrosshair() {
-      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || selfie || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen);
+      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || selfie || CaseRender.decorating() || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen);
    }
 
    /** The hotbar, hearts and food are hidden while the phone is zoomed: they would cover its bottom end. */
    public static boolean hideHotbar() {
-      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F);
+      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || CaseRender.decorating());
    }
 
    /** The player model should hold the phone up (third person views). In a selfie the arm belongs in the photo too. */
@@ -82,7 +82,7 @@ public final class PhoneRenderer {
    /** The phone in this player's hand as other players see it. */
    public static dev.ossphone.air.Air.Held inHand() {
       OssConfig cfg = OssConfig.get();
-      return new dev.ossphone.air.Air.Held(cfg.leftHand(), OS.rotation() > 0.5F, 0xFF000000 | cfg.frameColor(), 0xFF000000 | cfg.backColor());
+      return new dev.ossphone.air.Air.Held(cfg.leftHand(), OS.rotation() > 0.5F, 0xFF000000 | cfg.frameColor(), 0xFF000000 | cfg.backColor(), dev.ossphone.cases.Cases.get().told());
    }
 
    public static void setBeforePhone(Runnable hook) {
@@ -133,6 +133,29 @@ public final class PhoneRenderer {
    }
 
    private static final HeldItem HELD = new HeldItem();
+   private static final CaseRender CASE = new CaseRender();
+   private static boolean flipped;
+   private static long flippedAt;
+
+   /** Turns the phone round in the hand to look at its back, and back again. */
+   public static void turnOver() {
+      flipped = !flipped;
+   }
+
+   /** Not while its screen is in use, of course. */
+   private static boolean showsBack() {
+      if (!STATE.held || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
+         flipped = false;
+      }
+
+      return flipped;
+   }
+
+   private static void decorated(SubmitNodeCollector queue, Matrix4f projection) {
+      PoseStack pose = CASE.decorated(queue, projection);
+      CANVAS.update(OS, -1000.0F, -1000.0F, 700.0F);
+      submitScreen(pose, queue.order(1));
+   }
 
    private static Hold.Way shaken(Hold.Way way, float by) {
       return by == 0.0F ? way : new Hold.Way(way.x(), way.y(), way.tilt() + by, way.turn(), way.lean(), way.size());
@@ -160,8 +183,14 @@ public final class PhoneRenderer {
          boolean left = cfg.leftHand();
          Matrix4f projection = Mc.handProjection(mc);
          followWay(cfg);
+         if (CaseRender.decorating()) {
+            decorated(queue, projection);
+            return;
+         }
+
          // A shake is a very small tilt to and fro, so the hand shakes along with the phone.
          float shake = dev.ossphone.OssPhone.DEVICE.shaking() * (float)Math.sin(System.nanoTime() / 1.0E9 * 75.0) * 0.7F;
+         HOLD.cover(cfg.cover(false), cfg.cover(true));
          HOLD.solve(shaken(upright, shake), shaken(sideways, shake), OS.rotation(), zoom, left ? -1 : 1, 1.0F / Math.abs(projection.m00()), 1.0F / Math.abs(projection.m11()));
          pose.pushPose();
          pose.translate(0.0F, (raise - 1.0F) * 0.8F, 0.0F);
@@ -174,7 +203,16 @@ public final class PhoneRenderer {
             HELD.submit(pose, queue, lastLight, HOLD, left);
          }
 
-         pose.mulPose(HOLD.phone);
+         long now = System.nanoTime();
+         float flip = CASE.flip(showsBack(), Math.min(0.1F, (now - flippedAt) / 1.0E9F));
+         flippedAt = now;
+         Matrix4f base = new Matrix4f(pose.last().pose());
+         Matrix4f phone = new Matrix4f(HOLD.phone);
+         if (flip > 0.0F) {
+            phone.rotateY((float)Math.PI * flip * (left ? 1.0F : -1.0F));
+         }
+
+         pose.mulPose(phone);
          float screenPixels = rememberProjection(mc, pose);
          CANVAS.update(OS, mouseX, mouseY, screenPixels);
          int light = lastLight;
@@ -182,7 +220,7 @@ public final class PhoneRenderer {
          int back = 0xFF000000 | cfg.backColor();
          // In first person only the front and sides can be seen: the back and the camera (most of the
          // triangles) are skipped. The selfie view looks at the back, so it draws everything.
-         boolean frontOnly = !selfieView();
+         boolean frontOnly = !selfieView() && flip == 0.0F && !leans(phone);
          if (MESH.usable()) {
             // The body lives on the GPU: only its transform is sent, and it is drawn in the hand pass.
             MESH.request(Mc.modelView().mul(pose.last().pose()), !frontOnly, MODEL, frame, back, light);
@@ -222,16 +260,27 @@ public final class PhoneRenderer {
                }
             }
          });
-         queue.submitCustomGeometry(pose, RenderTypes.text(ScreenCanvas.TEXTURE), (entry, vc) -> {
-            for (PhoneModel.ScreenVertex[] tri : MODEL.screenTriangles()) {
-               for (int k = 0; k < 4; k++) {
-                  PhoneModel.ScreenVertex s = tri[Math.min(k, 2)];
-                  screenVertex(vc, entry, s);
-               }
-            }
-         });
+         submitScreen(pose, queue);
+         CASE.hold(base, phone, HOLD, queue, flip > 0.5F, hand != null && !selfieView(), light);
          pose.popPose();
       }
+   }
+
+   /** Its back may be seen past an edge, as in no usual way of holding it. */
+   private static boolean leans(Matrix4f phone) {
+      org.joml.Vector3f eye = new Matrix4f(phone).invert().transformPosition(new org.joml.Vector3f());
+      return eye.z < 0.0F;
+   }
+
+   private static void submitScreen(PoseStack pose, net.minecraft.client.renderer.OrderedSubmitNodeCollector queue) {
+      queue.submitCustomGeometry(pose, RenderTypes.text(ScreenCanvas.TEXTURE), (entry, vc) -> {
+         for (PhoneModel.ScreenVertex[] tri : MODEL.screenTriangles()) {
+            for (int k = 0; k < 4; k++) {
+               PhoneModel.ScreenVertex s = tri[Math.min(k, 2)];
+               screenVertex(vc, entry, s);
+            }
+         }
+      });
    }
 
    private static void screenVertex(VertexConsumer vc, PoseStack.Pose entry, PhoneModel.ScreenVertex s) {
@@ -340,7 +389,7 @@ public final class PhoneRenderer {
 
       public void raise() {
          if (!this.held) {
-            OS.lock();
+            OS.post(OS::lock);
             OS.out(true);
          }
 

@@ -39,6 +39,8 @@ final class KartPages {
    Kart.Model model = Kart.Model.values()[OssConfig.get().kartModel()];
    private boolean auto = OssConfig.get().kartAuto();
    private boolean pulled;
+   /** The player has found out how to steer. */
+   boolean steered;
    private long endAt;
    private double skid;
    private double wrong;
@@ -180,6 +182,7 @@ final class KartPages {
          brake |= this.app.lastY - this.app.pressY > 130.0;
       }
 
+      this.steered |= Math.abs(steer) > 0.2;
       k.steer = steer;
       k.hop = hop;
       k.brake = brake;

@@ -143,7 +143,11 @@ final class CallScreen {
       // Full screen: their picture; while calling out, our own.
       BufferedImage full = active ? theirs : mine;
       if (full != null) {
-         cover(g, full, 0, 0, w, h);
+         if (active) {
+            cover(g, full, 0, 0, w, h);
+         } else {
+            this.own(g, c, full, 0, 0, w, h);
+         }
       } else {
          g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(40, 56, 70), 0.0F, h, new Color(14, 18, 24)));
          g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
@@ -160,7 +164,7 @@ final class CallScreen {
          Shape clip = g.getClip();
          Shape box = Ui.round(px, py, PIP_W, PIP_H, 18.0F);
          g.clip(box);
-         cover(g, mine, px, py, PIP_W, PIP_H);
+         this.own(g, c, mine, px, py, PIP_W, PIP_H);
          g.setClip(clip);
          g.setColor(new Color(255, 255, 255, 90));
          g.setStroke(new BasicStroke(2.0F));
@@ -217,6 +221,18 @@ final class CallScreen {
    }
 
    /** Draws an image to fill the box, cutting off what sticks out (like object-fit: cover). */
+   /** One's own face as in a mirror, as every phone shows it; the friend gets it the right way round. */
+   private void own(Graphics2D g, Comms c, BufferedImage img, float x, float y, float w, float h) {
+      java.awt.geom.AffineTransform was = g.getTransform();
+      if (c.frontCamera()) {
+         g.translate(x * 2.0F + w, 0.0);
+         g.scale(-1.0, 1.0);
+      }
+
+      cover(g, img, x, y, w, h);
+      g.setTransform(was);
+   }
+
    private static void cover(Graphics2D g, BufferedImage img, float x, float y, float w, float h) {
       float iw = img.getWidth();
       float ih = img.getHeight();

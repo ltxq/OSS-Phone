@@ -2,7 +2,10 @@ package dev.ossphone.os.apps;
 
 import dev.ossphone.os.Keys;
 
+import dev.ossphone.os.Device;
+import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
+import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
@@ -18,7 +21,7 @@ import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Calculator that shows the whole expression and respects × ÷ before + −. */
+/** Calculator that shows the whole expression and respects × ÷ before + −; also counts stacks of items and finds the other end of a Nether portal. */
 public final class CalculatorApp implements PhoneApp {
    private static final String BACKSPACE = "⌫";
    private static final String MODE = "mode";
@@ -37,16 +40,385 @@ public final class CalculatorApp implements PhoneApp {
    private String result;
    private String pressedKey = "";
    private int revision;
+   private static final Color GRAY = new Color(150, 150, 155);
+   private static final int KEPT = 60;
+
+   private enum Mode {
+      BASIC, STACKS, PORTAL
+   }
+
+   private record Sum(String text, String result) {
+   }
+
+   private final Hits hits = new Hits();
+   private Mode mode = Mode.BASIC;
+   /** The newest first. */
+   private List<Sum> sums;
+   private boolean listing;
+   private float scrollY;
+   private int stack = 64;
+   /** X and Z as typed. */
+   private final String[] at = {"0", "0"};
+   private int field;
+   private boolean fresh = true;
+   private boolean fromNether;
+
+   private static java.nio.file.Path file() {
+      return Device.get().dataDir().resolve("calculator.txt");
+   }
+
+   private List<Sum> sums() {
+      if (this.sums == null) {
+         List<Sum> read = new ArrayList<>();
+         try {
+            for (String line : java.nio.file.Files.readAllLines(file())) {
+               int i = line.lastIndexOf('=');
+               if (i > 0 && i < line.length() - 1) {
+                  read.add(new Sum(line.substring(0, i), line.substring(i + 1)));
+               }
+            }
+         } catch (java.io.IOException | RuntimeException e) {
+            // None yet.
+         }
+
+         this.sums = read;
+      }
+
+      return this.sums;
+   }
+
+   private void keep(List<Sum> next) {
+      this.sums = next;
+      this.revision++;
+      StringBuilder b = new StringBuilder();
+      for (Sum s : next) {
+         b.append(s.text).append('=').append(s.result).append('\n');
+      }
+
+      try {
+         java.nio.file.Files.createDirectories(file().getParent());
+         java.nio.file.Files.writeString(file(), b.toString());
+      } catch (java.io.IOException | RuntimeException e) {
+         // It stays until the game ends, then.
+      }
+   }
+
+   /** What the display stands for, or null. */
+   private BigDecimal value() {
+      if (this.result != null) {
+         return this.result.equals("Error") ? null : new BigDecimal(this.result);
+      } else if (this.tokens.isEmpty()) {
+         return BigDecimal.ZERO;
+      }
+
+      List<String> t = isOp(this.last()) ? this.tokens.subList(0, this.tokens.size() - 1) : this.tokens;
+      return t.isEmpty() ? BigDecimal.ZERO : evaluate(t);
+   }
+
+   private void copy(PhoneOS os) {
+      String s;
+      if (this.mode == Mode.PORTAL) {
+         s = this.other(0) + " " + this.other(1);
+      } else {
+         BigDecimal v = this.value();
+         if (v == null) {
+            return;
+         }
+
+         s = format(v);
+      }
+
+      Device.get().copy(s);
+      os.undo("Copied " + s, null);
+   }
+
+   private void modes(PhoneOS os) {
+      os.show(new Menu().add(this.mode != Mode.BASIC, "Calculator", Icons.GRID, () -> this.mode(Mode.BASIC)).add(this.mode != Mode.STACKS, "Stacks of Items", Icons.LAYERS, () -> this.mode(Mode.STACKS))
+         .add(this.mode != Mode.PORTAL, "Nether Portal", Icons.GLOBE, () -> this.mode(Mode.PORTAL)), LEFT + 20.0F, 900.0F);
+   }
+
+   private void mode(Mode to) {
+      this.mode = to;
+      this.fresh = true;
+      this.revision++;
+   }
+
+   private void stacks(Graphics2D g, PhoneOS os, String big) {
+      fitText(g, os.fonts.light(84.0F), Color.WHITE, big, 206.0F, 28.0F);
+      BigDecimal v = this.value();
+      float y = 232.0F;
+      Ui.card(g, y, 186.0F, Ui.DARK_CARD);
+      this.hits.hold(0.0F, 130.0F, PhoneOS.W, 290.0F, () -> new Menu().add("Copy", Icons.COPY, () -> this.copy(os)));
+      Ui.text(g, os.fonts.regular(20.0F), GRAY, "One stack is", Ui.INSET + 18.0F, y + 38.0F);
+      int[] sizes = {64, 16, 1};
+      for (int i = 0; i < 3; i++) {
+         float x = PhoneOS.W - Ui.INSET - 196.0F + i * 62.0F;
+         int n = sizes[i];
+         g.setColor(n == this.stack ? OP_KEY : TOP_KEY);
+         g.fill(Ui.round(x, y + 12.0F, 54.0F, 38.0F, 19.0F));
+         Ui.center(g, os.fonts.semibold(19.0F), Color.WHITE, String.valueOf(n), x + 27.0F, y + 38.0F);
+         this.hits.add(x - 4.0F, y, 62.0F, 60.0F, () -> this.stack = n);
+      }
+
+      if (v == null || v.signum() < 0 || v.compareTo(BigDecimal.valueOf(1_000_000_000L)) > 0) {
+         Ui.text(g, os.fonts.regular(22.0F), Color.WHITE, "Type how many items.", Ui.INSET + 18.0F, y + 92.0F);
+         return;
+      }
+
+      // Half an item still needs a whole one.
+      long n = v.setScale(0, java.math.RoundingMode.CEILING).longValueExact();
+      long full = n / this.stack;
+      long rest = n % this.stack;
+      Font f = os.fonts.semibold(24.0F);
+      Ui.text(g, f, Color.WHITE, Ui.fit(g, f, this.stack == 1 ? count(n, "item") : count(full, "stack") + (rest > 0L ? " + " + rest : ""), PhoneOS.W - 90.0F), Ui.INSET + 18.0F, y + 88.0F);
+      long slots = full + (rest > 0L ? 1L : 0L);
+      long boxes = slots / 27L;
+      long left = slots % 27L;
+      Font s = os.fonts.regular(19.0F);
+      Ui.text(g, s, Color.WHITE, count(slots, "slot") + " in all", Ui.INSET + 18.0F, y + 120.0F);
+      Ui.text(g, s, GRAY, "Shulker boxes or chests: " + (boxes == 0L ? "less than 1" : boxes + (left > 0L ? " and " + count(left, "slot") : "")), Ui.INSET + 18.0F, y + 146.0F);
+      Ui.text(g, s, GRAY, "Double chests: " + (slots <= 54L ? "1 is enough" : String.valueOf((slots + 53L) / 54L)), Ui.INSET + 18.0F, y + 172.0F);
+   }
+
+   private static String count(long n, String what) {
+      return String.format(java.util.Locale.ENGLISH, "%,d ", n) + what + (n == 1L ? "" : "s");
+   }
+
+   private long number(int i) {
+      return this.at[i].equals("-") ? 0L : Long.parseLong(this.at[i]);
+   }
+
+   /** The same place on the other side: 8 blocks there are one here. */
+   private long other(int i) {
+      return this.fromNether ? this.number(i) * 8L : Math.floorDiv(this.number(i), 8L);
+   }
+
+   private void portal(Graphics2D g, PhoneOS os) {
+      float half = PhoneOS.W * 0.5F;
+      for (int side = 0; side < 2; side++) {
+         boolean nether = side == 0 == this.fromNether;
+         float y = side == 0 ? 134.0F : 286.0F;
+         g.setColor(nether ? new Color(74, 22, 24) : new Color(22, 58, 38));
+         g.fill(Ui.round(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, 134.0F, 20.0F));
+         Ui.text(g, os.fonts.semibold(19.0F), Color.WHITE, nether ? "Nether" : "Overworld", Ui.INSET + 18.0F, y + 34.0F);
+         for (int i = 0; i < 2; i++) {
+            float x = Ui.INSET + 18.0F + i * 224.0F;
+            Ui.text(g, os.fonts.semibold(20.0F), GRAY, i == 0 ? "X" : "Z", x, y + 94.0F);
+            String s = side == 0 ? this.at[i] : String.valueOf(this.other(i));
+            Font f = os.fonts.regular(40.0F);
+            while (f.getSize2D() > 18.0F && Ui.width(g, f, s) > 176.0F) {
+               f = f.deriveFont(f.getSize2D() - 2.0F);
+            }
+
+            Ui.text(g, f, side == 0 && i == this.field ? OP_KEY : Color.WHITE, s, x + 26.0F, y + 98.0F);
+            if (side == 0) {
+               int which = i;
+               if (i == this.field) {
+                  g.setColor(OP_KEY);
+                  g.fill(Ui.round(x + 26.0F, y + 112.0F, 170.0F, 3.0F, 1.5F));
+               }
+
+               this.hits.add(x - 10.0F, y + 46.0F, 222.0F, 84.0F, () -> {
+                  this.field = which;
+                  this.fresh = true;
+               });
+            } else {
+               this.hits.hold(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, 134.0F, () -> new Menu().add("Copy", Icons.COPY, () -> this.copy(os)));
+            }
+         }
+      }
+
+      g.setColor(OP_KEY);
+      g.fill(new Ellipse2D.Float(half - 25.0F, 252.0F, 50.0F, 50.0F));
+      Icons.ARROW_UP.draw(g, half - 8.0F, 277.0F, 26.0F, Color.WHITE);
+      Icons.ARROW_DOWN.draw(g, half + 8.0F, 277.0F, 26.0F, Color.WHITE);
+      this.hits.add(half - 32.0F, 246.0F, 64.0F, 62.0F, () -> {
+         String x = String.valueOf(this.other(0));
+         this.at[1] = String.valueOf(this.other(1));
+         this.at[0] = x;
+         this.fromNether = !this.fromNether;
+         this.fresh = true;
+      });
+      Ui.right(g, os.fonts.semibold(18.0F), OP_KEY, "I'm here", PhoneOS.W - Ui.INSET - 18.0F, 168.0F);
+      this.hits.add(PhoneOS.W - 150.0F, 134.0F, 150.0F, 46.0F, () -> {
+         Device.World w = Device.get().world();
+         this.fromNether = w.dimension().equals("Nether");
+         this.at[0] = String.valueOf(w.x());
+         this.at[1] = String.valueOf(w.z());
+         this.fresh = true;
+      });
+   }
+
+   /** The keys while a portal is looked for. */
+   private void portalKey(String key) {
+      String now = this.at[this.field];
+      switch (key) {
+         case "AC" -> {
+            this.at[this.field] = "0";
+            this.fresh = true;
+         }
+         case BACKSPACE -> this.at[this.field] = now.length() < 2 || now.length() == 2 && now.startsWith("-") ? "0" : now.substring(0, now.length() - 1);
+         case "+/-", "−" -> this.at[this.field] = now.startsWith("-") ? now.substring(1) : now.equals("0") ? now : "-" + now;
+         case "=" -> {
+            this.field = 1 - this.field;
+            this.fresh = true;
+         }
+         default -> {
+            if (key.length() == 1 && Character.isDigit(key.charAt(0)) && (this.fresh || now.length() < 9)) {
+               this.at[this.field] = this.fresh || now.equals("0") ? key : now + key;
+               this.fresh = false;
+            }
+         }
+      }
+   }
+
+   private void history(Graphics2D g, PhoneOS os) {
+      List<Sum> all = this.sums();
+      float rowH = 88.0F;
+      this.scrollY = Math.max(0.0F, Math.min(this.scrollY, 130.0F + all.size() * rowH - 1030.0F));
+      float y = 130.0F - this.scrollY;
+      Font f = os.fonts.regular(32.0F);
+      for (Sum s : List.copyOf(all)) {
+         if (y > 40.0F && y < PhoneOS.H) {
+            Ui.right(g, os.fonts.regular(19.0F), GRAY, Ui.fit(g, os.fonts.regular(19.0F), s.text, PhoneOS.W - 50.0F), PhoneOS.W - Ui.MARGIN, y + 32.0F);
+            Ui.right(g, f, Color.WHITE, s.result, PhoneOS.W - Ui.MARGIN, y + 68.0F);
+            g.setColor(new Color(56, 56, 58));
+            g.fillRect((int)Ui.MARGIN, (int)(y + rowH) - 1, PhoneOS.W, 1);
+            this.hits.add(0.0F, y, PhoneOS.W, rowH, () -> {
+               this.tokens.clear();
+               this.history = s.text;
+               this.result = s.result;
+               this.tokens.add(s.result);
+               this.listing = false;
+               if (this.mode == Mode.PORTAL) {
+                  this.mode = Mode.BASIC;
+               }
+            });
+            this.hits.hold(0.0F, y, PhoneOS.W, rowH, () -> new Menu().add("Copy", Icons.COPY, () -> {
+               Device.get().copy(s.result);
+               os.undo("Copied " + s.result, null);
+            }).red("Delete", Icons.TRASH, () -> {
+               List<Sum> next = new ArrayList<>(this.sums());
+               next.remove(s);
+               this.swap(os, next, "Deleted");
+            }));
+         }
+
+         y += rowH;
+      }
+
+      if (all.isEmpty()) {
+         Ui.center(g, os.fonts.semibold(23.0F), Color.WHITE, "No History", PhoneOS.W * 0.5F, 480.0F);
+      }
+
+      g.setColor(Color.BLACK);
+      g.fillRect(0, 0, PhoneOS.W, 126);
+      this.hits.add(0.0F, 0.0F, PhoneOS.W, 126.0F, () -> {
+      });
+      Ui.center(g, os.fonts.semibold(21.0F), Color.WHITE, "History", PhoneOS.W * 0.5F, 107.0F);
+      Ui.right(g, os.fonts.semibold(21.0F), OP_KEY, "Done", PhoneOS.W - Ui.MARGIN, 107.0F);
+      this.hits.add(PhoneOS.W - 110.0F, 70.0F, 110.0F, 56.0F, () -> this.listing = false);
+      if (!all.isEmpty()) {
+         Ui.text(g, os.fonts.regular(21.0F), OP_KEY, "Clear", Ui.MARGIN, 107.0F);
+         this.hits.add(0.0F, 70.0F, 110.0F, 56.0F, () -> this.swap(os, new ArrayList<>(), "History cleared"));
+      }
+   }
+
+   private void swap(PhoneOS os, List<Sum> next, String said) {
+      List<Sum> old = this.sums();
+      this.keep(next);
+      os.undo(said, () -> this.keep(old));
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.hits.menu(x, y);
+   }
+
+   @Override
+   public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.listing) {
+         this.scrollY -= (float)amount * 88.0F;
+         this.revision++;
+      }
+   }
+
+   @Override
+   public boolean back(PhoneOS os) {
+      boolean was = this.listing;
+      this.listing = false;
+      this.revision++;
+      return was;
+   }
+
+   @Override
+   public boolean pasted(String text, PhoneOS os) {
+      // "1,234" and "x = 12" are numbers, too.
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile("-?\\d{1,9}(\\.\\d{1,9})?").matcher(text.replaceAll("(?<=\\d),(?=\\d{3})", ""));
+      if (this.listing || !m.find()) {
+         return false;
+      }
+
+      if (this.mode == Mode.PORTAL) {
+         // Two of them: X and Z; three as F3+C and /tp write them: X Y Z.
+         List<String> n = new ArrayList<>();
+         do {
+            n.add(new BigDecimal(m.group()).setScale(0, java.math.RoundingMode.FLOOR).toPlainString());
+         } while (m.find());
+         if (n.size() == 1) {
+            this.at[this.field] = n.get(0);
+         } else {
+            this.at[0] = n.get(0);
+            this.at[1] = n.get(n.size() == 2 ? 1 : 2);
+         }
+
+         this.fresh = true;
+      } else {
+         if (this.result != null) {
+            this.tokens.clear();
+            this.result = null;
+            this.history = "";
+         } else if (!this.tokens.isEmpty() && !isOp(this.last())) {
+            this.tokens.remove(this.tokens.size() - 1);
+         }
+
+         this.tokens.add(m.group());
+      }
+
+      this.revision++;
+      return true;
+   }
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      this.hits.clear();
       g.setColor(Color.BLACK);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      if (this.listing) {
+         this.history(g, os);
+         return;
+      }
+
       Icons.LIST.draw(g, 44.0F, 100.0F, 26.0F, OP_KEY);
+      this.hits.add(0.0F, 66.0F, 90.0F, 64.0F, () -> {
+         this.listing = true;
+         this.scrollY = 0.0F;
+      });
+      if (this.mode != Mode.BASIC) {
+         Ui.center(g, os.fonts.semibold(21.0F), Color.WHITE, this.mode == Mode.STACKS ? "Stacks of Items" : "Nether Portal", PhoneOS.W * 0.5F, 107.0F);
+      }
+
       String big = this.result != null ? this.result : (this.tokens.isEmpty() ? "0" : this.expression());
       String small = this.result != null ? this.history : "";
-      fitText(g, os.fonts.light(104.0F), Color.WHITE, big, TOP - 34.0F, 30.0F);
-      fitText(g, os.fonts.regular(44.0F), new Color(150, 150, 155), small, TOP - 160.0F, 20.0F);
+      if (this.mode == Mode.BASIC) {
+         fitText(g, os.fonts.light(104.0F), Color.WHITE, big, TOP - 34.0F, 30.0F);
+         fitText(g, os.fonts.regular(44.0F), GRAY, small, TOP - 160.0F, 20.0F);
+         this.hits.hold(0.0F, 132.0F, PhoneOS.W, TOP - 142.0F, () -> new Menu().add("Copy", Icons.COPY, () -> this.copy(os)));
+      } else if (this.mode == Mode.STACKS) {
+         this.stacks(g, os, big);
+      } else {
+         this.portal(g, os);
+      }
 
       for (int r = 0; r < 5; r++) {
          for (int c = 0; c < 4; c++) {
@@ -58,11 +430,12 @@ public final class CalculatorApp implements PhoneApp {
                fill = c == 3 ? new Color(252, 200, 140) : fill.brighter().brighter();
             }
 
-            g.setColor(fill);
+            boolean idle = this.mode == Mode.PORTAL && (c == 3 && r < 4 || key.equals("%") || key.equals("."));
+            g.setColor(idle ? Ui.alpha(fill, 90) : fill);
             g.fill(new Ellipse2D.Float(x, y, SIZE, SIZE));
             float cx = x + SIZE * 0.5F;
             float cy = y + SIZE * 0.5F;
-            String label = key.equals("AC") && !this.tokens.isEmpty() && this.result == null ? BACKSPACE : key;
+            String label = key.equals("AC") && (this.mode == Mode.PORTAL ? !this.fresh : !this.tokens.isEmpty() && this.result == null) ? BACKSPACE : key;
             if (label.equals(BACKSPACE)) {
                backspace(g, cx, cy);
             } else if (label.equals(MODE)) {
@@ -168,7 +541,8 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
-      this.pressedKey = this.keyAt(x, y);
+      this.pressedKey = this.listing ? "" : this.keyAt(x, y);
+      this.hits.press(x, y);
       this.revision++;
       return true;
    }
@@ -178,7 +552,11 @@ public final class CalculatorApp implements PhoneApp {
       String key = this.pressedKey;
       this.pressedKey = "";
       if (!key.isEmpty() && key.equals(this.keyAt(x, y))) {
-         this.input(key);
+         if (key.equals(MODE)) {
+            this.modes(os);
+         } else {
+            this.input(key);
+         }
       }
 
       this.revision++;
@@ -186,6 +564,10 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public boolean typed(String text, PhoneOS os) {
+      if (this.listing) {
+         return false;
+      }
+
       String key = switch (text) {
          case "*", "x" -> "×";
          case "/" -> "÷";
@@ -204,8 +586,12 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
-      if (key == Keys.BACKSPACE) {
-         this.input(this.tokens.isEmpty() || this.result != null ? "AC" : BACKSPACE);
+      if (this.listing) {
+         return false;
+      } else if (key == Keys.COPY) {
+         this.copy(os);
+      } else if (key == Keys.BACKSPACE) {
+         this.input(this.mode == Mode.PORTAL ? BACKSPACE : this.tokens.isEmpty() || this.result != null ? "AC" : BACKSPACE);
       } else if (Keys.enter(key)) {
          this.input("=");
       } else {
@@ -225,7 +611,8 @@ public final class CalculatorApp implements PhoneApp {
    }
 
    private void input(String key) {
-      if (key.equals(MODE)) {
+      if (this.mode == Mode.PORTAL) {
+         this.portalKey(key.equals("AC") && !this.fresh ? BACKSPACE : key);
          return;
       }
 
@@ -284,6 +671,11 @@ public final class CalculatorApp implements PhoneApp {
 
                this.history = this.expression();
                this.result = format(evaluate(this.tokens));
+               if (this.tokens.size() > 1 && !this.result.equals("Error")) {
+                  List<Sum> next = new ArrayList<>(this.sums());
+                  next.add(0, new Sum(this.history, this.result));
+                  this.keep(next.size() > KEPT ? new ArrayList<>(next.subList(0, KEPT)) : next);
+               }
             }
          }
          default -> {
@@ -368,7 +760,7 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      return this.revision;
+      return this.revision * 31 + this.hits.revision();
    }
 
    @Override

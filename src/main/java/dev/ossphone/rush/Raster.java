@@ -94,17 +94,24 @@ final class Raster {
       }
 
       this.waiting = 0;
+      together(STRIPS, s -> {
+         int top = this.h * s / STRIPS;
+         int low = this.h * (s + 1) / STRIPS - 1;
+         for (int i = 0; i < many; i++) {
+            Face f = this.faces.get(i);
+            if (f.from <= low && f.to >= top) {
+               this.rows(f, Math.max(top, f.from), Math.min(low, f.to));
+            }
+         }
+      });
+   }
+
+   /** Does the parts 0 to n - 1 on a few threads, and comes back when all are done. */
+   static void together(int n, java.util.function.IntConsumer part) {
       var next = new java.util.concurrent.atomic.AtomicInteger();
       Runnable work = () -> {
-         for (int s = next.getAndIncrement(); s < STRIPS; s = next.getAndIncrement()) {
-            int top = this.h * s / STRIPS;
-            int low = this.h * (s + 1) / STRIPS - 1;
-            for (int i = 0; i < many; i++) {
-               Face f = this.faces.get(i);
-               if (f.from <= low && f.to >= top) {
-                  this.rows(f, Math.max(top, f.from), Math.min(low, f.to));
-               }
-            }
+         for (int s = next.getAndIncrement(); s < n; s = next.getAndIncrement()) {
+            part.accept(s);
          }
       };
       var hands = new java.util.ArrayList<java.util.concurrent.Future<?>>();

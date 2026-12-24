@@ -53,6 +53,26 @@ public final class Pictures {
       }
    }
 
+   /** A picture that came along with a message; null if it is none, or larger than it may be. */
+   public static BufferedImage small(byte[] data, int side) {
+      try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+         Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+         if (!readers.hasNext()) {
+            return null;
+         }
+
+         ImageReader r = readers.next();
+         try {
+            r.setInput(in);
+            return !r.getFormatName().equalsIgnoreCase("jpeg") || r.getWidth(0) > side || r.getHeight(0) > side ? null : r.read(0);
+         } finally {
+            r.dispose();
+         }
+      } catch (IOException | RuntimeException e) {
+         return null;
+      }
+   }
+
    /** Our own small pictures, with what is see-through in them; null if it is none. */
    static BufferedImage whole(byte[] png) {
       Picture p = read(png);

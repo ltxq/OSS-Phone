@@ -388,6 +388,95 @@ public final class Icons {
       g.setColor(Color.WHITE);
       g.fill(new Ellipse2D.Float(cx - size * 0.13F, cy - size * 0.29F, size * 0.26F, size * 0.26F));
    };
+   public static final Glyph COPY = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.085F));
+      g.draw(Ui.round(cx - size * 0.16F, cy - size * 0.16F, size * 0.54F, size * 0.6F, size * 0.1F));
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx - size * 0.32F, cy + size * 0.18F);
+      p.lineTo(cx - size * 0.38F, cy + size * 0.18F);
+      p.lineTo(cx - size * 0.38F, cy - size * 0.42F);
+      p.lineTo(cx + size * 0.16F, cy - size * 0.42F);
+      p.lineTo(cx + size * 0.16F, cy - size * 0.32F);
+      g.draw(p);
+   };
+   public static final Glyph FOLDER = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.085F));
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx - size * 0.44F, cy + size * 0.34F);
+      p.lineTo(cx - size * 0.44F, cy - size * 0.34F);
+      p.lineTo(cx - size * 0.1F, cy - size * 0.34F);
+      p.lineTo(cx, cy - size * 0.2F);
+      p.lineTo(cx + size * 0.44F, cy - size * 0.2F);
+      p.lineTo(cx + size * 0.44F, cy + size * 0.34F);
+      p.closePath();
+      g.draw(p);
+   };
+   /** A drawing pin: stays at the top. */
+   public static final Glyph TACK = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx - size * 0.2F, cy - size * 0.46F);
+      p.lineTo(cx + size * 0.2F, cy - size * 0.46F);
+      p.lineTo(cx + size * 0.14F, cy - size * 0.1F);
+      p.lineTo(cx + size * 0.32F, cy + size * 0.12F);
+      p.lineTo(cx - size * 0.32F, cy + size * 0.12F);
+      p.lineTo(cx - size * 0.14F, cy - size * 0.1F);
+      p.closePath();
+      g.fill(p);
+      g.setStroke(stroke(size * 0.085F));
+      g.draw(new Line2D.Float(cx, cy + size * 0.12F, cx, cy + size * 0.46F));
+   };
+   public static final Glyph HEART = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx, cy + size * 0.42F);
+      p.curveTo(cx - size * 0.7F, cy - size * 0.05F, cx - size * 0.42F, cy - size * 0.56F, cx, cy - size * 0.2F);
+      p.curveTo(cx + size * 0.42F, cy - size * 0.56F, cx + size * 0.7F, cy - size * 0.05F, cx, cy + size * 0.42F);
+      p.closePath();
+      g.fill(p);
+   };
+   public static final Glyph CHECK = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.12F));
+      g.draw(new Line2D.Float(cx - size * 0.32F, cy + size * 0.02F, cx - size * 0.08F, cy + size * 0.26F));
+      g.draw(new Line2D.Float(cx - size * 0.08F, cy + size * 0.26F, cx + size * 0.34F, cy - size * 0.26F));
+   };
+   public static final Glyph BLOCK = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.085F));
+      g.draw(new Ellipse2D.Float(cx - size * 0.42F, cy - size * 0.42F, size * 0.84F, size * 0.84F));
+      g.draw(new Line2D.Float(cx - size * 0.29F, cy - size * 0.29F, cx + size * 0.29F, cy + size * 0.29F));
+   };
+   /** Back to how it was. */
+   public static final Glyph BACK = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.085F));
+      g.draw(new java.awt.geom.Arc2D.Float(cx - size * 0.36F, cy - size * 0.3F, size * 0.72F, size * 0.72F, 120.0F, -270.0F, java.awt.geom.Arc2D.OPEN));
+      g.draw(new Line2D.Float(cx - size * 0.2F, cy - size * 0.25F, cx - size * 0.16F, cy - size * 0.46F));
+      g.draw(new Line2D.Float(cx - size * 0.2F, cy - size * 0.25F, cx + size * 0.02F, cy - size * 0.18F));
+   };
+   /** Three dots: more can be done. */
+   public static final Glyph MORE = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      for (int i = -1; i <= 1; i++) {
+         g.fill(new Ellipse2D.Float(cx + i * size * 0.32F - size * 0.09F, cy - size * 0.09F, size * 0.18F, size * 0.18F));
+      }
+   };
+   public static final Glyph ARROW_UP = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.1F));
+      g.draw(new Line2D.Float(cx, cy - size * 0.36F, cx, cy + size * 0.36F));
+      g.draw(new Line2D.Float(cx, cy - size * 0.36F, cx - size * 0.26F, cy - size * 0.08F));
+      g.draw(new Line2D.Float(cx, cy - size * 0.36F, cx + size * 0.26F, cy - size * 0.08F));
+   };
+   public static final Glyph ARROW_DOWN = (g, cx, cy, size, c) -> {
+      AffineTransform t = g.getTransform();
+      g.rotate(Math.PI, cx, cy);
+      ARROW_UP.draw(g, cx, cy, size, c);
+      g.setTransform(t);
+   };
    public static final Glyph TRASH = (g, cx, cy, size, c) -> {
       g.setColor(c);
       g.setStroke(stroke(size * 0.08F));

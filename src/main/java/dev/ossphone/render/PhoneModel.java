@@ -65,7 +65,7 @@ public final class PhoneModel {
       }
    }
 
-   /** Loads assets/ossphone/models/phone.bin (made by tools/glb2phone.py). */
+   /** Loads assets/ossphone/models/phone.bin (made by tools/glb2phone.py and tools/clean_back.py). */
    private boolean load() {
       try (java.io.InputStream raw = PhoneModel.class.getResourceAsStream("/assets/ossphone/models/phone.bin")) {
          if (raw == null) {

@@ -37,6 +37,7 @@ import java.util.Locale;
  * Everything is drawn in 512 x 1092 logical pixels.
  */
 public final class PhoneOS {
+   private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("ossphone");
    public static final int W = 512;
    public static final int H = 1092;
    public static final float HOME_BAR_ZONE = 1040.0F;
@@ -49,9 +50,9 @@ public final class PhoneOS {
    private final Spring rotSpring = new Spring(0.42F, 0.86F, 0.002F);
    public static final Fonts FONTS = new Fonts();
    static final float ICON = 84.0F;
-   private static final float[] COL_X = new float[]{30.0F, 152.7F, 275.3F, 398.0F};
-   private static final float TOP = 92.0F;
-   private static final float ROW_PITCH = 124.0F;
+   static final float[] COL_X = new float[]{30.0F, 152.7F, 275.3F, 398.0F};
+   static final float TOP = 92.0F;
+   static final float ROW_PITCH = 124.0F;
    private static final float WIDGET = 206.7F;
    private static final float DOCK_Y = 918.0F;
    private static final long OPEN_NANOS = 260_000_000L;
@@ -59,7 +60,7 @@ public final class PhoneOS {
 
    public final Fonts fonts = FONTS;
    private final List<AppEntry> all = new ArrayList<>();
-   private final List<AppEntry> grid = new ArrayList<>();
+   private final HomeGrid grid = new HomeGrid(this);
    private final List<AppEntry> dock = new ArrayList<>();
    /** The wallpaper of a screen, sharp and blurred. */
    private static final class Wall {
@@ -139,16 +140,17 @@ public final class PhoneOS {
 
    /** Rebuilds the home screen after an app was installed or removed. */
    public synchronized void refreshApps() {
-      this.grid.clear();
       this.dock.clear();
-
+      List<AppEntry> rest = new ArrayList<>();
       for (AppEntry e : this.all) {
          if (e.id.equals("store") || e.id.equals("camera") || e.id.equals("photos") || e.id.equals("settings")) {
             this.dock.add(e);
          } else if (!e.optional || installedSafe(e.id)) {
-            this.grid.add(e);
+            rest.add(e);
          }
       }
+
+      this.grid.set(rest);
    }
 
    private static boolean installedSafe(String id) {
@@ -200,6 +202,9 @@ public final class PhoneOS {
    // ------------------------------------------------------------------ drawing
 
    public synchronized void render(Graphics2D g, float mx, float my) {
+      this.pointer = mx > -500.0F;
+      this.pointerX = mx;
+      this.pointerY = my;
       Ui.dark(Ui.wantsDark());
       this.callScreen.update();
       if (this.callScreen.covering() != this.covered) {
@@ -293,12 +298,15 @@ public final class PhoneOS {
          e.app().background(this);
       }
 
+      Reminders.phoneTick((app, title, body, loud) -> this.notify(app, title, body));
+
       if (lockVisible) {
          float y = this.lockDragging ? this.lockDrag : this.lockSpring.x;
          this.drawLayer(g, this.lockLayer(scale), 0.0F, y, W, H, null);
          this.drawStatusBar(g, true);
       }
 
+      this.drawOver(g, W, H, mx, my);
       this.drawBanner(g);
    }
 
@@ -317,10 +325,189 @@ public final class PhoneOS {
       }
 
       // The banner turns with the screen so it reads the right way up.
+      this.drawOver(g, LW, LH, H - my, mx);
       this.drawBanner(g, LW);
       g.setTransform(at);
       // The home bar stays on the phone's bottom edge (the left side when sideways) and swipes the same way.
       this.drawHomeBar(g, false);
+   }
+
+   // ------------------------------------------------------------------ menus and undo
+
+   private static final long HOLD = 420_000_000L;
+   private static final long UNDO_STAYS = 5_500_000_000L;
+   private float pointerX = -1000.0F;
+   private float pointerY = -1000.0F;
+   private Menu menu;
+   private AppEntry menuOf;
+   private boolean menuWide;
+   /** Pressed on something that has a menu: it is a tap if let go soon. In the app's own coordinates. */
+   private Menu heldMenu;
+   private float heldX;
+   private float heldY;
+   private long heldAt;
+   private String undoText;
+   private Runnable undo;
+   private long undoAt;
+   private AppEntry undoOf;
+
+   /** Shows it there (the app's coordinates), for buttons that open one. */
+   public synchronized void show(Menu m, float x, float y) {
+      if (m == null || m.isEmpty()) {
+         return;
+      }
+
+      m.place(x, y);
+      this.menu = m;
+      this.menuOf = this.open;
+      this.menuWide = this.landscapeActive();
+   }
+
+   private Ask ask;
+   private AppEntry askOf;
+
+   /** Asks for one line of text; {@code done} gets it if the player does not cancel (it may be empty). */
+   public synchronized void ask(String title, String hint, String now, java.util.function.Consumer<String> done) {
+      this.ask = new Ask(title, hint, now, 60, done);
+      this.askOf = this.open;
+   }
+
+   private boolean asking() {
+      if (this.ask != null && this.askOf != this.open) {
+         this.ask = null;
+      }
+
+      return this.ask != null && !this.locked && !this.switcher && !this.callScreen.covering();
+   }
+
+   /** Says what was done, with a button to take it back for a few seconds. */
+   public synchronized void undo(String text, Runnable back) {
+      this.undoText = text;
+      this.undo = back;
+      this.undoOf = this.open;
+      this.undoAt = System.nanoTime();
+   }
+
+   private boolean undoShows() {
+      if (this.undoText != null && (this.undoOf != this.open || System.nanoTime() - this.undoAt > UNDO_STAYS)) {
+         this.undoText = null;
+         this.undo = null;
+      }
+
+      return this.undoText != null && !this.locked && !this.switcher;
+   }
+
+   private Menu menuAt(float x, float y) {
+      return this.open != null ? this.open.app().menu(x, y, this) : this.homeMenu(x, y);
+   }
+
+   private void drawOver(Graphics2D g, float areaW, float areaH, float mx, float my) {
+      if (this.menu != null && (this.menuOf != this.open || this.locked || this.switcher || this.menuWide != areaW > W)) {
+         this.menu = null;
+      }
+
+      if (this.undoShows()) {
+         float x = (areaW - 460.0F) * 0.5F;
+         float y = undoY(areaH);
+         float t = Math.min(1.0F, (System.nanoTime() - this.undoAt) / 1.8E8F);
+         java.awt.Composite old = g.getComposite();
+         g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, t));
+         g.setColor(new Color(0, 0, 0, 40));
+         g.fill(Ui.round(x, y + 4.0F, 460.0F, 58.0F, 18.0F));
+         g.setColor(new Color(44, 44, 48));
+         g.fill(Ui.round(x, y, 460.0F, 58.0F, 18.0F));
+         Font f = this.fonts.thai(19.0F);
+         Ui.text(g, f, Color.WHITE, Ui.fit(g, f, this.undoText, this.undo == null ? 420.0F : 330.0F), x + 20.0F, y + 36.0F);
+         if (this.undo != null) {
+            Ui.right(g, this.fonts.semibold(20.0F), new Color(100, 180, 255), "Undo", x + 440.0F, y + 36.0F);
+         }
+
+         g.setComposite(old);
+      }
+
+      if (this.menu != null) {
+         this.menu.draw(g, this, areaW, areaH, mx, my);
+      }
+
+      if (this.asking()) {
+         this.ask.draw(g, this, areaW, areaH);
+      }
+   }
+
+   private static float undoY(float areaH) {
+      return areaH > W ? 884.0F : areaH - 84.0F;
+   }
+
+   /** A press while a menu or the undo bar shows. True if it was for them. */
+   private boolean pressOver(float x, float y) {
+      boolean wide = this.landscapeActive();
+      float px = wide ? H - y : x;
+      float py = wide ? x : y;
+      if (this.asking()) {
+         Ask a = this.ask;
+         if (a.press(px, py) && this.ask == a) {
+            this.ask = null;
+         }
+
+         return true;
+      }
+
+      if (this.menu != null) {
+         Menu m = this.menu;
+         this.menu = null;
+         m.press(px, py);
+         return true;
+      }
+
+      float areaW = wide ? LW : W;
+      float uy = undoY(wide ? LH : H);
+      if (this.undoShows() && py >= uy && py <= uy + 58.0F && Math.abs(px - areaW * 0.5F) <= 230.0F) {
+         Runnable back = this.undo;
+         if (back != null && px > areaW * 0.5F + 110.0F) {
+            this.undoText = null;
+            this.undo = null;
+            back.run();
+         }
+
+         return true;
+      }
+
+      return false;
+   }
+
+   /** A press in the app: at once, or when let go if holding it means something. */
+   private void pressApp(float x, float y) {
+      Menu m = this.menuAt(x, y);
+      if (m != null && !m.isEmpty()) {
+         this.heldMenu = m;
+         this.heldX = x;
+         this.heldY = y;
+         this.heldAt = this.clock();
+         this.appPressed = false;
+      } else {
+         this.appPressed = this.open.app().press(x, y, this);
+      }
+   }
+
+   /** What was held back is a tap or a drag after all. */
+   private void pressHeld() {
+      if (this.heldMenu != null) {
+         this.heldMenu = null;
+         if (this.open != null) {
+            this.appPressed = this.open.app().press(this.heldX, this.heldY, this);
+         } else {
+            this.pressIcon(this.heldX, this.heldY);
+         }
+      }
+   }
+
+   private void watchHeld() {
+      if (this.heldMenu != null && System.nanoTime() - this.heldAt > HOLD) {
+         Menu m = this.heldMenu;
+         this.heldMenu = null;
+         this.callPressed = true;
+         this.show(m, this.heldX, this.heldY);
+      }
    }
 
    private void stepAnimations(float dt) {
@@ -391,7 +578,7 @@ public final class PhoneOS {
 
    private int homeHash() {
       Device.World w = Device.get().world();
-      return ((this.grid.size() * 31 + w.biome().hashCode()) * 31 + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0)) * 31
+      return ((this.grid.hash() * 31 + w.biome().hashCode()) * 31 + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0)) * 31
          + Long.hashCode(this.home.key) + System.identityHashCode(this.hiddenIcon) + AppIcons.revision() * 131 + this.fonts.revision() * 8191;
    }
 
@@ -402,6 +589,14 @@ public final class PhoneOS {
             synchronized (this) {
                this.homeLayer(1.25);
                this.lockLayer(1.25);
+               // The first word in each of the letters takes long, too.
+               Graphics2D g = this.lockLayer.createGraphics();
+               g.setClip(0, 0, 1, 1);
+               for (Font f : new Font[]{this.fonts.regular(20.0F), this.fonts.semibold(20.0F), this.fonts.bold(20.0F), this.fonts.bold(44.0F)}) {
+                  Ui.text(g, f, Color.WHITE, "Getting ready\u2026", -400.0F, -400.0F);
+               }
+
+               g.dispose();
             }
          } catch (RuntimeException | LinkageError e) {
             // Then they are drawn when the phone needs them.
@@ -524,7 +719,7 @@ public final class PhoneOS {
    // ------------------------------------------------------------------ notifications
 
    /** A notification: shown as a banner that drops down from the top of the screen. */
-   public record Note(String app, String title, String body) {
+   public record Note(String app, String title, String body, java.util.UUID with) {
    }
 
    private static final long BANNER_IN = 380_000_000L;
@@ -532,15 +727,20 @@ public final class PhoneOS {
    private static final long BANNER_OUT = 300_000_000L;
    private static final float BANNER_Y = 70.0F;
    private static final float BANNER_H = 96.0F;
-   private final java.util.ArrayDeque<Note> notes = new java.util.ArrayDeque<>();
+   private final java.util.concurrent.ConcurrentLinkedQueue<Note> notes = new java.util.concurrent.ConcurrentLinkedQueue<>();
    private Note banner;
    private long bannerAt;
    private long bannerOutAt;
 
    /** Any thread. Queues a banner; {@code app} is the app id opened when it is tapped. */
-   public synchronized void notify(String app, String title, String body) {
+   public void notify(String app, String title, String body) {
+      this.notify(app, title, body, null);
+   }
+
+   /** Any thread; does not wait for a picture that is being drawn. {@code with}: who can be answered in the banner. */
+   public void notify(String app, String title, String body, java.util.UUID with) {
       if (this.notes.size() < 8) {
-         this.notes.add(new Note(app, title, body));
+         this.notes.add(new Note(app, title, body, with));
       }
 
       Device.get().alert(app);
@@ -548,6 +748,12 @@ public final class PhoneOS {
 
    /** 0..1 how far the banner has dropped in; advances the queue. */
    private float bannerDrop(long now) {
+      if (this.quick.writing()) {
+         // It stays as long as something is written in it.
+         this.bannerAt = Math.min(this.bannerAt, now - BANNER_IN);
+         return 1.0F;
+      }
+
       if (this.banner == null) {
          this.banner = this.notes.poll();
          if (this.banner == null) {
@@ -559,7 +765,7 @@ public final class PhoneOS {
       }
 
       long age = now - this.bannerAt;
-      if (this.bannerOutAt == 0L && age > BANNER_IN + BANNER_STAY) {
+      if (this.bannerOutAt == 0L && (this.quick.sent() ? this.quick.over() : age > BANNER_IN + BANNER_STAY)) {
          this.bannerOutAt = now;
       }
 
@@ -567,6 +773,7 @@ public final class PhoneOS {
          float t = Math.min(1.0F, (float)(now - this.bannerOutAt) / BANNER_OUT);
          if (t >= 1.0F) {
             this.banner = null;
+            this.quick.end();
             return 0.0F;
          }
 
@@ -599,12 +806,13 @@ public final class PhoneOS {
       if (note != null && drop > 0.0F) {
          float w = bannerW(areaW);
          float x = (areaW - w) * 0.5F;
-         float y = bannerTop(areaW) - (1.0F - drop) * (BANNER_H + bannerTop(areaW) + 10.0F);
+         float tall = BANNER_H + this.quick.taller();
+         float y = bannerTop(areaW) - (1.0F - drop) * (tall + bannerTop(areaW) + 10.0F);
          java.awt.geom.AffineTransform old = g.getTransform();
          g.setColor(new Color(0, 0, 0, 40));
-         g.fill(Ui.round(x, y + 4.0F, w, BANNER_H, 28.0F));
+         g.fill(Ui.round(x, y + 4.0F, w, tall, 28.0F));
          g.setColor(Ui.shade(0xF0F6F6F8, 0xF0262629));
-         g.fill(Ui.round(x, y, w, BANNER_H, 28.0F));
+         g.fill(Ui.round(x, y, w, tall, 28.0F));
          AppEntry entry = this.all.stream().filter(e -> e.id.equals(note.app())).findFirst().orElse(null);
          g.translate(x + 16.0F, y + 22.0F);
          if (entry != null) {
@@ -628,8 +836,85 @@ public final class PhoneOS {
          float right = x + w - 18.0F;
          Ui.right(g, this.fonts.regular(15.0F), Ui.SECONDARY, "now", right, y + 36.0F);
          Ui.text(g, this.fonts.thaiBold(18.0F), Ui.LABEL, Ui.fit(g, this.fonts.thaiBold(18.0F), note.title(), right - tx - 50.0F), tx, y + 38.0F);
-         Ui.text(g, this.fonts.thai(17.0F), Ui.LABEL, Ui.fit(g, this.fonts.thai(17.0F), note.body(), right - tx), tx, y + 66.0F);
+         Ui.text(g, this.fonts.thai(17.0F), Ui.LABEL, Ui.fit(g, this.fonts.thai(17.0F), note.body(), right - tx - (note.with() == null ? 0.0F : QuickReply.PILL_W + 10.0F)), tx, y + 66.0F);
+         if (note.with() != null) {
+            this.quick.draw(g, this, note, x, y, w, !this.pointer || this.holdsMouse);
+         }
       }
+   }
+
+   private final QuickReply quick = new QuickReply();
+   /** There is a mouse on the phone. */
+   private boolean pointer;
+   private volatile boolean canReply;
+
+   /** A message that can be answered shows now. Any thread. */
+   public boolean canReply() {
+      return this.canReply;
+   }
+
+   /** Writes an answer right in the banner. */
+   public synchronized void reply() {
+      if (this.banner != null && this.banner.with() != null && this.bannerOutAt == 0L && !this.quick.sent()) {
+         this.quick.start();
+         this.canReply = false;
+         this.typing = true;
+      }
+   }
+
+   /** The phone is no longer used: an answer that was only begun with nothing in it is over. */
+   public synchronized void leave() {
+      if (this.quick.writing() && this.quick.draft().isBlank()) {
+         this.endReply();
+      }
+   }
+
+   private void endReply() {
+      this.quick.cancel();
+      this.bannerOutAt = System.nanoTime();
+   }
+
+   /** The press was for the answer in the banner: its button, its field, or beside it with nothing written. */
+   private boolean pressReply(float x, float y) {
+      Note note = this.banner;
+      if (note == null || note.with() == null || this.bannerOutAt != 0L || this.quick.sent()) {
+         return false;
+      }
+
+      float areaW = W;
+      if (this.landscapeActive() && !this.callScreen.covering()) {
+         float u = H - y;
+         y = x;
+         x = u;
+         areaW = LW;
+      }
+
+      float w = bannerW(areaW);
+      float bx = x - (areaW - w) * 0.5F;
+      float by = y - bannerTop(areaW);
+      boolean on = bx >= 0.0F && bx <= w && by >= 0.0F && by <= BANNER_H + this.quick.taller();
+      if (!this.quick.writing()) {
+         if (on && bx >= w - QuickReply.PILL_W - 24.0F && by >= 40.0F) {
+            this.reply();
+            return true;
+         }
+
+         return false;
+      }
+
+      if (on && by >= BANNER_H - 6.0F) {
+         if (bx >= w - 70.0F) {
+            this.quick.send(note);
+         }
+
+         return true;
+      }
+
+      if (!on && this.quick.draft().isBlank()) {
+         this.endReply();
+      }
+
+      return false;
    }
 
    /** True (and handled) if the press hit the banner: opens its app. */
@@ -648,6 +933,11 @@ public final class PhoneOS {
       Note note = this.banner;
       if (note != null && this.bannerOutAt == 0L && y >= top && y <= top + BANNER_H && x >= left && x <= left + w) {
          this.bannerOutAt = System.nanoTime();
+         if (note.with() != null) {
+            dev.ossphone.os.apps.MessagesApp.openThread(note.with(), this.quick.draft());
+            this.quick.cancel();
+         }
+
          if ((note.app().equals("pool") || note.app().equals("chess") || note.app().equals("sports")) && !this.installed(note.app())) {
             // A friend asks for a game: answering is getting it.
             this.setInstalled(note.app(), true);
@@ -747,7 +1037,7 @@ public final class PhoneOS {
    }
 
    /** White text with a soft dark shadow, readable on any wallpaper. */
-   private static void shadowed(Graphics2D g, Font f, String s, float cx, float y) {
+   static void shadowed(Graphics2D g, Font f, String s, float cx, float y) {
       Ui.center(g, f, new Color(0, 0, 0, 46), s, cx, y + 2.2F);
       Ui.center(g, f, new Color(0, 0, 0, 40), s, cx - 1.0F, y + 1.4F);
       Ui.center(g, f, new Color(0, 0, 0, 40), s, cx + 1.0F, y + 1.4F);
@@ -760,20 +1050,7 @@ public final class PhoneOS {
       g.drawImage(this.home.image, 0, 0, W, H, null);
       this.drawWidget(g, mx, my);
 
-      for (int i = 0; i < this.grid.size(); i++) {
-         float x;
-         float y;
-         if (i < 4) {
-            x = COL_X[2 + i % 2];
-            y = TOP + i / 2 * ROW_PITCH;
-         } else {
-            int k = i - 4;
-            x = COL_X[k % 4];
-            y = TOP + (2 + k / 4) * ROW_PITCH;
-         }
-
-         this.drawIcon(g, this.grid.get(i), x, y, true, mx, my);
-      }
+      this.grid.draw(g, mx, my, this.dt);
 
       // Frosted dock.
       this.frost(g, this.home, new RoundRectangle2D.Float(12.0F, DOCK_Y, W - 24.0F, 116.0F, 88.0F, 88.0F), new Color(255, 255, 255, 60));
@@ -781,9 +1058,15 @@ public final class PhoneOS {
       for (int i = 0; i < this.dock.size(); i++) {
          this.drawIcon(g, this.dock.get(i), COL_X[i], DOCK_Y + 16.0F, false, mx, my);
       }
+
+      this.grid.drawFolder(g, mx, my);
    }
 
    /** Blurred wallpaper under a shape, tinted: the frosted glass look. */
+   void frostHome(Graphics2D g, Shape shape, Color tint) {
+      this.frost(g, this.home, shape, tint);
+   }
+
    private void frost(Graphics2D g, Wall wall, Shape shape, Color tint) {
       Shape old = g.getClip();
       g.clip(shape);
@@ -820,7 +1103,7 @@ public final class PhoneOS {
    /** The icon an app window is zooming out of or into: not drawn on the home screen meanwhile. */
    private AppEntry hiddenIcon;
 
-   private void drawIcon(Graphics2D g, AppEntry entry, float x, float y, boolean label, float mx, float my) {
+   void drawIcon(Graphics2D g, AppEntry entry, float x, float y, boolean label, float mx, float my) {
       if (entry == this.hiddenIcon) {
          entry.lastX = x;
          entry.lastY = y;
@@ -1024,7 +1307,7 @@ public final class PhoneOS {
       this.lockDrag = this.lockSpring.x;
       this.lockStartY = y - this.lockSpring.x;
       this.lockLastY = y;
-      this.lockLastNanos = System.nanoTime();
+      this.lockLastNanos = this.clock();
       this.lockVelocity = 0.0F;
       return true;
    }
@@ -1179,12 +1462,59 @@ public final class PhoneOS {
 
    // ------------------------------------------------------------------ input
 
+   private record Input(long at, Runnable what) {
+   }
+
+   /** What the player did, in order, until the phone's own thread comes round to it. */
+   private final java.util.concurrent.ConcurrentLinkedQueue<Input> inputs = new java.util.concurrent.ConcurrentLinkedQueue<>();
+   private long inputAt;
+
+   /**
+    * Any thread. The game must hand everything the player does to the phone this way: painting a picture takes a while,
+    * and calling the phone meanwhile would make the game stand still until it is done.
+    */
+   public void post(Runnable input) {
+      this.inputs.add(new Input(System.nanoTime(), input));
+   }
+
+   /** The phone's thread, between two pictures: does what was handed over. */
+   public void takeInput() {
+      if (this.inputs.isEmpty()) {
+         return;
+      }
+
+      synchronized (this) {
+         for (Input i = this.inputs.poll(); i != null; i = this.inputs.poll()) {
+            this.inputAt = i.at;
+            try {
+               i.what.run();
+            } catch (RuntimeException e) {
+               LOGGER.error("OSS Phone: a touch or key failed", e);
+            } finally {
+               this.inputAt = 0L;
+            }
+         }
+
+         this.takeMotion();
+      }
+   }
+
+   /** The time (as of System.nanoTime) at which the player did what is being handled, or now. How fast a finger moved is told by this. */
+   public long clock() {
+      return this.inputAt == 0L ? System.nanoTime() : this.inputAt;
+   }
+
    /** Mouse button down at a screen point. */
    public synchronized void press(float x, float y) {
       this.takeMotion();
       this.touchX = x;
       this.touchY = y;
       this.callPressed = false;
+      if (this.pressReply(x, y)) {
+         this.callPressed = true;
+         return;
+      }
+
       if (this.callScreen.covering()) {
          this.callPressed = true;
          this.callScreen.press(x, y);
@@ -1200,6 +1530,12 @@ public final class PhoneOS {
          return;
       }
 
+      this.heldMenu = null;
+      if (this.pressOver(x, y)) {
+         this.callPressed = true;
+         return;
+      }
+
       this.pressLandscape = this.landscapeActive();
       if (this.pressLandscape) {
          // The home bar is checked in portrait terms: it is on the phone's bottom edge.
@@ -1208,14 +1544,14 @@ public final class PhoneOS {
             this.barStartY = y;
             this.barOffset = 0.0F;
             this.barLastY = y;
-            this.barStillSince = System.nanoTime();
-            this.barLastNanos = System.nanoTime();
+            this.barStillSince = this.clock();
+            this.barLastNanos = this.clock();
             this.barVelocity = 0.0F;
          } else {
             float u = H - y;
             y = x;
             x = u;
-            this.appPressed = this.open.app().press(x, y, this);
+            this.pressApp(x, y);
          }
 
          return;
@@ -1246,35 +1582,71 @@ public final class PhoneOS {
          this.barStartY = y;
          this.barOffset = 0.0F;
          this.barLastY = y;
-         this.barStillSince = System.nanoTime();
-         this.barLastNanos = System.nanoTime();
+         this.barStillSince = this.clock();
+         this.barLastNanos = this.clock();
          this.barVelocity = 0.0F;
       } else if (this.open != null) {
          if (this.appSpring.x > 0.9F) {
-            this.appPressed = this.open.app().press(x, y, this);
+            this.pressApp(x, y);
          }
       } else {
-         if (x >= COL_X[0] && x <= COL_X[0] + WIDGET && y >= TOP && y <= TOP + WIDGET) {
-            for (AppEntry e : this.all) {
-               if (e.id.equals("weather")) {
-                  this.launch(e, COL_X[0], TOP, WIDGET);
-               }
+         this.pressHome(x, y);
+      }
+   }
+
+   private void pressHome(float x, float y) {
+      if (this.grid.press(x, y)) {
+         return;
+      }
+
+      this.heldMenu = this.homeMenu(x, y);
+      this.heldX = x;
+      this.heldY = y;
+      this.heldAt = this.clock();
+   }
+
+   /** The app whose icon is there, on the grid, in the open folder or in the dock. */
+   private AppEntry iconAt(float x, float y) {
+      AppEntry e = this.grid.appAt(x, y);
+      if (e == null && !this.grid.folderOpen()) {
+         for (AppEntry d : this.dock) {
+            if (hit(d, x, y)) {
+               return d;
             }
-
-            return;
          }
+      }
 
-         for (AppEntry e : this.grid) {
-            if (hit(e, x, y)) {
-               this.launch(e, e.lastX, e.lastY, ICON);
-               return;
-            }
-         }
+      return e;
+   }
 
-         for (AppEntry e : this.dock) {
-            if (hit(e, x, y)) {
-               this.launch(e, e.lastX, e.lastY, ICON);
-               return;
+   private Menu homeMenu(float x, float y) {
+      Menu m = new Menu();
+      AppEntry e = this.iconAt(x, y);
+      this.grid.menu(m, x, y, e);
+      if (e != null && e.optional) {
+         m.red("Remove App", Icons.TRASH, () -> {
+            this.setInstalled(e.id, false);
+            this.undo(e.name() + " removed", () -> this.setInstalled(e.id, true));
+         });
+      }
+
+      return m;
+   }
+
+   private static boolean onWidget(float x, float y) {
+      return x >= COL_X[0] && x <= COL_X[0] + WIDGET && y >= TOP && y <= TOP + WIDGET;
+   }
+
+   /** A tap on the home screen. */
+   private void pressIcon(float x, float y) {
+      AppEntry e = this.iconAt(x, y);
+      if (e != null) {
+         this.launch(e, e.lastX, e.lastY, ICON);
+         this.grid.leave();
+      } else if (!this.grid.tap(x, y) && onWidget(x, y)) {
+         for (AppEntry w : this.all) {
+            if (w.id.equals("weather")) {
+               this.launch(w, COL_X[0], TOP, WIDGET);
             }
          }
       }
@@ -1293,7 +1665,7 @@ public final class PhoneOS {
 
       if (this.locked) {
          if (this.lockDragging) {
-            long now = System.nanoTime();
+            long now = this.clock();
             float sec = Math.max(0.001F, (now - this.lockLastNanos) / 1.0E9F);
             this.lockVelocity = this.lockVelocity * 0.6F + (y - this.lockLastY) / sec * 0.4F;
             this.lockLastNanos = now;
@@ -1319,7 +1691,7 @@ public final class PhoneOS {
             }
          }
       } else if (this.barDrag) {
-         long now = System.nanoTime();
+         long now = this.clock();
          this.barOffset = Math.min(0.0F, y - this.barStartY);
          float sec = Math.max(0.001F, (now - this.barLastNanos) / 1.0E9F);
          this.barVelocity = this.barVelocity * 0.6F + (y - this.barLastY) / sec * 0.4F;
@@ -1335,8 +1707,19 @@ public final class PhoneOS {
             this.dragK = 1.0F - up * 0.62F;
             this.dragDy = this.barOffset * 0.45F;
          }
-      } else if (this.open != null && this.appPressed) {
-         this.open.app().drag(x, y, this);
+      } else {
+         this.grid.drag(x, y);
+         if (this.heldMenu != null && Math.hypot(x - this.heldX, y - this.heldY) > 12.0) {
+            if (this.open == null) {
+               this.heldMenu = null;
+            } else {
+               this.pressHeld();
+            }
+         }
+
+         if (this.open != null && this.appPressed) {
+            this.open.app().drag(x, y, this);
+         }
       }
    }
 
@@ -1362,7 +1745,7 @@ public final class PhoneOS {
       if (this.locked) {
          if (this.lockDragging) {
             this.lockDragging = false;
-            if (System.nanoTime() - this.lockLastNanos > 120_000_000L) {
+            if (this.clock() - this.lockLastNanos > 120_000_000L) {
                this.lockVelocity = 0.0F;
             }
 
@@ -1382,13 +1765,13 @@ public final class PhoneOS {
       } else if (this.barDrag) {
          this.barDrag = false;
          boolean tap = Math.abs(y - this.barStartY) < 8.0F;
-         if (System.nanoTime() - this.barLastNanos > 120_000_000L) {
+         if (this.clock() - this.barLastNanos > 120_000_000L) {
             // No movement for a while: the finger was resting, not flicking.
             this.barVelocity = 0.0F;
          }
 
          // Swipe up and pause = the apps left open; a swipe or flick = home (iOS).
-         boolean paused = this.barOffset < -110.0F && System.nanoTime() - this.barStillSince > 220_000_000L && this.barVelocity > -400.0F;
+         boolean paused = this.barOffset < -110.0F && this.clock() - this.barStillSince > 220_000_000L && this.barVelocity > -400.0F;
          // On the home screen any swipe up shows them (there is no app to go home from).
          if ((paused || this.open == null && this.barOffset < -60.0F) && !this.recents.isEmpty()) {
             this.enterSwitcher();
@@ -1397,9 +1780,13 @@ public final class PhoneOS {
          }
 
          this.barOffset = 0.0F;
-      } else if (this.open != null && this.appPressed) {
-         this.appPressed = false;
-         this.open.app().release(x, y, this);
+      } else {
+         this.grid.release();
+         this.pressHeld();
+         if (this.open != null && this.appPressed) {
+            this.appPressed = false;
+            this.open.app().release(x, y, this);
+         }
       }
    }
 
@@ -1420,6 +1807,21 @@ public final class PhoneOS {
 
    /** Escape: back to the home screen. Returns false when already home. */
    public synchronized boolean back() {
+      if (this.quick.writing()) {
+         this.endReply();
+         return true;
+      }
+
+      if (this.menu != null) {
+         this.menu = null;
+         return true;
+      }
+
+      if (this.asking()) {
+         this.ask = null;
+         return true;
+      }
+
       if (this.callScreen.covering()) {
          this.callScreen.minimize();
          return true;
@@ -1435,12 +1837,32 @@ public final class PhoneOS {
 
          return true;
       } else {
-         return false;
+         return this.grid.back();
       }
    }
 
    public synchronized boolean secondaryClick() {
-      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().secondaryClick(this);
+      if (this.callScreen.covering() || this.locked || this.switcher || this.closing != null) {
+         return false;
+      } else if (this.asking()) {
+         return true;
+      }
+
+      boolean wide = this.landscapeActive();
+      float x = wide ? H - this.pointerY : this.pointerX;
+      float y = wide ? this.pointerX : this.pointerY;
+      if (this.menu != null) {
+         this.menu = null;
+         return true;
+      }
+
+      Menu m = this.pointer ? this.menuAt(x, y) : null;
+      if (m != null && !m.isEmpty()) {
+         this.show(m, x, y);
+         return true;
+      }
+
+      return this.open != null && this.open.app().secondaryClick(this);
    }
 
    public synchronized boolean grabsLook(float x, float y) {
@@ -1463,10 +1885,26 @@ public final class PhoneOS {
    }
 
    public synchronized boolean wantsText() {
-      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().wantsText();
+      return this.quick.writing() || this.asking() || this.homeWriting() || !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().wantsText();
+   }
+
+   /** A folder on the home screen gets its name. */
+   private boolean homeWriting() {
+      return this.open == null && this.grid.writing() && !this.locked && !this.switcher && !this.callScreen.covering();
    }
 
    public synchronized boolean typed(String text) {
+      if (this.quick.writing()) {
+         this.quick.typed(text);
+         return true;
+      } else if (this.asking()) {
+         this.ask.typed(text);
+         return true;
+      } else if (this.homeWriting()) {
+         this.grid.typed(text);
+         return true;
+      }
+
       return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().typed(text, this);
    }
 
@@ -1475,6 +1913,7 @@ public final class PhoneOS {
    // painted, so it gets what was true a moment ago, and moves are kept until the phone comes round to them.
    private volatile boolean holdsMouse;
    private volatile boolean typing;
+   private volatile boolean walked;
    private final float[] motion = new float[2];
 
    /** The app holds the mouse: no pointer, only how far it moves. */
@@ -1487,6 +1926,11 @@ public final class PhoneOS {
       return this.typing;
    }
 
+   /** Like {@link #wantsKeys}, without waiting. */
+   public boolean walked() {
+      return this.walked;
+   }
+
    public void moved(float dx, float dy) {
       synchronized (this.motion) {
          this.motion[0] += dx;
@@ -1495,8 +1939,11 @@ public final class PhoneOS {
    }
 
    private void takeMotion() {
+      this.watchHeld();
       this.typing = this.wantsText();
-      this.holdsMouse = this.wantsKeys() && this.open.app().locksMouse();
+      this.canReply = this.banner != null && this.banner.with() != null && this.bannerOutAt == 0L && !this.quick.writing() && !this.quick.sent();
+      this.walked = this.wantsKeys();
+      this.holdsMouse = this.walked && this.open.app().locksMouse();
       float dx;
       float dy;
       synchronized (this.motion) {
@@ -1512,7 +1959,7 @@ public final class PhoneOS {
    }
 
    public synchronized boolean wantsKeys() {
-      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.closing == null && this.open.app().wantsKeys();
+      return !this.quick.writing() && !this.asking() && !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.closing == null && this.open.app().wantsKeys();
    }
 
    public synchronized void held(int key, boolean down) {
@@ -1521,7 +1968,37 @@ public final class PhoneOS {
       }
    }
 
+   public synchronized boolean pasted(String text) {
+      if (this.quick.writing()) {
+         this.quick.typed(text.replaceAll("\\R", " "));
+         return true;
+      } else if (this.asking()) {
+         this.ask.typed(text);
+         return true;
+      } else if (this.homeWriting()) {
+         this.grid.typed(text.replaceAll("\\R", " "));
+         return true;
+      }
+
+      return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().pasted(text, this);
+   }
+
    public synchronized boolean key(int key) {
+      if (this.quick.writing()) {
+         this.quick.key(key, this.banner);
+         return true;
+      } else if (this.asking()) {
+         Ask a = this.ask;
+         if (a.key(key) && this.ask == a) {
+            this.ask = null;
+         }
+
+         return true;
+      } else if (this.homeWriting()) {
+         this.grid.key(key);
+         return true;
+      }
+
       return !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.open.app().key(key, this);
    }
 
@@ -1544,6 +2021,7 @@ public final class PhoneOS {
 
    private void launch(AppEntry entry, float x, float y, float size) {
       this.switcher = false;
+      this.grid.stop();
       this.recents.remove(entry);
       this.recents.add(0, entry);
       // Reopened while still closing: carry on from where the window is.
@@ -1574,15 +2052,21 @@ public final class PhoneOS {
       h = 31 * h + AppIcons.made() + Emoji.made() * 127;
       h = 31 * h + this.callScreen.stateHash() + dev.ossphone.comms.Comms.get().revision();
       h = 31 * h + Math.round(this.barOffset) + (this.landscapeActive() ? 101 : 0);
-      boolean animating = this.animating();
+      boolean animating = this.animating() || this.menu != null && this.menu.moving() || this.undoText != null && now - this.undoAt < 250_000_000L;
+      h = 31 * h + (this.menu == null ? 0 : System.identityHashCode(this.menu) + (int)this.pointerX * 7 + (int)this.pointerY) + (this.undoShows() ? (int)(this.undoAt >> 20) : 0) + (this.asking() ? this.ask.stateHash() : 0);
       h = 31 * h + (this.locked ? 7 : 0) + Math.round(this.lockDrag) * 3 + (this.torch ? 11 : 0);
-      if (animating || this.banner != null || !this.notes.isEmpty()) {
+      if (this.banner != null && this.quick.still()) {
+         h = 31 * h + this.quick.stateHash();
+         if (animating) {
+            h = 31 * h + (int)(now / 8_000_000L);
+         }
+      } else if (animating || this.banner != null || !this.notes.isEmpty()) {
          h = 31 * h + (int)(now / 8_000_000L);
       }
 
       if (this.open == null) {
          Device.World w = Device.get().world();
-         h = 31 * h + this.grid.size() + w.biome().hashCode() + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0) + Long.hashCode(this.home.key) + Long.hashCode(this.lock.key) * 7;
+         h = 31 * h + this.grid.hash() + (this.grid.moving() ? (int)(now / 8_000_000L) : 0) + (this.grid.writing() ? (int)(System.currentTimeMillis() / 530L) : 0) + w.biome().hashCode() + w.tempC() * 7 + w.condition().hashCode() + (w.night() ? 1 : 0) + Long.hashCode(this.home.key) + Long.hashCode(this.lock.key) * 7;
       }
 
       // The clock in the status bar.

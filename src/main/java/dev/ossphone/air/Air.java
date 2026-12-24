@@ -38,6 +38,9 @@ public final class Air {
    private static final int GREETINGS_AT_ONCE = 5;
    /** Between two words to the same player about the phone in the hand. */
    private static final long HOLD_GAP_MS = 1_000L;
+   /** Pictures of one's own on a case: asked for, and given to one player, at most this often. */
+   private static final long WANT_GAP_MS = 12_000L;
+   private static final long GIVE_GAP_MS = 1_500L;
    /** Who has no phone is not told about ours for this long. */
    private static final long NOBODY_MS = 30_000L;
    private static final int MAX_OFFERS = 5;
@@ -49,7 +52,11 @@ public final class Air {
    public enum Shown { FRIENDS, EVERYONE, NOBODY }
 
    /** A phone in a player's hand, as others see it: which hand, how it is turned and its colours. Not what is on it. */
-   public record Held(boolean left, boolean sideways, int frame, int back) {
+   public record Held(boolean left, boolean sideways, int frame, int back, String look) {
+      public Held(boolean left, boolean sideways, int frame, int back) {
+         this(left, sideways, frame, back, "");
+      }
+
    }
 
    private record HeldNow(Held phone, long count, long at) {
@@ -169,6 +176,10 @@ public final class Air {
       int notes;
       /** What they were last told about our hand; null: nothing, or that it is empty. */
       Held told;
+      /** The picture last asked for, and when; and when they last got one of ours. */
+      String wanted = "";
+      long wantedAt;
+      long gaveAt;
       long toldAt;
       long nobodyAt;
 
@@ -289,6 +300,9 @@ public final class Air {
                o.addProperty("side", theirs.sideways());
                o.addProperty("frame", theirs.frame());
                o.addProperty("back", theirs.back());
+               if (!theirs.look().isEmpty()) {
+                  o.addProperty("look", theirs.look());
+               }
             }
 
             o.addProperty("out", theirs != null);
@@ -321,8 +335,71 @@ public final class Air {
       }
 
       Held phone = b.get("out").getAsBoolean()
-         ? new Held(b.get("left").getAsBoolean(), b.get("side").getAsBoolean(), b.get("frame").getAsInt() | 0xFF000000, b.get("back").getAsInt() | 0xFF000000) : null;
+         ? new Held(b.get("left").getAsBoolean(), b.get("side").getAsBoolean(), b.get("frame").getAsInt() | 0xFF000000, b.get("back").getAsInt() | 0xFF000000, this.look(p, text(b, "look"), now)) : null;
       this.held.put(p.near.id(), new HeldNow(phone, count, now));
+   }
+
+   /** Their case, if it is one at all. Asks for the pictures of their own on it, one at a time and only from friends. */
+   private String look(Person p, String text, long now) {
+      dev.ossphone.cases.Look look = text.isEmpty() ? null : dev.ossphone.cases.Look.read(text);
+      if (look == null) {
+         return "";
+      }
+
+      if (this.known(p) && now - p.wantedAt > WANT_GAP_MS) {
+         for (String id : look.pictures()) {
+            if (!dev.ossphone.cases.MyPictures.has(id)) {
+               this.want(p, id, now);
+               break;
+            }
+         }
+      }
+
+      return text;
+   }
+
+   private void want(Person p, String id, long now) {
+      p.wantedAt = now;
+      p.wanted = id;
+      JsonObject o = body("want");
+      o.addProperty("pic", id);
+      this.say(p.air, o);
+   }
+
+   /** Only what is on the phone right now, and only to those who may see it. */
+   private void onWant(Person p, String id, long now) {
+      Held told = p.told;
+      if (told == null || now - p.gaveAt < GIVE_GAP_MS) {
+         return;
+      }
+
+      dev.ossphone.cases.Look look = dev.ossphone.cases.Look.read(told.look());
+      byte[] data = look != null && look.pictures().contains(id) ? dev.ossphone.cases.MyPictures.bytes(id) : null;
+      if (data != null) {
+         p.gaveAt = now;
+         JsonObject o = body("pic");
+         o.addProperty("pic", id);
+         o.addProperty("data", java.util.Base64.getEncoder().encodeToString(data));
+         this.say(p.air, o);
+      }
+   }
+
+   private void onPicture(Person p, String id, String data, long now) {
+      if (!id.isEmpty() && id.equals(p.wanted) && this.known(p) && data.length() <= dev.ossphone.cases.MyPictures.MOST_BYTES * 4 / 3 + 8) {
+         p.wanted = "";
+         try {
+            dev.ossphone.cases.MyPictures.take(id, java.util.Base64.getDecoder().decode(data));
+         } catch (IllegalArgumentException e) {
+            return;
+         }
+
+         // The next one at once.
+         HeldNow h = this.held.get(p.near.id());
+         if (h != null && h.phone() != null) {
+            p.wantedAt = 0L;
+            this.look(p, h.phone().look(), now);
+         }
+      }
    }
 
    /** The phone in that player's hand (their id on this server), or null. Any thread. */
@@ -533,6 +610,18 @@ public final class Air {
             // Nothing on the phone's own screen shows this.
             return;
          }
+         case "want", "pic" -> {
+            // Who asks may never have shown us anything: their own phone need not be out.
+            if (kind.equals("want")) {
+               if (this.meet(p, b, now)) {
+                  this.onWant(p, text(b, "pic"), now);
+               }
+            } else if (key.equals(p.key)) {
+               this.onPicture(p, text(b, "pic"), text(b, "data"), now);
+            }
+
+            return;
+         }
          case "ask" -> {
             if (key.equals(p.key) && this.visibleTo(p)) {
                p.seenAt = now;
@@ -650,7 +739,7 @@ public final class Air {
    }
 
    private boolean visibleTo(Person p) {
-      return this.host.mode() == Mode.EVERYONE || this.showing() || this.friend(p);
+      return (this.host.mode() == Mode.EVERYONE || this.showing() || this.friend(p)) && (p.id == null || !this.host.store().blocked(p.id));
    }
 
    // ------------------------------------------------------------ friends

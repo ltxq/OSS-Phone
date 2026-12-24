@@ -57,6 +57,7 @@ public final class OssConfig {
    private boolean blurBackground;
    /** How loud the music of Pool is, 0 to 10. */
    private int poolMusic = 6;
+   private long inboxSeen;
    /** Sports Hub: the best in Bowling, Archery and Golf (0 for none), and matches won in Tennis and Karts. */
    private int[] sportsBest;
    /** The golf lessons that were passed, one bit each. */
@@ -78,6 +79,11 @@ public final class OssConfig {
    private float[] upright;
    private float[] sideways;
    private transient dev.ossphone.render.Hold.Way[] ways;
+   /** The home screen in order: each a folder's name ("" for an app by itself) and the ids of the apps. Null = the usual. */
+   private java.util.List<java.util.List<String>> home;
+   /** How much of the view the zoomed screen covers, upright and sideways; null = the usual. */
+   private Float coverUpright;
+   private Float coverSideways;
    /** Where the lens of a video call is (see render/SelfieAngle); null = the usual. */
    private float[] selfie;
    private transient dev.ossphone.render.SelfieAngle selfieAngle;
@@ -415,6 +421,16 @@ public final class OssConfig {
       }
    }
 
+   /** When the inbox of TokTok was last looked at. */
+   public long inboxSeen() {
+      return this.inboxSeen;
+   }
+
+   public void setInboxSeen(long at) {
+      this.inboxSeen = at;
+      this.save();
+   }
+
    public int poolMusic() {
       return Math.max(0, Math.min(10, this.poolMusic));
    }
@@ -461,6 +477,35 @@ public final class OssConfig {
       }
 
       return this.ways[side ? 1 : 0];
+   }
+
+   public synchronized java.util.List<java.util.List<String>> home() {
+      return this.home == null ? java.util.List.of() : java.util.List.copyOf(this.home);
+   }
+
+   public synchronized void setHome(java.util.List<java.util.List<String>> to) {
+      this.home = to;
+      this.save();
+   }
+
+   /** How much of the view the zoomed screen covers, 1 from edge to edge. */
+   public synchronized float cover(boolean side) {
+      Float c = side ? this.coverSideways : this.coverUpright;
+      float usual = side ? dev.ossphone.render.Hold.USUAL_COVER_SIDEWAYS : dev.ossphone.render.Hold.USUAL_COVER;
+      return c == null || !Float.isFinite(c) ? usual : Math.max(dev.ossphone.render.Hold.LEAST_COVER, Math.min(1.0F, c));
+   }
+
+   /** Null: the usual. */
+   public synchronized void setCover(boolean side, Float c, boolean keep) {
+      if (side) {
+         this.coverSideways = c;
+      } else {
+         this.coverUpright = c;
+      }
+
+      if (keep) {
+         this.save();
+      }
    }
 
    /** Takes effect at once; {@code keep} also writes it to the settings file (not on every step of a drag). */

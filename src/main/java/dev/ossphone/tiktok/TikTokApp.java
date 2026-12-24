@@ -34,7 +34,9 @@ public final class TikTokApp {
    public static final String FEED_URL = "https://www.tiktok.com/foryou";
    public static final String LOGIN_URL = "https://www.tiktok.com/login";
    public static final String QR_LOGIN_URL = "https://www.tiktok.com/login/qrcode";
-   private static final Pattern VIDEO_URL = Pattern.compile("https://(?:www\\.|m\\.|vm\\.|vt\\.)?tiktok\\.com/[A-Za-z0-9@._/\\-?=&%]+");
+   /** Clips and photo posts only, in full or shortened: a friend's link must not lead anywhere else on the site. */
+   private static final Pattern VIDEO_URL = Pattern.compile(
+      "https://(?:(?:www\\.|m\\.)?tiktok\\.com/(?:@[A-Za-z0-9._]*/(?:video|photo)/\\d{6,25}|t/[A-Za-z0-9]+)|v[mt]\\.tiktok\\.com/[A-Za-z0-9]+)/?(?:\\?[A-Za-z0-9._=&%\\-]*)?");
    /** Browser viewport in CSS pixels. Same shape as the 512x1092 phone screen. */
    static final int VIEW_W = 360;
    static final int VIEW_H = 768;
@@ -236,6 +238,16 @@ public final class TikTokApp {
 
    private void step(String method) {
       long now = System.nanoTime();
+      if (this.visiting) {
+         // From the one clip a friend sent back to one's own.
+         if (!this.arriving()) {
+            this.visiting = false;
+            this.go(FEED_URL);
+         }
+
+         return;
+      }
+
       if (now - this.lastStepNanos >= STEP_COOLDOWN_NANOS) {
          this.lastStepNanos = now;
          this.userPaused = false;
@@ -284,17 +296,45 @@ public final class TikTokApp {
    public void openUrl(String url) {
       if (url != null && VIDEO_URL.matcher(url).matches()) {
          this.loginMode = false;
-         this.userPaused = false;
-         synchronized (this.lock) {
-            if (this.page == null) {
-               this.pendingUrl = url;
-            } else {
-               this.page.navigate(url);
-            }
-         }
-
-         this.revision++;
+         this.visiting = true;
+         this.go(url);
       }
+   }
+
+   /** A clip that a friend sent is on, not the feed. */
+   private volatile boolean visiting;
+   private volatile long wentAt;
+
+   private void go(String url) {
+      this.userPaused = false;
+      synchronized (this.lock) {
+         if (this.page == null) {
+            this.pendingUrl = url;
+         } else {
+            this.videoId = "";
+            this.wentAt = System.nanoTime();
+            this.page.navigate(url);
+         }
+      }
+
+      this.revision++;
+   }
+
+   /** Another page was opened and has no clip to show yet. */
+   boolean arriving() {
+      long at = this.wentAt;
+      if (at == 0L) {
+         return false;
+      }
+
+      long gone = System.nanoTime() - at;
+      // The old page may tell about its clip once more.
+      if (gone > 12_000_000_000L || gone > 700_000_000L && !this.videoId.isEmpty()) {
+         this.wentAt = 0L;
+         return false;
+      }
+
+      return true;
    }
 
    /** The first TikTok link inside a chat message, or null. */
@@ -320,15 +360,11 @@ public final class TikTokApp {
       }
    }
 
-   /** Puts a link to the current post on the clipboard. Returns false when there is nothing to share. */
-   boolean copyLink() {
-      String url = this.shareUrl();
-      if (url == null) {
-         return false;
-      } else {
-         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-         mc.execute(() -> mc.keyboardHandler.setClipboard(url));
-         return true;
+   /** Puts a link on the clipboard. */
+   public static void copy(String link) {
+      net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+      if (mc != null) {
+         mc.execute(() -> mc.keyboardHandler.setClipboard(link));
       }
    }
 

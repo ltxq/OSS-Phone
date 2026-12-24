@@ -42,8 +42,15 @@ public final class Lens {
       used = false;
    }
 
+   private static float behind;
+
+   /** Only for the look back in a call: so many degrees from top to bottom, whatever else is set; 0: no more. */
+   public static void behind(float degrees) {
+      behind = degrees;
+   }
+
    public static boolean zoomed() {
-      return zoom != 1.0F || fixedFov > 0.0F;
+      return behind > 0.0F || zoom != 1.0F || fixedFov > 0.0F;
    }
 
    /** The view really was changed: not so if another mod took the zoom over. */
@@ -52,6 +59,10 @@ public final class Lens {
    }
 
    public static float fov(float usual) {
+      if (behind > 0.0F) {
+         return behind;
+      }
+
       used = true;
       if (fixedFov > 0.0F) {
          return fixedFov;
@@ -70,6 +81,10 @@ public final class Lens {
 
    /** Render thread: the world is drawn, the hands are not. */
    public static void worldDrawn() {
+      if (dev.ossphone.render.BehindCam.drawing()) {
+         return;
+      }
+
       long now = System.currentTimeMillis();
       if (depthBroken || now - depthWanted > 500L || depthPending && now - depthAsked < 1500L || now - depthAsked < 45L) {
          return;
@@ -118,7 +133,6 @@ public final class Lens {
 
    // ------------------------------------------------------------ the frame
 
-   private static TextureTarget whole;
    private static TextureTarget middle;
 
    /**
@@ -126,14 +140,16 @@ public final class Lens {
     * leaves a third of the usual picture to bring back.
     */
    public static void upright(int h, Consumer<BufferedImage> done) {
+      upright(h, 1, done);
+   }
+
+   /** The same, so many times as wide if the frame is. */
+   public static void upright(int h, int times, Consumer<BufferedImage> done) {
       RenderTarget main = Mc.mainTarget();
       int all = Math.max(1, Math.round((float)main.width * h / main.height));
-      int w = Math.min(all, Math.round(h * 9.0F / 16.0F));
-      whole = sized(whole, "ossphone call view", all, h);
+      int w = Math.min(all, Math.round(h * 9.0F / 16.0F) * times);
       middle = sized(middle, "ossphone call picture", w, h);
-      Mc.copyColor(main, whole);
-      com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
-         .copyTextureToTexture(whole.getColorTexture(), middle.getColorTexture(), 0, 0, 0, (all - w) / 2, 0, w, h);
+      Mc.copyMiddle(main, middle);
       take(middle, done);
    }
 

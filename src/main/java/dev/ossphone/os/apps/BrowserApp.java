@@ -1,11 +1,14 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
+import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
+import dev.ossphone.web.BrowserTab;
 import dev.ossphone.web.PageTouch;
 import dev.ossphone.web.PhoneBrowser;
 import dev.ossphone.web.PhonePage;
@@ -22,7 +25,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Web pages: an address and search field, bookmarks, and a start page. Pages run out of sight (PhonePage). */
+/** Web pages: an address and search field, tabs, history, bookmarks, and a start page. Pages run out of sight (PhonePage). */
 public final class BrowserApp implements PhoneApp {
    private static final Color BAR = Ui.SHEET;
    private static final Color FAINT = Ui.TERTIARY;
@@ -57,6 +60,12 @@ public final class BrowserApp implements PhoneApp {
    private final PageTouch touch = new PageTouch();
    /** The start page is up instead of a web page. */
    private boolean home = true;
+
+   private enum Over { NONE, TABS, HISTORY }
+
+   /** What lies over the page. */
+   private Over over = Over.NONE;
+   private float overScroll;
    private boolean editing;
    private boolean typing;
    /** The address in the field is still the page's own: typing replaces it. */
@@ -82,6 +91,17 @@ public final class BrowserApp implements PhoneApp {
       String news = browser.takeNews();
       if (news != null) {
          os.notify("browser", browser.visited() ? PhoneBrowser.hostOf(browser.url()) : "Browser", news);
+      }
+
+      if (this.over != Over.NONE) {
+         if (this.over == Over.TABS) {
+            this.tabs(g, os, browser);
+         } else {
+            this.history(g, os, browser);
+         }
+
+         os.drawStatusBar(g, false);
+         return;
       }
 
       if (this.home) {
@@ -222,7 +242,7 @@ public final class BrowserApp implements PhoneApp {
    private void wideBar(Graphics2D g, PhoneOS os, PhonePage page) {
       g.setColor(BAR);
       g.fillRect(0, 0, (int)PhoneOS.LW + 1, WIDE_BAR);
-      Icons.CHEVRON_LEFT.draw(g, 34.0F, 26.0F, 26.0F, page.canBack() ? Ui.BLUE : FAINT);
+      Icons.CHEVRON_LEFT.draw(g, 34.0F, 26.0F, 26.0F, PhoneBrowser.get().canBack() ? Ui.BLUE : FAINT);
       this.hits.add(0.0F, 0.0F, 66.0F, WIDE_BAR, () -> this.pageBack(page));
       this.field(g, os, page, 70.0F, 5.0F, 930.0F, 42.0F);
       Font f = os.fonts.semibold(18.0F);
@@ -245,6 +265,10 @@ public final class BrowserApp implements PhoneApp {
       g.setColor(new Color(118, 118, 128, this.typing ? 50 : 34));
       g.fill(Ui.round(x, y, w, h, 14.0F));
       this.hits.add(x, y, w, h, () -> this.startTyping(page));
+      if (page != null && !this.typing) {
+         this.hits.hold(x, y, w, h, () -> new Menu().add("Copy Link", Icons.COPY, () -> copy(os, page.url())).add("Reload", Icons.BACK, page::reload));
+      }
+
       Font font = os.fonts.thai(20.0F);
       float base = y + h * 0.5F + 7.0F;
       if (this.typing) {
@@ -338,11 +362,11 @@ public final class BrowserApp implements PhoneApp {
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, PAGE_END, PhoneOS.W, 1);
       float cy = PAGE_END + 36.0F;
-      float step = PhoneOS.W / 5.0F;
+      float step = PhoneOS.W / 6.0F;
       Icons.CHEVRON_LEFT.draw(g, step * 0.5F, cy, 30.0F, Ui.BLUE);
       this.tool(0, () -> this.pageBack(page));
-      Icons.CHEVRON_RIGHT.draw(g, step * 1.5F, cy, 30.0F, page.canForward() ? Ui.BLUE : FAINT);
-      this.tool(1, page::forward);
+      Icons.CHEVRON_RIGHT.draw(g, step * 1.5F, cy, 30.0F, browser.canForward() ? Ui.BLUE : FAINT);
+      this.tool(1, () -> browser.move(1));
       boolean kept = browser.bookmarked(page.url());
       star(g, step * 2.5F, cy, 15.0F, Ui.BLUE, kept);
       this.tool(2, () -> browser.toggleBookmark(page.title(), page.url()));
@@ -351,8 +375,12 @@ public final class BrowserApp implements PhoneApp {
       g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       g.draw(Ui.round(step * 3.5F - 15.0F, cy - 9.0F, 30.0F, 18.0F, 4.0F));
       this.tool(3, () -> this.turn(os, true));
-      Icons.GRID.draw(g, step * 4.5F, cy, 28.0F, Ui.BLUE);
-      this.tool(4, () -> {
+      float tx = step * 4.5F;
+      g.draw(Ui.round(tx - 13.0F, cy - 13.0F, 26.0F, 26.0F, 6.0F));
+      Ui.center(g, os.fonts.bold(15.0F), Ui.BLUE, String.valueOf(browser.tabs().size()), tx, cy + 5.5F);
+      this.tool(4, () -> this.showTabs(browser));
+      Icons.GRID.draw(g, step * 5.5F, cy, 28.0F, Ui.BLUE);
+      this.tool(5, () -> {
          this.home = true;
          this.editing = false;
          this.touch.stop();
@@ -360,7 +388,7 @@ public final class BrowserApp implements PhoneApp {
    }
 
    private void tool(int i, Runnable action) {
-      this.hits.add(PhoneOS.W / 5.0F * i, PAGE_END, PhoneOS.W / 5.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, action);
+      this.hits.add(PhoneOS.W / 6.0F * i, PAGE_END, PhoneOS.W / 6.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, action);
    }
 
    private static void star(Graphics2D g, float cx, float cy, float r, Color c, boolean filled) {
@@ -387,11 +415,181 @@ public final class BrowserApp implements PhoneApp {
 
    private void pageBack(PhonePage page) {
       this.touch.stop();
-      if (page.canBack()) {
-         page.back();
+      if (PhoneBrowser.get().canBack()) {
+         PhoneBrowser.get().move(-1);
       } else {
          this.home = true;
       }
+   }
+
+   private static void copy(PhoneOS os, String url) {
+      Device.get().copy(url);
+      os.undo("Link copied", null);
+   }
+
+   // ------------------------------------------------------------------ tabs and history
+
+   private void showTabs(PhoneBrowser browser) {
+      browser.portrait();
+      this.show(Over.TABS);
+   }
+
+   private void show(Over what) {
+      this.over = what;
+      this.overScroll = 0.0F;
+      this.typing = false;
+      this.touch.stop();
+      this.hits.bump();
+   }
+
+   private void tabs(Graphics2D g, PhoneOS os, PhoneBrowser browser) {
+      List<BrowserTab> all = browser.tabs();
+      g.setColor(Ui.GROUPED_BG);
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      float cw = (PhoneOS.W - Ui.MARGIN * 3.0F) * 0.5F;
+      float ch = 244.0F;
+      this.overScroll = Math.max(0.0F, Math.min(this.overScroll, 84.0F + (all.size() + 1) / 2 * (ch + 16.0F) - PAGE_END + 16.0F));
+      Font f = os.fonts.thaiBold(16.0F);
+      for (int i = 0; i < all.size(); i++) {
+         BrowserTab t = all.get(i);
+         float x = Ui.MARGIN + i % 2 * (cw + Ui.MARGIN);
+         float y = 84.0F + i / 2 * (ch + 16.0F) - this.overScroll;
+         if (y > PAGE_END || y + ch < 0.0F) {
+            continue;
+         }
+
+         Shape card = Ui.round(x, y, cw, ch, 18.0F);
+         g.setColor(Ui.CARD);
+         g.fill(card);
+         Shape clip = g.getClip();
+         g.clip(card);
+         if (t.picture() != null) {
+            g.drawImage(t.picture(), (int)x, (int)y + 44, (int)Math.ceil(cw) + 1, (int)ch - 44, null);
+         } else if (!t.url().isEmpty()) {
+            Ui.center(g, os.fonts.bold(56.0F), Ui.TERTIARY, PhoneBrowser.hostOf(t.url()).substring(0, 1).toUpperCase(), x + cw * 0.5F, y + 160.0F);
+         } else {
+            Icons.GRID.draw(g, x + cw * 0.5F, y + 142.0F, 48.0F, Ui.TERTIARY);
+         }
+
+         g.setClip(clip);
+         Ui.text(g, f, Ui.LABEL, Ui.fit(g, f, t.title(), cw - 62.0F), x + 14.0F, y + 28.0F);
+         if (t == browser.tab()) {
+            g.setColor(Ui.BLUE);
+            g.setStroke(new BasicStroke(3.5F));
+            g.draw(card);
+         }
+
+         this.hits.add(x, y, cw, ch, () -> {
+            browser.choose(t);
+            this.home = t.url().isEmpty();
+            this.over = Over.NONE;
+         });
+         this.hits.hold(x, y, cw, ch, () -> new Menu().add(!t.url().isEmpty(), "Copy Link", Icons.COPY, () -> copy(os, t.url())).red("Close Tab", Icons.TRASH, () -> this.closeTab(os, browser, t)));
+         cross(g, x + cw - 22.0F, y + 22.0F, 6.0F, Ui.SECONDARY);
+         this.hits.add(x + cw - 46.0F, y, 46.0F, 46.0F, () -> this.closeTab(os, browser, t));
+      }
+
+      g.setColor(Ui.GROUPED_BG);
+      g.fillRect(0, 0, PhoneOS.W, 68);
+      g.setColor(BAR);
+      g.fillRect(0, PAGE_END, PhoneOS.W, PhoneOS.H - PAGE_END);
+      g.setColor(Ui.SEPARATOR);
+      g.fillRect(0, PAGE_END, PhoneOS.W, 1);
+      float cy = PAGE_END + 36.0F;
+      this.hits.add(0.0F, PAGE_END, PhoneOS.W, PhoneOS.HOME_BAR_ZONE - PAGE_END, () -> {
+      });
+      Ui.text(g, os.fonts.regular(20.0F), Ui.BLUE, "History", Ui.MARGIN, cy + 7.0F);
+      this.hits.add(0.0F, PAGE_END, 120.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, () -> this.show(Over.HISTORY));
+      if (all.size() < PhoneBrowser.MOST_TABS) {
+         Icons.PLUS.draw(g, PhoneOS.W * 0.5F, cy, 30.0F, Ui.BLUE);
+         this.hits.add(PhoneOS.W * 0.5F - 50.0F, PAGE_END, 100.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, () -> {
+            browser.newTab();
+            this.home = true;
+            this.over = Over.NONE;
+         });
+      }
+
+      Ui.right(g, os.fonts.semibold(20.0F), Ui.BLUE, "Done", PhoneOS.W - Ui.MARGIN, cy + 7.0F);
+      this.hits.add(PhoneOS.W - 120.0F, PAGE_END, 120.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, () -> this.over = Over.NONE);
+   }
+
+   private void closeTab(PhoneOS os, PhoneBrowser browser, BrowserTab t) {
+      boolean empty = t.url().isEmpty();
+      Runnable back = browser.closeTab(t);
+      this.home |= browser.url().isEmpty();
+      if (!empty && back != null) {
+         os.undo("Tab closed", () -> {
+            back.run();
+            this.hits.bump();
+         });
+      }
+   }
+
+   private void history(Graphics2D g, PhoneOS os, PhoneBrowser browser) {
+      List<PhoneBrowser.Visit> all = browser.history();
+      g.setColor(Ui.PAGE);
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      java.time.LocalDate today = java.time.LocalDate.now();
+      java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+      java.time.format.DateTimeFormatter hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+      Font tf = os.fonts.thai(20.0F);
+      Font small = os.fonts.regular(16.0F);
+      float y = 176.0F - this.overScroll;
+      java.time.LocalDate day = null;
+      for (PhoneBrowser.Visit v : all) {
+         java.time.ZonedDateTime at = java.time.Instant.ofEpochMilli(v.at()).atZone(zone);
+         if (!at.toLocalDate().equals(day)) {
+            day = at.toLocalDate();
+            if (y > 80.0F && y < PhoneOS.H) {
+               String name = day.equals(today) ? "Today" : day.equals(today.minusDays(1)) ? "Yesterday" : day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ENGLISH));
+               Ui.text(g, os.fonts.bold(20.0F), Ui.LABEL, name, Ui.MARGIN, y + 34.0F);
+            }
+
+            y += 48.0F;
+         }
+
+         if (y > 80.0F && y < PhoneOS.H) {
+            Ui.text(g, tf, Ui.LABEL, Ui.fit(g, tf, v.title(), PhoneOS.W - 110.0F), Ui.MARGIN, y + 28.0F);
+            Ui.text(g, small, Ui.SECONDARY, Ui.fit(g, small, PhoneBrowser.hostOf(v.url()), PhoneOS.W - 110.0F), Ui.MARGIN, y + 52.0F);
+            Ui.right(g, small, Ui.SECONDARY, at.format(hm), PhoneOS.W - Ui.MARGIN, y + 28.0F);
+            g.setColor(Ui.SEPARATOR);
+            g.fillRect((int)Ui.MARGIN, (int)y + 65, PhoneOS.W, 1);
+            this.hits.add(0.0F, y, PhoneOS.W, 66.0F, () -> {
+               this.over = Over.NONE;
+               this.open(v.url());
+            });
+            this.hits.hold(0.0F, y, PhoneOS.W, 66.0F, () -> new Menu().add("Open in New Tab", Icons.PLUS, () -> {
+               browser.newTab();
+               this.over = Over.NONE;
+               this.open(v.url());
+            }).add("Copy Link", Icons.COPY, () -> copy(os, v.url())).red("Delete", Icons.TRASH, () -> os.undo("Deleted from the history", browser.forget(v))));
+         }
+
+         y += 66.0F;
+      }
+
+      float over = y + this.overScroll - 1030.0F;
+      this.overScroll = Math.max(0.0F, Math.min(this.overScroll, over));
+      if (all.isEmpty()) {
+         Ui.center(g, os.fonts.semibold(23.0F), Ui.LABEL, "No History", PhoneOS.W * 0.5F, 480.0F);
+      }
+
+      g.setColor(Ui.PAGE);
+      g.fillRect(0, 0, PhoneOS.W, 172);
+      this.hits.add(0.0F, 0.0F, PhoneOS.W, 172.0F, () -> {
+      });
+      Ui.largeTitle(g, os, "History", 158.0F, Ui.LABEL);
+      Ui.right(g, os.fonts.semibold(21.0F), Ui.BLUE, "Done", PhoneOS.W - Ui.MARGIN, 104.0F);
+      this.hits.add(PhoneOS.W - 110.0F, 68.0F, 110.0F, 54.0F, () -> this.over = Over.NONE);
+      if (!all.isEmpty()) {
+         Ui.text(g, os.fonts.regular(21.0F), Ui.RED, "Clear", Ui.MARGIN, 104.0F);
+         this.hits.add(0.0F, 68.0F, 110.0F, 54.0F, () -> os.undo("History cleared", browser.forgetAll()));
+      }
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.hits.menu(x, y);
    }
 
    // ------------------------------------------------------------------ the start page
@@ -417,7 +615,20 @@ public final class BrowserApp implements PhoneApp {
          this.row(g, os, 890.0F, "Back to " + PhoneBrowser.hostOf(browser.url()), Ui.BLUE, () -> this.home = false);
       }
 
+      int n = browser.tabs().size();
+      this.half(g, os, 0, n + (n == 1 ? " tab" : " tabs"), () -> this.showTabs(browser));
+      this.half(g, os, 1, "History", () -> this.show(Over.HISTORY));
       this.row(g, os, 962.0F, browser.clearing() ? "Removing…" : "Remove website data", Ui.PINK, browser::clear);
+   }
+
+   /** One of two buttons side by side. */
+   private void half(Graphics2D g, PhoneOS os, int i, String label, Runnable action) {
+      float w = (PhoneOS.W - Ui.INSET * 2.0F - 12.0F) * 0.5F;
+      float x = Ui.INSET + i * (w + 12.0F);
+      g.setColor(Ui.CARD);
+      g.fill(Ui.round(x, 818.0F, w, 60.0F, 14.0F));
+      Ui.center(g, os.fonts.regular(20.0F), Ui.BLUE, label, x + w * 0.5F, 855.0F);
+      this.hits.add(x, 818.0F, w, 60.0F, action);
    }
 
    private void row(Graphics2D g, PhoneOS os, float y, String label, Color c, Runnable action) {
@@ -525,7 +736,7 @@ public final class BrowserApp implements PhoneApp {
    }
 
    private PhonePage current() {
-      return this.home ? null : PhoneBrowser.get().page();
+      return this.home || this.over != Over.NONE ? null : PhoneBrowser.get().page();
    }
 
    private float lastY;
@@ -597,6 +808,12 @@ public final class BrowserApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.over != Over.NONE) {
+         this.overScroll -= (float)(amount * 90.0);
+         this.hits.bump();
+         return;
+      }
+
       PhonePage page = this.current();
       if (page == null) {
          return;
@@ -615,7 +832,9 @@ public final class BrowserApp implements PhoneApp {
    public boolean back(PhoneOS os) {
       this.hits.bump();
       PhonePage page = this.current();
-      if (this.typing) {
+      if (this.over != Over.NONE) {
+         this.over = Over.NONE;
+      } else if (this.typing) {
          this.typing = false;
       } else if (this.editing) {
          this.editing = false;
@@ -670,6 +889,10 @@ public final class BrowserApp implements PhoneApp {
             this.fresh = false;
          }
 
+         if (key == Keys.COPY) {
+            Device.get().copy(this.query);
+         }
+
          this.hits.bump();
          return true;
       } else if (page != null && page.typing()) {
@@ -707,20 +930,20 @@ public final class BrowserApp implements PhoneApp {
 
    @Override
    public boolean landscape() {
-      return !this.home;
+      return !this.home && this.over == Over.NONE;
    }
 
    @Override
    public int stateHash() {
       PhonePage page = this.current();
-      int h = this.hits.revision() * 31 + this.query.hashCode() + (this.home ? 1 : 0) + PhoneBrowser.get().bookmarks().size() * 7
+      int h = this.hits.revision() * 31 + this.query.hashCode() + (this.home ? 1 : 0) + this.over.ordinal() * 3 + PhoneBrowser.get().bookmarks().size() * 7
          + (PhoneBrowser.get().clearing() ? 13 : 0);
       if (page != null) {
          h = h * 31 + page.revision();
       }
 
       // The caret, the spinner and a gliding page move on their own.
-      boolean moving = this.typing || this.touch.gliding() || !this.home && (page == null || page.frame() == null);
+      boolean moving = this.typing || this.touch.gliding() || !this.home && this.over == Over.NONE && (page == null || page.frame() == null);
       return moving ? h * 31 + (int)(System.nanoTime() / 16_000_000L) : h;
    }
 

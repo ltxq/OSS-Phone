@@ -64,6 +64,7 @@ public final class SportsApp implements PhoneApp {
    /** Dots of the picture to one of its measure, for each quality. */
    private static final double[] FINE = {1.0, 1.5, 2.0};
    private static final String[] QUALITY = {"Low", "Medium", "High"};
+   private final dev.ossphone.rush.Enlarger enlarger = new dev.ossphone.rush.Enlarger();
    private int quality = -1;
    private Stage stage;
    private Page page = Page.TITLE;
@@ -105,6 +106,7 @@ public final class SportsApp implements PhoneApp {
    long wordAt;
    private boolean touched;
    private boolean guide;
+   private final Hints hints = new Hints(this);
    private boolean sheet;
    private int turnWas = -1;
    private long turnAt;
@@ -393,6 +395,7 @@ public final class SportsApp implements PhoneApp {
          case "net" -> sound("block.wool.hit", 0.7, 0.6);
          case "fault" -> this.say("Fault", BAD);
          case "point" -> {
+            this.hints.point(e.x() == 0.0);
             String why = ((Tennis)m).said;
             this.say(why.isEmpty() ? e.x() == 0.0 ? "Your point" : "Their point" : why, e.x() == 0.0 ? GOOD : BAD);
             sound(e.x() == 0.0 ? "block.note_block.chime" : "block.note_block.bass", 0.6, 1.0);
@@ -449,6 +452,7 @@ public final class SportsApp implements PhoneApp {
    /** The flick as a throw: how steep and fast it was, and how it bent. */
    private void bowl(Bowling b) {
       if (this.trail.size() < 3) {
+         this.hints.wrong("Don't click: hold and swipe up");
          return;
       }
 
@@ -463,6 +467,7 @@ public final class SportsApp implements PhoneApp {
       double up = first[1] - last[1];
       double time = Math.max(0.03, last[2] - first[2]);
       if (up < 60.0 || up / time < 260.0) {
+         this.hints.wrong(up < 60.0 ? "Swipe up, towards the pins" : "Faster! One quick swipe up");
          return;
       }
 
@@ -487,6 +492,7 @@ public final class SportsApp implements PhoneApp {
          angle = 0.0;
       }
 
+      this.hints.done();
       double speed = 6.2 + Math.min(3.0, Math.max(0.0, up / time - 500.0) / 900.0);
       this.touched = true;
       // A ball that hooks starts out to the other side first, so that it comes back to the pins.
@@ -626,13 +632,7 @@ public final class SportsApp implements PhoneApp {
    }
 
    private void show(Graphics2D g, BufferedImage image) {
-      Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
-      // Low is for slow computers: making it bigger softly takes longer than painting it.
-      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, this.quality == 0 ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      g.drawImage(image, 0, 0, (int)this.vw, (int)this.vh, null);
-      if (old != null) {
-         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, old);
-      }
+      this.enlarger.draw(g, image, (int)this.vw, (int)this.vh);
    }
 
    // ------------------------------------------------------------ paper strips
@@ -1079,6 +1079,7 @@ public final class SportsApp implements PhoneApp {
       this.aimZ = 0.0;
       this.drag = Drag.NONE;
       this.guide = m instanceof Tennis;
+      this.hints.fresh();
       if (m != null) {
          this.sport = m.sport;
       }
@@ -1183,6 +1184,7 @@ public final class SportsApp implements PhoneApp {
          }
       }
 
+      this.hints.draw(g, os, m);
       if (m instanceof Karts k) {
          if (m.over) {
             this.karts.game(g, os, k);
@@ -1206,6 +1208,10 @@ public final class SportsApp implements PhoneApp {
 
    /** One line at the bottom, for as long as it is needed. */
    private void note(Graphics2D g, PhoneOS os, String text) {
+      if (this.hints.shows()) {
+         return;
+      }
+
       Font f = os.fonts.thaiBold(this.wide ? 23.0F : 24.0F);
       loud(g, f, Color.WHITE, Ui.fit(g, f, text, 470.0F), this.vw * 0.5F, this.wide ? 474.0F : 990.0F, 0.95);
    }
@@ -1574,7 +1580,7 @@ public final class SportsApp implements PhoneApp {
          this.hits.add(bx - 42.0F, by - 42.0F, 84.0F, 84.0F, () -> m.strike = m.strike > 0.3 ? -0.8 : m.strike < -0.3 ? 0.0 : 0.8);
       }
 
-      if (!this.touched) {
+      if (!this.touched && !this.hints.shows()) {
          loud(g, os.fonts.bold(22.0F), Color.WHITE, "Pull down. Stop just right: dead straight", this.vw * 0.5F, y - 24.0F, 0.95);
       }
    }
@@ -1780,7 +1786,7 @@ public final class SportsApp implements PhoneApp {
 
    // ------------------------------------------------------------ tennis
 
-   private void key(Graphics2D g, PhoneOS os, String s, float x, float y, float w) {
+   void key(Graphics2D g, PhoneOS os, String s, float x, float y, float w) {
       g.setColor(INK);
       g.fill(Ui.round(x, y + 5.0F, w, 44.0F, 10.0F));
       g.setColor(Color.WHITE);
@@ -1788,7 +1794,7 @@ public final class SportsApp implements PhoneApp {
       Ui.center(g, os.fonts.bold(19.0F), INK, s, x + w * 0.5F, y + 29.0F);
    }
 
-   private void mouse(Graphics2D g, float x, float y, int button) {
+   void mouse(Graphics2D g, float x, float y, int button) {
       g.setColor(INK);
       g.fill(Ui.round(x - 3.0F, y - 3.0F, 40.0F, 56.0F, 38.0F));
       g.setColor(Color.WHITE);
@@ -1867,10 +1873,13 @@ public final class SportsApp implements PhoneApp {
 
    private void questions(Graphics2D g, PhoneOS os, Sports s) {
       if (s.askerName() != null) {
-         this.sheet(g, os, s.askerName(), s.askerSport().label + "?", "Not now", "Play", () -> s.answer(false), () -> {
+         boolean far = Sports.far(s.askerSport(), s.askerPing());
+         this.sheet(g, os, s.askerName(), s.askerSport().label + "?" + (far ? "\nHigh ping (" + s.askerPing() + " ms): it may lag" : ""), "Not now", far ? "Play anyway" : "Play", () -> s.answer(false), () -> {
             s.answer(true);
             this.page = Page.GAME;
          });
+      } else if (s.askingUnsure()) {
+         this.sheet(g, os, "High ping: " + s.ping() + " ms", "You and " + s.askingName() + " are far apart.\n" + s.askingSport().label + " may lag. Play anyway?", "Cancel", "Play anyway", s::stopAsking, s::askAnyway);
       } else if (s.askingName() != null) {
          this.sheet(g, os, s.askingName(), s.askingNote(), s.askingOver() ? "OK" : "Cancel", null, s::stopAsking, null);
       } else if (this.menu) {
@@ -1952,7 +1961,12 @@ public final class SportsApp implements PhoneApp {
       Font f = os.fonts.thaiBold(46.0F);
       loud(g, f, Color.WHITE, Ui.fit(g, f, title, 440.0F), cx - (1.0F - in) * 500.0F, y, 1.0);
       Font tf = os.fonts.thaiBold(24.0F);
-      loud(g, tf, GOLD, Ui.fit(g, tf, text, 440.0F), cx - (1.0F - in) * 500.0F, y + 46.0F, 1.0);
+      String[] lines = text.split("\n");
+      for (int i = 0; i < lines.length; i++) {
+         loud(g, tf, GOLD, Ui.fit(g, tf, lines[i], 470.0F), cx - (1.0F - in) * 500.0F, y + 46.0F + i * 32.0F, 1.0);
+      }
+
+      y += (lines.length - 1) * 32.0F;
       if (right == null) {
          this.choice(g, os, left, null, cx - 110.0F, y + 84.0F, 220.0F, 68.0F, PAPER, no);
       } else {
@@ -1963,6 +1977,32 @@ public final class SportsApp implements PhoneApp {
 
    // ------------------------------------------------------------ finger, mouse and keys
 
+   /** Nothing lies over the game and no finger is on it: the player may be wondering what to do. */
+   boolean waiting() {
+      return this.drag == Drag.NONE && !this.asked() && !this.guide && !this.bag && !this.card && this.tour <= 0.0 && !sports().friendLeft() && !sports().friendAway() && !this.keys[0] && !this.keys[1];
+   }
+
+   /** The player is doing something just now. */
+   boolean busy() {
+      return this.drag != Drag.NONE || this.keys[0] || this.keys[1];
+   }
+
+   boolean asksNothing() {
+      return !this.asked() && !sports().friendLeft();
+   }
+
+   boolean steers() {
+      return this.karts.steered;
+   }
+
+   float across() {
+      return this.vw;
+   }
+
+   float down() {
+      return this.vh;
+   }
+
    private boolean asked() {
       return sports().askerName() != null || sports().askingName() != null || this.menu;
    }
@@ -1971,7 +2011,7 @@ public final class SportsApp implements PhoneApp {
    public boolean press(float x, float y, PhoneOS os) {
       this.pressX = this.lastX = x;
       this.pressY = this.lastY = y;
-      this.pressAt = System.nanoTime();
+      this.pressAt = os.clock();
       this.drag = Drag.NONE;
       if (this.menu && x > this.barX - 24.0F && x < this.barX + this.barW + 24.0F && y > this.barY && y < this.barY + 70.0F) {
          this.drag = Drag.MUSIC;
@@ -1995,6 +2035,7 @@ public final class SportsApp implements PhoneApp {
 
       Match m = sports().match();
       if (this.page == Page.GAME && m != null && !this.bag) {
+         this.hints.pressed();
          this.begin(m, x, y);
       }
 
@@ -2031,6 +2072,7 @@ public final class SportsApp implements PhoneApp {
 
    private void hit() {
       if (sports().match() instanceof Tennis t) {
+         this.hints.done();
          t.swing(Math.abs(this.aimX) < 0.02 ? 0.02 : this.aimX, Math.abs(this.aimZ) < 0.05 ? 0.05 : this.aimZ);
       }
    }
@@ -2058,7 +2100,7 @@ public final class SportsApp implements PhoneApp {
          case MUSIC -> this.loud(x);
          case LIST -> this.scroll = Math.max(0.0F, Math.min(this.scrollMax, this.scroll - (y - this.lastY)));
          case THROW -> {
-            float t = (float)since(this.pressAt);
+            float t = (float)((os.clock() - this.pressAt) / 1.0E9);
             this.trail.add(new float[]{x, y, t});
             if (this.trail.size() > 90) {
                this.trail.remove(0);
@@ -2118,13 +2160,14 @@ public final class SportsApp implements PhoneApp {
          }
          case THROW -> {
             if (m instanceof Bowling b && !off) {
-               this.trail.add(new float[]{x, y, (float)since(this.pressAt)});
+               this.trail.add(new float[]{x, y, (float)((os.clock() - this.pressAt) / 1.0E9)});
                this.bowl(b);
             }
          }
          case BOW -> {
             if (m instanceof Archery a) {
                this.touched = true;
+               this.hints.done();
                a.loose();
             }
          }
@@ -2136,6 +2179,7 @@ public final class SportsApp implements PhoneApp {
                g.bend = 0.0;
                if (!off && p > 0.03) {
                   this.touched = true;
+                  this.hints.done();
                   g.swing(p, b);
                }
             }

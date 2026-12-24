@@ -3,12 +3,14 @@ package dev.ossphone.os.apps;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
+import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import dev.ossphone.web.PhonePage;
 import dev.ossphone.youtube.LongPlayer;
 import dev.ossphone.youtube.MeTube;
+import dev.ossphone.youtube.WatchLater;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -44,6 +46,9 @@ public final class MeTubeApp implements PhoneApp {
    private float seeking = -1.0F;
    private boolean typing;
    private String query = "";
+   /** The list of videos put aside is up. */
+   private boolean later;
+   private float laterScroll;
    private boolean land;
    /** This app turned the phone sideways, so it turns it back when it closes. */
    private PhoneOS turned;
@@ -67,6 +72,12 @@ public final class MeTubeApp implements PhoneApp {
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       MeTube tube = MeTube.get();
       this.land = os.landscapeLayout();
+      if (this.later && !this.land) {
+         this.later(g, os, tube);
+         os.drawStatusBar(g, true);
+         return;
+      }
+
       if (os.inFront(this)) {
          tube.shown(this.land);
       }
@@ -114,6 +125,116 @@ public final class MeTubeApp implements PhoneApp {
       this.bar(g, os, tube);
       this.volume(g, os);
       os.drawStatusBar(g, true);
+   }
+
+   // ------------------------------------------------------------------ watch later
+
+   private void later(Graphics2D g, PhoneOS os, MeTube tube) {
+      this.hits.clear();
+      g.setColor(BACK);
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      java.util.List<WatchLater.Video> all = WatchLater.all();
+      float rowH = 112.0F;
+      this.laterScroll = Math.max(0.0F, Math.min(this.laterScroll, 184.0F + all.size() * rowH - 1030.0F));
+      float y = 184.0F - this.laterScroll;
+      Font f = os.fonts.thai(19.0F);
+      for (WatchLater.Video v : all) {
+         if (y > 60.0F && y < PhoneOS.H) {
+            java.awt.Shape shape = Ui.round(Ui.MARGIN, y + 6.0F, 160.0F, 90.0F, 12.0F);
+            g.setColor(new Color(44, 44, 46));
+            g.fill(shape);
+            BufferedImage p = WatchLater.pictureOf(v);
+            if (p != null) {
+               java.awt.Shape clip = g.getClip();
+               g.clip(shape);
+               g.drawImage(p, (int)Ui.MARGIN, (int)y + 6, 160, 90, null);
+               g.setClip(clip);
+            } else {
+               Icons.PLAY.draw(g, Ui.MARGIN + 80.0F, y + 51.0F, 30.0F, Ui.DARK_SECONDARY);
+            }
+
+            float x = Ui.MARGIN + 174.0F;
+            float room = PhoneOS.W - x - Ui.MARGIN;
+            // Two lines of the title; it may have no spaces to break at.
+            String first = v.title();
+            while (Ui.width(g, f, first) > room) {
+               first = first.substring(0, first.offsetByCodePoints(first.length(), -1));
+            }
+
+            int space = first.length() < v.title().length() ? first.lastIndexOf(' ') : -1;
+            first = space > first.length() / 2 ? first.substring(0, space) : first;
+            Ui.text(g, f, Color.WHITE, first, x, y + 34.0F);
+            Ui.text(g, f, Color.WHITE, Ui.fit(g, f, v.title().substring(first.length()).strip(), room), x, y + 60.0F);
+            Ui.text(g, os.fonts.regular(15.0F), Ui.DARK_SECONDARY, v.small() ? "Short" : "Video", x, y + 86.0F);
+            this.hits.add(0.0F, y, PhoneOS.W, rowH, () -> {
+               this.later = false;
+               tube.open(v);
+            });
+            this.hits.hold(0.0F, y, PhoneOS.W, rowH, () -> new Menu().add("Copy Link", Icons.COPY, () -> {
+               dev.ossphone.os.Device.get().copy(v.link());
+               os.undo("Link copied", null);
+            }).red("Remove", Icons.TRASH, () -> this.unkeep(os, v)));
+         }
+
+         y += rowH;
+      }
+
+      if (all.isEmpty()) {
+         Ui.center(g, os.fonts.semibold(23.0F), Color.WHITE, "Nothing to watch later", PhoneOS.W * 0.5F, 470.0F);
+         Ui.center(g, os.fonts.regular(18.0F), Ui.DARK_SECONDARY, "Tap the clock while a video is open.", PhoneOS.W * 0.5F, 502.0F);
+      }
+
+      g.setColor(BACK);
+      g.fillRect(0, 0, PhoneOS.W, 178);
+      this.hits.add(0.0F, 0.0F, PhoneOS.W, 178.0F, () -> {
+      });
+      Ui.largeTitle(g, os, "Watch Later", 160.0F, Color.WHITE);
+      Ui.right(g, os.fonts.semibold(21.0F), RED, "Done", PhoneOS.W - Ui.MARGIN, 104.0F);
+      this.hits.add(PhoneOS.W - 110.0F, 68.0F, 110.0F, 54.0F, () -> this.later = false);
+   }
+
+   private void unkeep(PhoneOS os, WatchLater.Video v) {
+      Runnable back = WatchLater.remove(v);
+      this.hits.bump();
+      os.undo("Removed from Watch Later", () -> {
+         back.run();
+         this.hits.bump();
+      });
+   }
+
+   private void showLater() {
+      this.later = true;
+      this.laterScroll = 0.0F;
+      this.typing = false;
+   }
+
+   /** The clock in the bar: puts the video aside, or opens the list when there is none. */
+   private void clock(Graphics2D g, PhoneOS os, MeTube tube, float cx) {
+      WatchLater.Video v = tube.video();
+      boolean kept = v != null && WatchLater.has(v.id());
+      Icons.CLOCK_SMALL.draw(g, cx, BAR_Y + 24.0F, 26.0F, kept ? RED : Color.WHITE);
+      this.hits.add(cx - 23.0F, BAR_Y, 46.0F, 50.0F, () -> {
+         WatchLater.Video now = tube.video();
+         if (now == null) {
+            this.showLater();
+            return;
+         }
+
+         WatchLater.Video old = WatchLater.all().stream().filter(o -> o.id().equals(now.id())).findFirst().orElse(null);
+         if (old != null) {
+            this.unkeep(os, old);
+         } else {
+            LongPlayer player = tube.longPlayer();
+            WatchLater.add(now, player != null && player.frame() != null ? player.frame() : null);
+            os.undo("Saved to Watch Later", null);
+         }
+      });
+      this.hits.hold(cx - 23.0F, BAR_Y, 46.0F, 50.0F, () -> new Menu().add("Watch Later", Icons.LIST, this::showLater));
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.land || !this.later && y > PAGE_Y ? null : this.hits.menu(x, y);
    }
 
    // ------------------------------------------------------------------ volume
@@ -400,7 +521,7 @@ public final class MeTubeApp implements PhoneApp {
       boolean video = tube.watching() && !this.typing;
       float x = 60.0F;
       boolean sound = (tube.watching() || tube.shorts()) && !this.typing;
-      float w = PhoneOS.W - x - (video ? 116.0F : sound ? 72.0F : 16.0F);
+      float w = PhoneOS.W - x - (video ? 162.0F : sound ? 118.0F : this.typing ? 16.0F : 72.0F);
       Icons.CHEVRON_LEFT.draw(g, 32.0F, BAR_Y + 24.0F, 26.0F, Color.WHITE);
       this.hits.add(0.0F, BAR_Y, x - 4.0F, 50.0F, () -> {
          if (!this.back(os)) {
@@ -442,6 +563,10 @@ public final class MeTubeApp implements PhoneApp {
             this.query = "";
             this.typing = true;
          });
+      }
+
+      if (!this.typing) {
+         this.clock(g, os, tube, PhoneOS.W - (video ? 130.0F : sound ? 83.0F : 37.0F));
       }
 
       if (sound) {
@@ -528,7 +653,7 @@ public final class MeTubeApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
-      if (!this.land && this.hits.press(x, y)) {
+      if (!this.land && this.hits.press(x, y) || this.later && !this.land) {
          return false;
       }
 
@@ -633,6 +758,12 @@ public final class MeTubeApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.later && !this.land) {
+         this.laterScroll -= (float)amount * 90.0F;
+         this.hits.bump();
+         return;
+      }
+
       if (this.land || this.volumeShown() && x >= this.volumeX() && y < this.volumeY() + VOLUME_H) {
          this.setVolume(loud() + (int)Math.signum(amount) * 5, true);
          return;
@@ -649,7 +780,11 @@ public final class MeTubeApp implements PhoneApp {
 
    @Override
    public boolean back(PhoneOS os) {
-      if (this.typing) {
+      if (this.later) {
+         this.later = false;
+         this.hits.bump();
+         return true;
+      } else if (this.typing) {
          this.typing = false;
          this.hits.bump();
          return true;
@@ -715,12 +850,12 @@ public final class MeTubeApp implements PhoneApp {
 
    @Override
    public boolean landscape() {
-      return MeTube.get().watching() && !this.typing;
+      return MeTube.get().watching() && !this.typing && !this.later;
    }
 
    @Override
    public int stateHash() {
-      int h = MeTube.get().stateHash() * 31 + this.hits.revision() * 7 + this.query.hashCode();
+      int h = MeTube.get().stateHash() * 31 + this.hits.revision() * 7 + this.query.hashCode() + (this.later ? 1013 : 0) + WatchLater.all().hashCode();
       // The caret and the spinner move on their own.
       boolean moving = this.typing || System.nanoTime() - this.volumeSince < CONTROLS_NANOS * 2L || MeTube.get().longPlayer() != null && System.nanoTime() - this.controlsSince < CONTROLS_NANOS * 2L
          || MeTube.get().longPlayer() != null && MeTube.get().longPlayer().phase() != LongPlayer.Phase.SHOWING || MeTube.get().status() != PhonePage.Status.READY

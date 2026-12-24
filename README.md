@@ -16,35 +16,47 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Esc**: back inside an app, or go home; at the home screen it puts the phone away
 - Your keys for walking, jumping, sneaking and sprinting keep moving you while you use the phone (not while you type on
   it); hold the mouse button beside the phone and move the mouse to look around
+- Settings ▸ Case & Strap: the phone comes to the middle of the screen, to be turned round and dressed. A smooth case or
+  one with bumpers at the corners, clear to solid, in any color; up to 12 stickers under or on the case (built in, words,
+  or your own pictures); and a strap, ready made or strung bead by bead, hanging down or worn round the wrist. Several
+  looks can be kept. Players within 100 blocks who have this version too see it. A key to look at the back of the phone
+  can be set in the game's controls (none at first).
 - Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
-  with limits, and the hand stays on the phone wherever it goes.
+  with limits, and the hand stays on the phone wherever it goes. "Zoomed in" sets how much of your view the screen fills when
+  you zoom; sideways it goes from edge to edge.
 - A shield in the hand with the phone is strapped to that arm and still blocks; anything else (a totem, a torch, a sword)
   is held together with the phone and looks out from behind it, never over the screen.
+- Hold the mouse button on something, or right-click it, for what can be done with it: rename, copy, delete... What was
+  deleted comes back with Undo. Text can be copied and pasted with the usual keys
+- On the home screen the same menu moves apps around, puts them in folders and removes them
 - Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home
 
 ## Apps
-- **Phone**: recent calls, contacts, network status; voice and video calls
-- **Contacts**: add players by their Minecraft name, or with one tap from the players on your server
-- **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online
+- **Phone**: recent calls, contacts, network status; voice and video calls; delete calls, block people
+- **Contacts**: add players by their Minecraft name, or with one tap from the players on your server; give them another name
+- **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online. A message or a chat can be deleted on your side
 - **Camera**: photos, selfies, portraits with a blurred background, panoramas, bursts (hold the shutter), videos with the
   sounds of the game and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
   the place and the in-game time. Videos are MP4 files of up to 3 minutes and need the same Chrome or Edge as calls
 - **Photos**: look at photos and videos, add pictures from your computer (+), adjust the light, crop, turn, draw or put
   emoji on a photo (saved as a copy); move and scale one to be the wallpaper of the lock screen, the
-  home screen or both
+  home screen or both. Favorites, years and months, and Recently Deleted, where deleted ones wait until you remove them for good
 - **TokTok**: a short-video feed (TikTok's website in a hidden Chrome/Edge); signing in only makes the feed your own,
   there are no likes or comments
+  Share sends the clip that is on to friends who have the mod, and the Inbox holds the chats: watch what they sent,
+  answer, send photos (the same chats and contacts as in Messages; only the link and a small cover are sent)
 - **MeTube**: YouTube: search, Shorts, full videos, full screen sideways, and its own volume (the speaker at the
-  top; sideways also the mouse wheel). A few videos may only be played on YouTube itself, by their owner's choice
-- **Browser**: the web: search, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
+  top; sideways also the mouse wheel). A few videos may only be played on YouTube itself, by their owner's choice. The clock at the top puts a video aside to watch later, kept on your computer only
+- **Browser**: the web: search, tabs, history, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
   removed on its start page. Sites get no camera, microphone or location, and files can't be downloaded
 - **Music**: your own song files (MP3, M4A, FLAC, WAV and more), which go on while the phone is put away; and a remote
   (play/pause, next, previous, volume) for whatever else plays on the computer. Pick songs in the app, or put them
-  in `<minecraft>/ossphone/music`
+  in `<minecraft>/ossphone/music`; sort them, put them in your own order and in playlists
 - **Air**: finds players within 100 blocks on the same server who have OSS Phone too: add them as friends, and share
   photos, notes, places on the map and contacts (not game items). The other player always has to accept
 - **Maps**: a live map that remembers where you have been, for each world and dimension, also while the phone is put
-  away. Pins mark places (the cross in the middle shows where a new one goes); `<minecraft>/ossphone/maps` holds it all
+  away. Pins mark places (the cross in the middle shows where a new one goes); `<minecraft>/ossphone/maps` holds it all.
+  Pins have colors and icons, and "Go There" leads you: a line on the map, and an arrow on the screen while you walk
 - **Rush** (Minecart Rush; Store > Games): run down three lanes of rails as yourself, in your own skin, through a ravine,
   a mine, the Nether and the End, with a Warden on your heels: bump into something and it catches up. Magnet, jump boots, nether star, elytra (carried up by a firework rocket) and totem help on the way; the gold improves
   them in the game's shop. Arrow keys or mouse swipes, and Minecraft's own music (Pigstep in the Nether); music and sounds each have a volume bar. It pauses when
@@ -70,13 +82,21 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   - Karts: three laps on Palm Bay, Red Canyon or Frost Ridge, in one of three karts, against five bots, a friend and four
     bots (you both need 0.7.2 or newer), or your own best lap. Hold Space in a bend to drift: the longer, the bigger the push.
     Each circuit has a short cut; the gas is automatic unless you turn that off.
+  - When it is your turn and nothing happens for a while, or a throw was too slow, it shows how it is done.
+  - Before a friend is asked, the phones measure how long a message takes there and back. If that is too long for the sport,
+    you are asked whether you want to play anyway, and so is your friend.
 
   The menu in a game sets the music and how sharp the picture is (Low, Medium, High)
 - **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend
   from Contacts, whichever Minecraft version they play. Tap or drag a piece; the dots show where it may go. A friend needs
   OSS Phone 0.7.0-beta.6 or newer; the game waits if one of you drops out
-- **Weather**, **Clock**, **Calendar**, **Notes**, **Calculator**, **Settings**, and **Store**, where the
-  optional apps are installed and removed
+- **Clock**: the time in cities you choose, alarms by the real clock or the world's own, a stopwatch, and several timers.
+  They ring while the game is open, also when the phone is put away
+- **Calendar**: events, also every week, month or year, with a notification before
+- **Notes**: folders, search, pinned notes, and Recently Deleted for 30 days
+- **Calculator**: with a history; it also counts stacks, shulker boxes and chests, and finds the other end of a Nether portal
+- **Weather**: in the world, where you are and at your pins in Maps
+- **Settings**, and **Store**, where the optional apps are installed and removed
 
 MeTube, Browser and Music use the browser engine that is part of Windows (WebView2) and macOS (WebKit), so there is
 nothing to download. Where that is missing (Linux, or WebView2 was removed) they use an installed Chrome or Edge, or
@@ -94,8 +114,9 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   Cracked (offline) accounts have no certificate: they can be contacts, but show as "Offline account" or "Not
   verified", since anybody can use their name. Phone > Network > Verified Accounts Only turns away strangers without one.
 - Video calls: the front camera draws your own character into a separate picture, so the game view never turns
-  around; once a call connects, the mouse and keys go back to the game and you can keep playing. The picture behind you is
-  sharp; Settings ▸ Blur Selfie Background softens it. The picture is taken as if you held the phone out: your arm goes to the
+  around; once a call connects, the mouse and keys go back to the game and you can keep playing. Behind you is what
+  really is behind you: the world is drawn once more, a few times a second (with an Iris shader pack on, only the colours of
+  your own view, blurred). Settings ▸ Blur Selfie Background softens it. The picture is taken as if you held the phone out: your arm goes to the
   lens, and no phone is in it. Settings ▸ Video Call Angle sets how high, how far to a side, how far away and how close up,
   on a live picture you can drag.
 - Settings ▸ Video Quality, or a tap on "You send" under your own picture in a call: how sharp and smooth the picture you
@@ -108,6 +129,8 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - Settings ▸ Notifications: calls and messages show **on the phone** (it comes up by itself when someone calls and goes
   down again if they give up) or **on the screen** as a small card while the phone is put away. Keys to answer and to hang
   up can be set there too (or in Key Binds); they have none at first.
+- A new message can be answered where it shows: **Reply** in the banner on the phone, or Enter for the one at the edge of
+  the game's screen (or while you play with the phone in the hand). Enter sends, Esc closes. The key can be changed.
 - Settings ▸ Sounds: ring, vibrate or silent; a ringtone (music discs, note blocks, a goat horn, a cat...), one of their own
   for some people, and sounds for messages, other alerts and taps, each with its volume. They are the game's own sounds.
 - Settings ▸ Sounds & Mic ▸ Microphone: choose the microphone, see how loud you are and hear yourself as friends do. On
@@ -160,7 +183,7 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
   shared file replaces it for that version.
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
-  `render/SelfieCam`: the front camera for video calls
+  `render/SelfieCam`: the front camera for video calls, `render/BehindCam`: what is behind the player in them
 - `render/HandPhone`: the phone in the hands of players' bodies; what others hold comes from `air/Air` (`heldBy`)
 - `camera/`: what the camera app needs from the game (frames, depth, zoom), looks, videos and their sound
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls

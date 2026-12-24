@@ -11,10 +11,13 @@ import dev.ossphone.os.Emoji;
 import dev.ossphone.os.EmojiPanel;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
+import dev.ossphone.os.Menu;
+import dev.ossphone.os.TextEdit;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.PhotoRoll;
 import dev.ossphone.os.Ui;
+import dev.ossphone.tiktok.TikTokApp;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
@@ -43,7 +46,6 @@ import javax.imageio.ImageIO;
  * online (the other side's game sends back a receipt: Waiting, Sent, Delivered).
  */
 public final class MessagesApp implements PhoneApp {
-   private static final Color ACCENT = Ui.BLUE;
    private static final Color THEIRS = Ui.shade(0xFFE9E9EB, 0xFF2C2C2E);
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
@@ -52,18 +54,35 @@ public final class MessagesApp implements PhoneApp {
    private static final String[] MARKS = {"❤️", "👍", "👎", "😂", "😮", "😢", "🔥"};
    private static final float BUBBLE_MAX = PhoneOS.W * 0.7F;
    private static volatile UUID pending;
+   private static volatile String pendingDraft = "";
 
    private final Hits hits = new Hits();
    private UUID thread;
    private static volatile UUID reading;
 
-   /** Whose chat is open in the app, or null. */
-   public static UUID reading() {
-      return reading;
+   /** The chats as the inbox of TokTok, or an app of their own. */
+   private final boolean inbox;
+   private final Color accent;
+   private final Runnable leave;
+
+   public MessagesApp() {
+      this(null);
+   }
+
+   /** {@code leave}: goes back from the inbox to the clips; null for the app Messages. */
+   MessagesApp(Runnable leave) {
+      this.leave = leave;
+      this.inbox = leave != null;
+      this.accent = this.inbox ? Ui.PINK : Ui.BLUE;
+   }
+
+   /** This chat is on the screen now, in Messages or in the inbox. */
+   public static boolean looksAt(PhoneOS os, UUID with) {
+      return with.equals(reading) && (os.showing("messages") || os.showing("tiktok") && TikTokPhoneApp.inboxOpen());
    }
 
    private boolean picking;
-   private String draft = "";
+   private final TextEdit draft = new TextEdit("", 2000);
    private float scrollY;
    /** Choosing a photo to send: the newest ones; null while not choosing. */
    private List<Path> choosing;
@@ -75,14 +94,8 @@ public final class MessagesApp implements PhoneApp {
    private float bar = BAR_LOW;
    private final EmojiPanel emoji = new EmojiPanel();
    private boolean emojiOpen;
-   /** The message that gets an emoji put on it, and where it is on the screen. */
-   private String marking;
-   private float markX;
-   private float markY;
-   /** The message under the mouse. */
-   private CommsStore.Message under;
-   private float[] underAt;
    private float mouseX;
+   private float pressX;
    private float mouseY;
    private final Map<Path, BufferedImage> pictures = new ConcurrentHashMap<>();
    private final Set<Path> asked = ConcurrentHashMap.newKeySet();
@@ -99,6 +112,12 @@ public final class MessagesApp implements PhoneApp {
 
    /** Opens this chat the next time the app shows (from Phone ▸ contact ▸ Message). */
    public static void openThread(UUID id) {
+      openThread(id, "");
+   }
+
+   /** The same, with something already written. */
+   public static void openThread(UUID id, String draft) {
+      pendingDraft = draft;
       pending = id;
    }
 
@@ -108,6 +127,7 @@ public final class MessagesApp implements PhoneApp {
       if (p != null) {
          pending = null;
          this.enter(p);
+         this.draft.set(pendingDraft);
       }
    }
 
@@ -121,11 +141,10 @@ public final class MessagesApp implements PhoneApp {
       this.thread = id;
       this.picking = false;
       this.scrollY = 0;
-      this.draft = "";
+      this.draft.set("");
       this.choosing = null;
       this.viewing = null;
       this.note = null;
-      this.marking = null;
       this.emojiOpen = false;
       this.pictures.clear();
       this.asked.clear();
@@ -139,17 +158,18 @@ public final class MessagesApp implements PhoneApp {
       this.mouseY = my;
       reading = this.thread;
       this.bar = this.emojiOpen ? PhoneOS.HOME_BAR_ZONE - EmojiPanel.HEIGHT - 72.0F : BAR_LOW;
-      UUID p = pending;
+      UUID p = this.inbox ? null : pending;
       if (p != null) {
          pending = null;
          this.enter(p);
+         this.draft.set(pendingDraft);
       }
 
       g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       CommsStore store = comms().store();
       if (store == null) {
-         Ui.largeTitle(g, os, "Messages", 162.0F, Ui.LABEL);
+         this.title(g, os);
          Ui.center(g, os.fonts.regular(20.0F), Ui.SECONDARY, "Join a world once to turn messages on.", PhoneOS.W * 0.5F, 480.0F);
          return;
       }
@@ -160,8 +180,6 @@ public final class MessagesApp implements PhoneApp {
          this.chat(g, os, store);
          if (this.choosing != null) {
             this.chooser(g, os);
-         } else if (this.marking != null) {
-            this.marks(g, os, store);
          }
       } else if (this.picking) {
          this.picker(g, os, store);
@@ -177,6 +195,14 @@ public final class MessagesApp implements PhoneApp {
 
    // ------------------------------------------------------------ list
 
+   private void title(Graphics2D g, PhoneOS os) {
+      Ui.largeTitle(g, os, this.inbox ? "Inbox" : "Messages", 162.0F, Ui.LABEL);
+      if (this.inbox) {
+         Ui.back(g, os, "For You", this.accent);
+         this.hits.add(0, 66, 220, 58, this.leave);
+      }
+   }
+
    private void list(Graphics2D g, PhoneOS os, CommsStore store) {
       List<UUID> threads = store.threads();
       float y = 220.0F - this.scrollY;
@@ -190,15 +216,16 @@ public final class MessagesApp implements PhoneApp {
             CommsStore.Message last = msgs.getLast();
             String name = store.name(id);
             PhoneCallApp.avatar(g, os, name, Ui.MARGIN + 30, y + ROW / 2, 28);
-            Font nf = os.fonts.semibold(21.0F);
+            Font nf = os.fonts.thaiBold(21.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, name, PhoneOS.W - 220), Ui.MARGIN + 72, y + 36);
             Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, when(last.at), PhoneOS.W - Ui.MARGIN, y + 36);
             Font pf = os.fonts.thai(18.0F);
-            String preview = (last.mine ? "You: " : "") + last.text.replace('\n', ' ');
+            String preview = (last.mine ? "You: " : "") + (ClipCard.only(last) != null ? "Sent a clip" : last.text).replace('\n', ' ');
             Ui.text(g, pf, Ui.SECONDARY, Ui.fit(g, pf, preview, PhoneOS.W - Ui.MARGIN * 2 - 80), Ui.MARGIN + 72, y + 64);
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)Ui.MARGIN + 72, (int)(y + ROW - 1), PhoneOS.W, 1);
             this.hits.add(0, Math.max(y, 220), PhoneOS.W, ROW, () -> this.enter(id));
+            this.hits.hold(0, Math.max(y, 220), PhoneOS.W, ROW, () -> this.chatMenu(os, store, id));
          }
 
          y += ROW;
@@ -211,9 +238,9 @@ public final class MessagesApp implements PhoneApp {
 
       g.setColor(Ui.PAGE);
       g.fillRect(0, 0, PhoneOS.W, 210);
-      Ui.largeTitle(g, os, "Messages", 162.0F, Ui.LABEL);
+      this.title(g, os);
       PhoneCallApp.netLine(g, os, Ui.MARGIN + 2, 200.0F);
-      Icons.COMPOSE.draw(g, PhoneOS.W - 44.0F, 100.0F, 30.0F, ACCENT);
+      Icons.COMPOSE.draw(g, PhoneOS.W - 44.0F, 100.0F, 30.0F, this.accent);
       this.hits.add(PhoneOS.W - 90.0F, 66.0F, 90.0F, 64.0F, () -> {
          this.picking = true;
          this.scrollY = 0;
@@ -221,15 +248,15 @@ public final class MessagesApp implements PhoneApp {
    }
 
    private void picker(Graphics2D g, PhoneOS os, CommsStore store) {
-      Ui.back(g, os, "Messages", ACCENT);
+      Ui.back(g, os, this.inbox ? "Inbox" : "Messages", this.accent);
       this.hits.add(0, 66, 220, 58, () -> this.picking = false);
       Ui.largeTitle(g, os, "New Message", 170.0F, Ui.LABEL);
       float y = 200;
       List<CommsStore.Contact> all = store.contacts();
       for (CommsStore.Contact c : all) {
          UUID id = UUID.fromString(c.uuid);
-         PhoneCallApp.avatar(g, os, c.name, Ui.MARGIN + 24, y + 32, 22);
-         Ui.text(g, os.fonts.regular(22.0F), Ui.LABEL, c.name, Ui.MARGIN + 60, y + 40);
+         PhoneCallApp.avatar(g, os, c.shown(), Ui.MARGIN + 24, y + 32, 22);
+         Ui.text(g, os.fonts.thai(22.0F), Ui.LABEL, c.shown(), Ui.MARGIN + 60, y + 40);
          this.hits.add(0, y, PhoneOS.W, 64, () -> this.enter(id));
          y += 64;
          if (y > 940) {
@@ -237,8 +264,12 @@ public final class MessagesApp implements PhoneApp {
          }
       }
 
-      if (all.isEmpty()) {
-         Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Add contacts in the Phone app first.", PhoneOS.W * 0.5F, 470.0F);
+      if (y <= 940) {
+         g.setColor(Ui.BUTTON);
+         g.fill(new Ellipse2D.Float(Ui.MARGIN + 2, y + 10, 44, 44));
+         Icons.PLUS.draw(g, Ui.MARGIN + 24, y + 32, 20.0F, this.accent);
+         Ui.text(g, os.fonts.regular(22.0F), this.accent, "Add a friend", Ui.MARGIN + 60, y + 40);
+         this.hits.add(0, y, PhoneOS.W, 64, () -> os.openApp("contacts"));
       }
    }
 
@@ -270,7 +301,7 @@ public final class MessagesApp implements PhoneApp {
    }
 
    /** The end of a text, as much as fits. */
-   private static String tail(Graphics2D g, Font f, String text, float max) {
+   public static String tail(Graphics2D g, Font f, String text, float max) {
       if (Ui.width(g, f, text) <= max) {
          return text;
       }
@@ -287,6 +318,16 @@ public final class MessagesApp implements PhoneApp {
       }
 
       return out;
+   }
+
+   /** Without its last letter: a whole emoji, but of a Thai letter only the vowel or tone on it. */
+   public static String shorter(String text) {
+      if (text.isEmpty()) {
+         return text;
+      }
+
+      String last = Emoji.letters(text).getLast();
+      return text.substring(0, Emoji.is(last) ? text.length() - last.length() : text.offsetByCodePoints(text.length(), -1));
    }
 
    private static String status(int s) {
@@ -348,15 +389,15 @@ public final class MessagesApp implements PhoneApp {
    }
 
    private void voice(Graphics2D g, PhoneOS os, CommsStore.Message m, float x, float y, float w, float h) {
-      Color ink = m.mine ? Color.WHITE : ACCENT;
-      g.setColor(m.mine ? (m.status == CommsStore.PENDING ? new Color(0, 122, 255, 140) : ACCENT) : THEIRS);
+      Color ink = m.mine ? Color.WHITE : this.accent;
+      g.setColor(m.mine ? (m.status == CommsStore.PENDING ? Ui.alpha(this.accent, 140) : this.accent) : THEIRS);
       g.fill(Ui.round(x, y, w, h, 24));
       float cy = y + h * 0.5F;
       boolean on = comms().notePlaying(m.id);
       float played = comms().notePlayed(m.id);
       g.setColor(ink);
       g.fill(new Ellipse2D.Float(x + 12, cy - 20, 40, 40));
-      g.setColor(m.mine ? ACCENT : Color.WHITE);
+      g.setColor(m.mine ? this.accent : Color.WHITE);
       if (!m.photo.here) {
          float part = comms().photoPart(this.thread, m);
          Ui.center(g, os.fonts.semibold(13.0F), g.getColor(), m.photo.broken ? "!" : (int)(Math.max(0.0F, part) * 100) + "%", x + 32, cy + 5);
@@ -447,27 +488,12 @@ public final class MessagesApp implements PhoneApp {
       Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, this.note != null ? this.note : "Save to Photos", PhoneOS.W / 2.0F, 991);
       if (this.note == null) {
          this.hits.add(bx, 960, bw, 48, () -> {
-            this.note = "Saving...";
-            LOADER.submit(() -> {
-               try {
-                  this.note = AirInbox.savePhoto(Files.readAllBytes(file), "chat_") != null ? "Saved" : "Could not save";
-               } catch (Exception e) {
-                  this.note = "Could not save";
-               }
-
-               this.loaded++;
-            });
+            this.keep(file);
          });
       }
    }
 
    // ------------------------------------------------------------ emoji on a message
-
-   private void mark(CommsStore.Message m, float x, float y) {
-      this.marking = m.id + (m.mine ? "+" : "-");
-      this.markX = x;
-      this.markY = y;
-   }
 
    /** What both put on a message, over its lower corner. */
    private void marked(Graphics2D g, PhoneOS os, CommsStore.Message m, float bx, float by, float bw, float bh) {
@@ -487,61 +513,60 @@ public final class MessagesApp implements PhoneApp {
       Ui.text(g, f, Ui.LABEL, both, x + 8, y + 21);
    }
 
-   private void marks(Graphics2D g, PhoneOS os, CommsStore store) {
-      String id = this.marking.substring(0, this.marking.length() - 1);
-      boolean mine = this.marking.endsWith("+");
+   /** What can be done with a message. */
+   private Menu messageMenu(PhoneOS os, CommsStore.Message m) {
       UUID with = this.thread;
-      CommsStore.Message m = store.messages(with).stream().filter(o -> o.mine == mine && o.id.equals(id)).findFirst().orElse(null);
-      this.hits.clear();
-      this.hits.add(0, 0, PhoneOS.W, PhoneOS.H, () -> this.marking = null);
-      if (m == null) {
-         this.marking = null;
-         return;
+      Menu menu = new Menu().faces(MARKS, m.myMark, e -> comms().mark(with, m, e));
+      menu.add(m.photo == null, "Copy", Icons.COPY, () -> Device.get().copy(m.text));
+      if (m.photo != null && m.photo.secs == 0 && m.photo.here) {
+         menu.add("Save to Photos", Icons.PHOTO, () -> this.keep(comms().store().photoFile(with, m.id)));
       }
 
-      float cell = 56.0F;
-      float w = cell * MARKS.length + 16;
-      float x = Math.max(12, Math.min(PhoneOS.W - w - 12, this.markX - w / 2));
-      float y = Math.max(162, this.markY - 76);
-      g.setColor(new Color(0, 0, 0, 40));
-      g.fill(Ui.round(x - 1, y + 3, w + 2, 66, 33));
-      g.setColor(Ui.RAISED);
-      g.fill(Ui.round(x, y, w, 64, 32));
-      Font f = os.fonts.regular(34.0F);
-      for (int i = 0; i < MARKS.length; i++) {
-         float ex = x + 8 + i * cell;
-         String e = MARKS[i];
-         boolean over = this.mouseX >= ex && this.mouseX < ex + cell && this.mouseY >= y && this.mouseY < y + 64;
-         if (e.equals(m.myMark) || over) {
-            g.setColor(e.equals(m.myMark) ? Ui.SOFT_BLUE : THEIRS);
-            g.fill(new Ellipse2D.Float(ex + 2, y + 6, 52, 52));
+      return menu.red(m.mine && m.status == CommsStore.PENDING ? "Don't Send" : "Delete for Me", Icons.TRASH, () -> {
+         comms().stopNote();
+         os.undo("Message deleted", comms().store().delete(with, m));
+      });
+   }
+
+   private Menu chatMenu(PhoneOS os, CommsStore store, UUID id) {
+      String name = store.name(id);
+      Menu menu = new Menu().add("Call", Icons.HANDSET, () -> comms().call(id)).add("Video", Icons.VIDEO, () -> comms().call(id, true));
+      menu.add("Change Name", Icons.LETTERS, () -> PhoneCallApp.rename(os, store, id));
+      menu.add(store.blocked(id) ? "Unblock" : "Block", Icons.BLOCK, () -> PhoneCallApp.block(os, store, id));
+      return menu.red("Delete Chat", Icons.TRASH, () -> {
+         comms().stopNote();
+         this.thread = null;
+         os.undo("Chat with " + name + " deleted", store.delete(id, null));
+      });
+   }
+
+   private void keep(Path file) {
+      this.note = "Saving...";
+      LOADER.submit(() -> {
+         try {
+            this.note = AirInbox.savePhoto(Files.readAllBytes(file), "chat_") != null ? "Saved" : "Could not save";
+         } catch (Exception e) {
+            this.note = "Could not save";
          }
 
-         Ui.center(g, f, Ui.LABEL, e, ex + cell / 2, y + 44);
-         this.hits.add(ex, y, cell, 64, () -> {
-            this.marking = null;
-            comms().mark(with, m, e);
-         });
-      }
+         this.loaded++;
+      });
+   }
 
-      if (m.photo == null) {
-         float cy = y + 74;
-         g.setColor(new Color(0, 0, 0, 40));
-         g.fill(Ui.round(x - 1, cy + 2, 122, 46, 15));
-         g.setColor(Ui.RAISED);
-         g.fill(Ui.round(x, cy, 120, 44, 14));
-         Ui.center(g, os.fonts.regular(19.0F), Ui.LABEL, "Copy", x + 60, cy + 29);
-         this.hits.add(x, cy, 120, 44, () -> {
-            this.marking = null;
-            Device.get().copy(m.text);
-         });
-      }
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.viewing != null || this.choosing != null ? null : this.hits.menu(x, y);
    }
 
    /** A small face beside the message under the mouse. */
-   private void offerMark(Graphics2D g, CommsStore.Message m, float bx, float by, float bw, float bh) {
+   private void offerMark(Graphics2D g, PhoneOS os, CommsStore.Message m, float bx, float by, float bw, float bh) {
       float end = Math.min(by + bh, this.bar);
-      if (this.marking != null || this.choosing != null || this.mouseY < Math.max(by, 151) || this.mouseY > end) {
+      float menuTop = Math.max(by, 151);
+      if (end > menuTop) {
+         this.hits.hold(bx, menuTop, bw, end - menuTop, () -> this.messageMenu(os, m));
+      }
+
+      if (this.choosing != null || this.mouseY < Math.max(by, 151) || this.mouseY > end) {
          return;
       }
 
@@ -550,11 +575,9 @@ public final class MessagesApp implements PhoneApp {
          return;
       }
 
-      this.under = m;
-      this.underAt = new float[]{bx + bw / 2, by};
       float cy = Math.max(170, Math.min(this.bar - 20, by + bh / 2));
       face(g, cx, cy, 13.0F, Ui.GRAY);
-      this.hits.add(cx - 20, cy - 20, 40, 40, () -> this.mark(m, bx + bw / 2, by));
+      this.hits.add(cx - 20, cy - 20, 40, 40, () -> os.show(this.messageMenu(os, m), cx, cy - 40));
    }
 
    private static void face(Graphics2D g, float cx, float cy, float r, Color c) {
@@ -564,17 +587,6 @@ public final class MessagesApp implements PhoneApp {
       g.fill(new Ellipse2D.Float(cx - r * 0.48F, cy - r * 0.42F, r * 0.28F, r * 0.34F));
       g.fill(new Ellipse2D.Float(cx + r * 0.2F, cy - r * 0.42F, r * 0.28F, r * 0.34F));
       g.draw(new java.awt.geom.Arc2D.Float(cx - r * 0.55F, cy - r * 0.5F, r * 1.1F, r * 1.1F, 200, 140, java.awt.geom.Arc2D.OPEN));
-   }
-
-   @Override
-   public boolean secondaryClick(PhoneOS os) {
-      if (!this.writing() || this.under == null) {
-         return false;
-      }
-
-      this.mark(this.under, this.underAt[0], this.underAt[1]);
-      this.hits.bump();
-      return true;
    }
 
    // ------------------------------------------------------------ choosing a photo
@@ -591,7 +603,7 @@ public final class MessagesApp implements PhoneApp {
       this.hits.add(0, top, PhoneOS.W, PhoneOS.H - top, () -> {
       });
       Ui.text(g, os.fonts.bold(26.0F), Ui.LABEL, "Send a photo", Ui.MARGIN, top + 52);
-      Ui.right(g, os.fonts.semibold(20.0F), ACCENT, "Cancel", PhoneOS.W - Ui.MARGIN, top + 50);
+      Ui.right(g, os.fonts.semibold(20.0F), this.accent, "Cancel", PhoneOS.W - Ui.MARGIN, top + 50);
       this.hits.add(PhoneOS.W - 120, top, 120, 74, () -> this.choosing = null);
       float listTop = top + 78;
       float listEnd = PhoneOS.HOME_BAR_ZONE - 10.0F;
@@ -651,10 +663,17 @@ public final class MessagesApp implements PhoneApp {
       this.loaded++;
    }
 
+   private void watch(PhoneOS os, String link, float x, float y, float w, float h) {
+      float top = Math.max(y, 151);
+      float end = Math.min(y + h, this.bar);
+      if (end > top) {
+         this.hits.add(x, top, w, end - top, () -> this.note = TikTokPhoneApp.watch(os, link) ? null : "Get TokTok in the Store to watch it");
+      }
+   }
+
    private void chat(Graphics2D g, PhoneOS os, CommsStore store) {
       UUID id = this.thread;
       List<CommsStore.Message> msgs = store.messages(id);
-      this.under = null;
       Font f = os.fonts.thai(20.0F);
       Font large = os.fonts.regular(58.0F);
       float lineH = 27.0F;
@@ -676,6 +695,12 @@ public final class MessagesApp implements PhoneApp {
          }
 
          float[] size = m.photo == null ? null : photoSize(m.photo);
+         String link = m.photo == null ? TikTokApp.findLink(m.text) : null;
+         String clip = ClipCard.only(m);
+         if (clip != null) {
+            size = new float[]{ClipCard.W, ClipCard.H};
+         }
+
          int only = size == null ? Emoji.only(m.text) : 0;
          if (only > 0 && only <= 3) {
             // Nothing but a few emoji: large, without a bubble.
@@ -689,6 +714,10 @@ public final class MessagesApp implements PhoneApp {
          }
 
          List<String> lines = size != null ? List.of() : wrap(g, f, m.text, BUBBLE_MAX - 32);
+         if (link != null && clip == null) {
+            lines.add("▶ Watch in TokTok");
+         }
+
          float w = 0;
          for (String l : lines) {
             w = Math.max(w, Ui.width(g, f, l));
@@ -700,14 +729,17 @@ public final class MessagesApp implements PhoneApp {
          float by = y - bh;
          if (size != null) {
             if (by < this.bar) {
-               if (only > 0) {
+               if (clip != null) {
+                  ClipCard.draw(g, os, m, clip, bx, by);
+                  this.watch(os, clip, bx, by, bw, bh);
+               } else if (only > 0) {
                   Ui.text(g, large, Ui.LABEL, m.text.strip(), bx, by + 60);
                } else {
                   this.photo(g, os, store, m, bx, by, bw, bh);
                }
 
                this.marked(g, os, m, bx, by, bw, bh);
-               this.offerMark(g, m, bx, by, bw, bh);
+               this.offerMark(g, os, m, bx, by, bw, bh);
             }
 
             y = by - 10;
@@ -719,15 +751,19 @@ public final class MessagesApp implements PhoneApp {
             continue;
          }
 
-         Color fill = m.mine ? (m.status == CommsStore.PENDING ? new Color(0, 122, 255, 140) : ACCENT) : THEIRS;
+         Color fill = m.mine ? (m.status == CommsStore.PENDING ? Ui.alpha(this.accent, 140) : this.accent) : THEIRS;
          g.setColor(fill);
          g.fill(Ui.round(bx, by, bw, bh, 20));
          for (int k = 0; k < lines.size(); k++) {
             Ui.text(g, f, m.mine ? Color.WHITE : Ui.LABEL, lines.get(k), bx + 16, by + 34 + k * lineH);
          }
 
+         if (link != null) {
+            this.watch(os, link, bx, by, bw, bh);
+         }
+
          this.marked(g, os, m, bx, by, bw, bh);
-         this.offerMark(g, m, bx, by, bw, bh);
+         this.offerMark(g, os, m, bx, by, bw, bh);
 
          y = by - 10;
          // Day/time label when there is a gap of over an hour.
@@ -742,7 +778,7 @@ public final class MessagesApp implements PhoneApp {
       g.fillRect(0, 0, PhoneOS.W, 150);
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 150, PhoneOS.W, 1);
-      Ui.back(g, os, "", ACCENT);
+      Ui.back(g, os, "", this.accent);
       this.hits.add(0, 66, 120, 70, () -> {
          comms().dropNote();
          comms().stopNote();
@@ -751,11 +787,18 @@ public final class MessagesApp implements PhoneApp {
       String name = store.name(id);
       PhoneCallApp.avatar(g, os, name, PhoneOS.W / 2.0F, 82, 22);
       boolean live = comms().verified(id);
-      Ui.center(g, os.fonts.semibold(17.0F), Ui.LABEL, Ui.fit(g, os.fonts.semibold(17.0F), name, 260), PhoneOS.W / 2.0F, 126);
+      Ui.center(g, os.fonts.thaiBold(17.0F), Ui.LABEL, Ui.fit(g, os.fonts.thaiBold(17.0F), name, 260), PhoneOS.W / 2.0F, 126);
       g.setColor(live ? Ui.GREEN : Ui.GRAY);
       g.fill(new Ellipse2D.Float(PhoneOS.W / 2.0F + 16, 98, 10, 10));
-      Icons.HANDSET.draw(g, PhoneOS.W - 46, 92, 28, ACCENT);
+      Icons.HANDSET.draw(g, PhoneOS.W - 46, 92, 28, this.accent);
       this.hits.add(PhoneOS.W - 96, 60, 96, 70, () -> comms().call(id));
+      this.hits.add(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> os.show(this.chatMenu(os, store, id), PhoneOS.W / 2.0F - 100, 130));
+      this.hits.hold(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> this.chatMenu(os, store, id));
+      if (store.blocked(id)) {
+         Ui.center(g, os.fonts.semibold(15.0F), Ui.RED, "Blocked. Click to unblock.", PhoneOS.W / 2.0F, 176);
+         this.hits.add(0, 152, PhoneOS.W, 36, () -> comms().block(id, false));
+      }
+
       if (msgs.isEmpty()) {
          Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, live ? "Connected. Say hi!" : "Messages wait here until " + name + " is online.", PhoneOS.W / 2.0F, 470);
       }
@@ -776,9 +819,7 @@ public final class MessagesApp implements PhoneApp {
 
       if (this.emojiOpen) {
          this.emoji.render(g, os, this.hits, this.mouseX, this.mouseY, this.bar + 72, e -> {
-            if (this.draft.length() < 2000) {
-               this.draft += e;
-            }
+            this.draft.insert(e);
          });
       }
    }
@@ -810,7 +851,7 @@ public final class MessagesApp implements PhoneApp {
       String last = all.length() > 40 ? all.substring(all.length() - 40) : "0".repeat(40 - all.length()) + all;
       wave(g, last, left + 92, cy, w - 112, 1, Ui.RED, Ui.RED);
       boolean ready = secs >= 0.5F;
-      this.arrow(g, ready ? ACCENT : Ui.GRAY);
+      this.arrow(g, ready ? this.accent : Ui.GRAY);
       this.hits.add(PhoneOS.W - Ui.MARGIN - 54, this.bar, 75, 72, () -> {
          comms().sendNote();
          this.scrollY = 0;
@@ -847,19 +888,9 @@ public final class MessagesApp implements PhoneApp {
       g.setColor(Ui.SEPARATOR);
       g.setStroke(new java.awt.BasicStroke(1.5F));
       g.draw(Ui.round(left, this.bar + 10, fw, 52, 26));
-      String shown = tail(g, f, this.draft.replace('\n', ' '), fw - 84);
-      if (this.draft.isEmpty()) {
-         Ui.text(g, f, Ui.TERTIARY, "Message", left + 20, this.bar + 44);
-      } else {
-         Ui.text(g, f, Ui.LABEL, shown, left + 20, this.bar + 44);
-      }
-
-      if (System.currentTimeMillis() / 530L % 2L == 0L) {
-         g.setColor(ACCENT);
-         g.fillRect((int)(left + 21 + Ui.width(g, f, shown)), (int)this.bar + 22, 2, 28);
-      }
-
-      face(g, left + fw - 28, this.bar + 36, 14.0F, this.emojiOpen ? ACCENT : Ui.GRAY);
+      this.draft.line(g, f, Ui.LABEL, this.accent, "Message", left + 20, this.bar + 44, fw - 84, true);
+      this.hits.add(left, this.bar + 8, fw - 56, 56, () -> this.draft.pressLine(this.pressX));
+      face(g, left + fw - 28, this.bar + 36, 14.0F, this.emojiOpen ? this.accent : Ui.GRAY);
       this.hits.add(left + fw - 54, this.bar, 52, 72, () -> {
          this.emojiOpen = !this.emojiOpen;
          if (this.emojiOpen) {
@@ -867,9 +898,9 @@ public final class MessagesApp implements PhoneApp {
          }
       });
       float sx = PhoneOS.W - Ui.MARGIN - 24;
-      if (this.draft.isBlank()) {
+      if (this.draft.text().isBlank()) {
          float sy = this.bar + 36;
-         g.setColor(ACCENT);
+         g.setColor(this.accent);
          g.fill(new Ellipse2D.Float(sx - 22, sy - 22, 44, 44));
          Icons.MIC.draw(g, sx, sy, 24, Color.WHITE);
          UUID to = this.thread;
@@ -880,15 +911,15 @@ public final class MessagesApp implements PhoneApp {
             comms().recordNote(to);
          });
       } else {
-         this.arrow(g, ACCENT);
+         this.arrow(g, this.accent);
          this.hits.add(sx - 30, this.bar, 60, 72, this::send);
       }
    }
 
    private void send() {
-      if (this.thread != null && !this.draft.isBlank()) {
-         comms().send(this.thread, this.draft);
-         this.draft = "";
+      if (this.thread != null && !this.draft.text().isBlank()) {
+         comms().send(this.thread, this.draft.text());
+         this.draft.set("");
          this.scrollY = 0;
       }
    }
@@ -897,6 +928,7 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
+      this.pressX = x;
       this.hits.press(x, y);
       return false;
    }
@@ -909,7 +941,7 @@ public final class MessagesApp implements PhoneApp {
          return;
       }
 
-      if (this.viewing != null || this.marking != null) {
+      if (this.viewing != null) {
          return;
       }
 
@@ -934,7 +966,7 @@ public final class MessagesApp implements PhoneApp {
    }
 
    private boolean writing() {
-      return this.thread != null && this.choosing == null && this.viewing == null && this.marking == null && !comms().recordingNote();
+      return this.thread != null && this.choosing == null && this.viewing == null && !comms().recordingNote();
    }
 
    @Override
@@ -943,9 +975,7 @@ public final class MessagesApp implements PhoneApp {
          return false;
       }
 
-      if (this.draft.length() < 2000) {
-         this.draft += text;
-      }
+      this.draft.insert(text);
 
       this.hits.bump();
       return true;
@@ -957,16 +987,9 @@ public final class MessagesApp implements PhoneApp {
          return false;
       }
 
-      if (key == Keys.BACKSPACE) {
-         if (!this.draft.isEmpty()) {
-            List<String> letters = Emoji.letters(this.draft);
-            // A whole emoji, but of a Thai letter only the vowel or tone on it.
-            int cut = Emoji.is(letters.getLast()) ? letters.getLast().length() : this.draft.length() - this.draft.offsetByCodePoints(this.draft.length(), -1);
-            this.draft = this.draft.substring(0, this.draft.length() - cut);
-         }
-      } else if (Keys.enter(key)) {
+      if (Keys.enter(key)) {
          this.send();
-      } else {
+      } else if (!this.draft.key(key)) {
          return false;
       }
 
@@ -982,8 +1005,7 @@ public final class MessagesApp implements PhoneApp {
          return true;
       }
 
-      if (this.choosing != null || this.viewing != null || this.marking != null || this.emojiOpen) {
-         this.marking = null;
+      if (this.choosing != null || this.viewing != null || this.emojiOpen) {
          this.emojiOpen = this.emojiOpen && (this.choosing != null || this.viewing != null);
          this.choosing = null;
          this.viewing = null;
