@@ -11,9 +11,11 @@ import java.util.List;
  * @param shell pieces of the case: four corners and the way each looks, 15 numbers
  * @param paint what each piece is painted with: 0 the case, 1 a corner of a bumper
  * @param beads for each: how far down and to the side of the ring it hangs, half its size, and its color's bits
+ * @param loop the same beads in a row, to go round a wrist: half as long as each is, half its size, and its color's bits;
+ *    empty if the strap hangs
  * @param waiting a picture is still missing
  */
-public record Outside(Look look, float[] shell, byte[] paint, Dress.Sheet stickers, float[] beads, float holeX, float holeY, float backZ, boolean waiting) {
+public record Outside(Look look, float[] shell, byte[] paint, Dress.Sheet stickers, float[] beads, float[] loop, float holeX, float holeY, float backZ, boolean waiting) {
    public static final float WIDE = (float)Art.WIDE;
    public static final float HIGH = (float)Art.HIGH;
    private static final int PIXELS = 128;
@@ -54,7 +56,7 @@ public record Outside(Look look, float[] shell, byte[] paint, Dress.Sheet sticke
       }
 
       Shapes.Eye e = Shapes.eyeAt(l.style == 'b', l.loop);
-      return new Outside(l, flat(shell), bytes(paint), s, l.strapped() ? beads(l) : new float[0], (float)e.at()[0], (float)e.at()[1], back,
+      return new Outside(l, flat(shell), bytes(paint), s, l.strapped() ? beads(l) : new float[0], l.strapped() && l.worn ? loop(l) : new float[0], (float)e.at()[0], (float)e.at()[1], back,
          l.pictures().stream().anyMatch(p -> !MyPictures.has(p)));
    }
 
@@ -125,6 +127,20 @@ public record Outside(Look look, float[] shell, byte[] paint, Dress.Sheet sticke
       float[] f = new float[out.size()];
       for (int i = 0; i < f.length; i++) {
          f[i] = out.get(i);
+      }
+
+      return f;
+   }
+
+   private static float[] loop(Look l) {
+      Strap s = new Strap();
+      s.make(l, null, false);
+      float[] f = new float[s.n * 3];
+      for (int i = 0; i < s.n; i++) {
+         Strap.Hung b = s.beads.get(i);
+         f[i * 3] = Math.max(0.5F, b.half());
+         f[i * 3 + 1] = b.shape() == null ? 0.9F : b.r() * 0.8F;
+         f[i * 3 + 2] = Float.intBitsToFloat(0xFF000000 | b.color());
       }
 
       return f;

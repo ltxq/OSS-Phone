@@ -136,6 +136,8 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       float side = phone.left() ? -1.0F : 1.0F;
       pose.pushPose();
       this.getParentModel().translateToHand(state, phone.left() ? HumanoidArm.LEFT : HumanoidArm.RIGHT, pose);
+      org.joml.Matrix4f arm = new org.joml.Matrix4f(pose.last().pose());
+      pose.pushPose();
       // Nearly flat against the end of the arm: the arm comes from beside the eyes, so there the screen looks up at the face
       // and the top leans away. Half of the arm's turn is taken back, or the screen would look past the shoulder.
       pose.translate(-0.0625F * side, 0.6F, 0.0F);
@@ -162,7 +164,14 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
          }
       });
       if (!phone.look().isEmpty()) {
-         Wardrobe.submit(pose, queue, phone.look(), phone.back(), light, state.distanceToCameraSq, state.walkAnimationSpeed);
+         Wardrobe.submit(pose, queue, phone.look(), phone.back(), light);
+      }
+
+      org.joml.Matrix4f lies = arm.invert().mul(pose.last().pose());
+      pose.popPose();
+      if (!phone.look().isEmpty()) {
+         boolean slim = state.skin.model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
+         Wardrobe.strap(pose, queue, phone.look(), lies, side, slim, light, state.distanceToCameraSq, state.walkAnimationSpeed);
       }
 
       pose.popPose();

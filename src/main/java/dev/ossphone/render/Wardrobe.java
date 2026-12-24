@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix3f;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /**
@@ -19,7 +20,13 @@ import org.joml.Vector3f;
  */
 final class Wardrobe {
    private static final int MOST = 24;
-   private static final double STRAP = 12.0 * 12.0;
+   private static final double STRAP = 20.0 * 20.0;
+   /** Along the arm, in blocks: just past the fist with its sleeve, and where a strap is worn. */
+   private static final float HAND = 0.655F;
+   private static final float WRIST = 0.46F;
+   /** Beads round a wrist are drawn larger than they are, or nobody would see them. */
+   private static final float GROWN = 1.8F;
+   private static final int AROUND = 72;
    private static final LinkedBlockingQueue<Worn> TO_MAKE = new LinkedBlockingQueue<>();
    private static final Map<String, Worn> WORN = new LinkedHashMap<>(16, 0.75F, true) {
       @Override
@@ -105,12 +112,8 @@ final class Wardrobe {
       vc.addVertex(entry, x, y, z).setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
    }
 
-   /**
-    * On the phone as it lies in a hand, in its millimetres.
-    *
-    * @param speed how fast its owner walks: the strap swings
-    */
-   static void submit(PoseStack pose, SubmitNodeCollector queue, String look, int back, int light, double distance, float speed) {
+   /** On the phone as it lies in a hand, in its millimetres. */
+   static void submit(PoseStack pose, SubmitNodeCollector queue, String look, int back, int light) {
       Worn worn = get(look);
       Outside o = worn == null ? null : worn.outside;
       if (o == null) {
@@ -146,30 +149,152 @@ final class Wardrobe {
             corner(vc, entry, -w, h, z, 1.0F, 0.0F, 0xFFE4E4E4, light, 0.0F, 0.0F, -1.0F);
          });
       }
+   }
 
-      if (o.beads().length > 0 && distance < STRAP) {
-         // Down in the world, as the phone sees it; walking, it swings.
-         Matrix3f turn = new Matrix3f(pose.last().pose());
-         float t = (float)(System.nanoTime() % 1_000_000_000_000L / 1.0E9);
-         float sway = Math.min(1.0F, speed) * 0.42F * (float)Math.sin(t * 7.5F) + 0.02F * (float)Math.sin(t * 1.7F);
-         Vector3f down = new Vector3f(sway, -1.0F, sway * 0.4F).normalize();
-         turn.invert().transform(down).normalize();
-         Vector3f side = new Vector3f(1.0F, 0.0F, 0.0F);
-         side.sub(new Vector3f(down).mul(side.dot(down)));
-         if (side.lengthSquared() < 0.05F) {
-            side.set(0.0F, 0.0F, 1.0F).sub(new Vector3f(down).mul(down.z));
+   /**
+    * The strap: round the wrist, or down from the hand. The ring it hangs from lies inside the fist, so it starts where it
+    * comes out of it.
+    *
+    * @param pose the arm, in blocks: the hand is at its end (y)
+    * @param phone the phone's millimetres to the arm's blocks
+    * @param side 1 for the right arm
+    */
+   static void strap(PoseStack pose, SubmitNodeCollector queue, String look, Matrix4f phone, float side, boolean slim, int light, double distance, float speed) {
+      Worn worn = get(look);
+      Outside o = worn == null ? null : worn.outside;
+      if (o == null || o.beads().length == 0 || distance > STRAP) {
+         return;
+      }
+
+      // Down in the world, as the arm sees it; walking, it swings.
+      float t = (float)(System.nanoTime() % 1_000_000_000_000L / 1.0E9);
+      float sway = Math.min(1.0F, speed) * 0.42F * (float)Math.sin(t * 7.5F) + 0.02F * (float)Math.sin(t * 1.7F);
+      Vector3f down = new Vector3f(sway, -1.0F, sway * 0.4F).normalize();
+      new Matrix3f(pose.last().pose()).invert().transform(down).normalize();
+      float mid = -0.0625F * side;
+      float wide = (slim ? 1.75F : 2.25F) / 16.0F;
+      float deep = 2.25F / 16.0F;
+      Vector3f hole = phone.transformPosition(new Vector3f(o.holeX(), o.holeY(), 0.0F));
+      if (Math.abs(hole.x - mid) < wide && Math.abs(hole.z) < deep && hole.y < HAND) {
+         hole.y = HAND;
+      }
+
+      float mm = phone.getScale(new Vector3f()).x;
+      if (o.loop().length > 0) {
+         round(pose, queue, o, hole, down, mid, wide, deep, mm, light);
+         return;
+      }
+
+      Vector3f across = across(down);
+      Vector3f front = new Vector3f(across).cross(down).normalize();
+      queue.submitCustomGeometry(pose, RenderTypes.entityCutout(ScreenCanvas.WHITE), (entry, vc) -> {
+         float[] b = o.beads();
+         Vector3f c = new Vector3f();
+         for (int i = 0; i < b.length; i += 4) {
+            c.set(hole).fma(b[i] * mm, down).fma(b[i + 1] * mm, across);
+            box(vc, entry, c, across, down, front, b[i + 2] * mm, Float.floatToRawIntBits(b[i + 3]), light);
          }
+      });
+   }
 
-         side.normalize();
-         Vector3f front = new Vector3f(side).cross(down).normalize();
-         queue.submitCustomGeometry(pose, RenderTypes.entityCutout(ScreenCanvas.WHITE), (entry, vc) -> {
-            float[] b = o.beads();
-            Vector3f c = new Vector3f();
-            for (int i = 0; i < b.length; i += 4) {
-               c.set(o.holeX(), o.holeY(), 0.0F).fma(b[i], down).fma(b[i + 1], side);
-               box(vc, entry, c, side, down, front, b[i + 2], Float.floatToRawIntBits(b[i + 3]), light);
+   /** Some way across this one. */
+   private static Vector3f across(Vector3f d) {
+      Vector3f a = new Vector3f(1.0F, 0.0F, 0.0F).fma(-d.x, d);
+      if (a.lengthSquared() < 0.05F) {
+         a.set(0.0F, 0.0F, 1.0F).fma(-d.z, d);
+      }
+
+      return a.normalize();
+   }
+
+   private static void round(PoseStack pose, SubmitNodeCollector queue, Outside o, Vector3f hole, Vector3f down, float mid, float wide, float deep, float mm, int light) {
+      float[] b = o.loop();
+      float thick = 0.0F;
+      for (int i = 0; i < b.length; i += 3) {
+         thick = Math.max(thick, b[i + 1]);
+      }
+
+      // Close to the arm above and loose below it.
+      float size = mm * GROWN;
+      float ax = wide + thick * size;
+      float az = deep + thick * size;
+      float slack = 0.05F + 0.06F * Math.max(0.0F, Math.min(1.0F, (o.look().length - 60.0F) / 110.0F));
+      Vector3f[] ring = new Vector3f[AROUND + 1];
+      float all = 0.0F;
+      float out = hole.x < mid ? -1.0F : 1.0F;
+      for (int i = 0; i <= AROUND; i++) {
+         double a = Math.PI * 2.0 * i / AROUND;
+         float x = out * ax * bent(Math.cos(a));
+         float z = az * bent(Math.sin(a));
+         float low = Math.max(0.0F, (x * down.x + z * down.z) / (float)Math.sqrt(x * x + z * z)) * slack;
+         ring[i] = new Vector3f(mid + x + down.x * low, Math.min(HAND - 0.03F, WRIST + down.y * low), z + down.z * low);
+         if (i > 0) {
+            all += ring[i].distance(ring[i - 1]);
+         }
+      }
+
+      float beads = 0.0F;
+      int n = 0;
+      while (beads < all && n < 160) {
+         beads += b[n++ % (b.length / 3) * 3] * 2.0F * size;
+      }
+
+      int count = n;
+      float fit = all / beads;
+      Vector3f edge = new Vector3f(mid + out * ax, HAND, Math.max(-deep, Math.min(deep, hole.z)));
+      int cord = 0xFF000000 | o.look().cord;
+      queue.submitCustomGeometry(pose, RenderTypes.entityCutout(ScreenCanvas.WHITE), (entry, vc) -> {
+         line(vc, entry, hole, edge, mm, cord, light);
+         line(vc, entry, edge, ring[0], mm, cord, light);
+         Vector3f c = new Vector3f();
+         Vector3f along = new Vector3f();
+         int at = 1;
+         float gone = 0.0F;
+         float to = 0.0F;
+         for (int k = 0; k < count; k++) {
+            int i = k % (b.length / 3) * 3;
+            float half = b[i] * size * fit;
+            to += half;
+            float step = ring[at].distance(ring[at - 1]);
+            while (at < AROUND && gone + step < to) {
+               gone += step;
+               at++;
+               step = ring[at].distance(ring[at - 1]);
             }
-         });
+
+            ring[at].sub(ring[at - 1], along);
+            c.set(ring[at - 1]).fma(step < 1.0E-6F ? 0.0F : Math.min(1.0F, (to - gone) / step), along);
+            if (along.lengthSquared() < 1.0E-12F) {
+               along.set(0.0F, 0.0F, 1.0F);
+            }
+
+            along.normalize();
+            Vector3f x = across(along);
+            box(vc, entry, c, x, along, new Vector3f(x).cross(along).normalize(), b[i + 1] * size, Float.floatToRawIntBits(b[i + 2]), light);
+            to += half;
+         }
+      });
+   }
+
+   /** Nearly a square, so that the beads go round the arm's corners and not through them. */
+   private static float bent(double c) {
+      return (float)(Math.signum(c) * Math.pow(Math.abs(c), 0.25));
+   }
+
+   /** A piece of cord. */
+   private static void line(VertexConsumer vc, PoseStack.Pose entry, Vector3f a, Vector3f b, float mm, int color, int light) {
+      Vector3f d = new Vector3f(b).sub(a);
+      float r = 0.9F * mm * GROWN;
+      int n = Math.min(60, (int)(d.length() / (r * 2.0F)) + 1);
+      if (d.lengthSquared() < 1.0E-10F) {
+         return;
+      }
+
+      Vector3f y = new Vector3f(d).normalize();
+      Vector3f x = across(y);
+      Vector3f z = new Vector3f(x).cross(y).normalize();
+      for (int i = 0; i <= n; i++) {
+         box(vc, entry, new Vector3f(a).fma((float)i / n, d), x, y, z, r, color, light);
       }
    }
 
