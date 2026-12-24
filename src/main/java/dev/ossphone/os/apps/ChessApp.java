@@ -10,6 +10,7 @@ import dev.ossphone.os.Device;
 import dev.ossphone.os.Fx;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.PhoneApp;
+import dev.ossphone.os.Loading;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import dev.ossphone.os.Wood;
@@ -257,6 +258,21 @@ public final class ChessApp implements PhoneApp {
             this.wake(1.0);
          }
 
+         if (this.loading.on()) {
+            Pieces.prepare();
+            this.prepare(g, os);
+            int boards;
+            synchronized (this.boards) {
+               boards = (this.boards[0] == null ? 0 : 1) + (this.boards[1] == null ? 0 : 1);
+            }
+
+            if (this.loading.show(g, os, PhoneOS.W, PhoneOS.H, "Chess", new Color(0x4A3A34), new Color(0x120F16), Pieces.part() * 0.85 + boards * 0.075)) {
+               this.pageAt = System.nanoTime();
+               this.wake(1.0);
+               return;
+            }
+         }
+
          int before = this.count;
          this.sheetSeen = false;
          if (m == null || m.count() != this.count) {
@@ -428,6 +444,7 @@ public final class ChessApp implements PhoneApp {
    /** The empty board as White sees it, and as Black. */
    private final BufferedImage[] boards = new BufferedImage[2];
    private boolean carving;
+   private final Loading loading = new Loading();
 
    /** The empty board: squares of maple and walnut in a frame that carries the letters and numbers. */
    private void wood(Graphics2D g, PhoneOS os, Match m) {
@@ -904,6 +921,10 @@ public final class ChessApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
+      if (this.loading.on()) {
+         return false;
+      }
+
       this.pressX = this.x = x;
       this.pressY = this.y = y;
       this.moved = 0.0F;

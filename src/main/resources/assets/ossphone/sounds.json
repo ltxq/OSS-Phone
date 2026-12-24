@@ -6,5 +6,6 @@
   "sports.bowling": { "sounds": [ { "name": "ossphone:sports/bowling", "stream": true } ] },
   "sports.archery": { "sounds": [ { "name": "ossphone:sports/archery", "stream": true } ] },
   "sports.golf": { "sounds": [ { "name": "ossphone:sports/golf", "stream": true } ] },
-  "sports.tennis": { "sounds": [ { "name": "ossphone:sports/tennis", "stream": true } ] }
+  "sports.tennis": { "sounds": [ { "name": "ossphone:sports/tennis", "stream": true } ] },
+  "sports.karts": { "sounds": [ { "name": "ossphone:sports/karts", "stream": true } ] }
 }

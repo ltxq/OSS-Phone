@@ -57,10 +57,15 @@ public final class OssConfig {
    private boolean blurBackground;
    /** How loud the music of Pool is, 0 to 10. */
    private int poolMusic = 6;
-   /** Sports Hub: the best in Bowling, Archery and Golf (0 for none), and matches won in Tennis. */
+   /** Sports Hub: the best in Bowling, Archery and Golf (0 for none), and matches won in Tennis and Karts. */
    private int[] sportsBest;
    /** The golf lessons that were passed, one bit each. */
    private int golfLessons;
+   /** Karts: the best lap of each circuit in hundredths of a second, 0 for none; the kart, the circuit, and gas by itself. */
+   private int[] kartLaps;
+   private int kartModel = 1;
+   private int kartPlace;
+   private boolean kartAuto = true;
    /** Speed Run: the best times with 5, 9 and 15 balls in tenths of a second, 0 for none. */
    private int[] poolBest;
    /** The newest first. */
@@ -355,13 +360,47 @@ public final class OssConfig {
    }
 
    public void setSportsBest(int sport, int value) {
-      int[] all = new int[4];
-      for (int i = 0; i < 4; i++) {
+      int[] all = new int[5];
+      for (int i = 0; i < all.length; i++) {
          all[i] = this.sportsBest(i);
       }
 
       all[sport] = value;
       this.sportsBest = all;
+      this.save();
+   }
+
+   public int kartLap(int place) {
+      return this.kartLaps == null || place >= this.kartLaps.length ? 0 : this.kartLaps[place];
+   }
+
+   /** A lap in hundredths of a second; kept if it is the best one there. */
+   public void kartLap(int place, int time) {
+      int best = this.kartLap(place);
+      if (time > 0 && (best == 0 || time < best)) {
+         int[] all = {this.kartLap(0), this.kartLap(1), this.kartLap(2)};
+         all[place] = time;
+         this.kartLaps = all;
+         this.save();
+      }
+   }
+
+   public int kartModel() {
+      return Math.max(0, Math.min(2, this.kartModel));
+   }
+
+   public int kartPlace() {
+      return Math.max(0, Math.min(2, this.kartPlace));
+   }
+
+   public boolean kartAuto() {
+      return this.kartAuto;
+   }
+
+   public void setKart(int model, int place, boolean auto) {
+      this.kartModel = model;
+      this.kartPlace = place;
+      this.kartAuto = auto;
       this.save();
    }
 

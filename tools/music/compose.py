@@ -318,7 +318,25 @@ def tennis():
     return s
 
 
-ALL = {'island': island, 'bowling': bowling, 'archery': archery, 'golf': golf, 'tennis': tennis}
+def karts():
+    """Flat Out: everything at once, and faster on the way back."""
+    A = 'D|C|G|D|Bm7|C|G|A7'; B = 'G|A|F#m7|Bm7|Em7|A7|D|D7'
+    a = 'D5:.5 D5:.5 F#5:.5 A5:1 F#5:.5 A5:.5 B5:.5|C6:1 B5:.5 G5:1 E5:.5 G5:.5 A5:.5|B5:.5 B5:.5 A5:.5 G5:1 D5:.5 G5:.5 B5:.5|A5:1.5 F#5:.5 D5:1 r:1|' \
+        'B4:.5 D5:.5 F#5:.5 B5:1 A5:.5 F#5:.5 D5:.5|E5:.5 G5:.5 C6:1 B5:.5 G5:.5 E5:1|D5:.5 G5:.5 B5:.5 D6:1 B5:.5 G5:.5 B5:.5|C#6:1 A5:.5 E5:.5 A5:1 r:1'
+    b = 'D6:1.5 B5:.5 G5:2|C#6:1.5 A5:.5 E5:2|A5:1 C#6:1 E6:1 C#6:1|D6:2 B5:1 F#5:1|G5:1 B5:1 E6:1.5 D6:.5|C#6:1 B5:.5 A5:.5 G5:1 E5:1|F#5:.5 A5:.5 D6:1 A5:.5 F#5:.5 D5:1|F#5:1 A5:1 C6:1 D6:1'
+    say = 'r:3 A5:.25 B5:.25 D6:.5|r:3 G5:.25 B5:.25 C6:.5|r:3 G5:.25 A5:.25 B5:.5|r:2 D6:.5 A5:.5 F#5:.5 A5:.5'
+    s = Song(164, 32, 0, 1.3); h = sum((s.harmony(8 * i, c) for i, c in enumerate((A, A, B, A))), [])
+    s.comp(h, 'X..X..X.X..X..X.', piano, .32, 62, 4, -.35, .12, 0, .6); s.comp(h, 'xxXxxxXxxxXxxxXx', uke, .15, 69, 3, .5, .1, .002, .45); s.comp(h[len(s.harmony(0, A)):], 'X-------X-------', strings, .3, 66, 3, .35, .35, 0, 1.0)
+    s.low(h, '1.1.1.8.1.1.5.8.', .62, 1.0)
+    s.tune(0, a, brass, .5, 0, .06, .24, .85, [(brass, -12, .5)]); s.tune(0, a, lead, .26, 0, -.15, .26); s.tune(8, a, lead, .5, 0, 0, .26); s.tune(8, a, mallet, .3, 12, .3, .26); s.tune(8, say, brass, .34, 0, .35, .26, .7)
+    s.tune(16, b, strings, .78, 0, -.12, .36); s.tune(16, b, lead, .3, 0, .1, .3); s.tune(16, b, flute, .32, 12, .25, .34); s.tune(24, a, brass, .5, 0, .06, .24, .85, [(brass, -12, .5)]); s.tune(24, a, lead, .3, 12, -.2, .28); s.tune(24, say, vibes, .4, 0, -.4, .36)
+    s.beats(0, 32, {'K': ('X...X...X...X...|X...X...X..xX.x.', .78, 0), 'S': ('....X.......X...|....X..o....X.o.', .58, .05), 'o': ('..x...x...x...x.', .7, .3), 'h': ('x.xxx.xxx.xxx.xx', .5, -.3), 's': ('x.x.X.x.x.x.X.x.', .5, .35)})
+    for i in (7, 15, 23, 31): s.beats(i, 1, {'S': ('....x.x.x.xxxXXX', .5, 0), 't': ('........X.X.....', .45, -.3), 'T': ('............X.XX', .5, .3)})
+    for i in (0, 8, 16, 24): s.beats(i, 1, {'X': ('X...............', .42, .2 if i % 16 else -.2)})
+    return s
+
+
+ALL = {'island': island, 'bowling': bowling, 'archery': archery, 'golf': golf, 'tennis': tennis, 'karts': karts}
 
 if __name__ == '__main__':
     import soundfile as sf

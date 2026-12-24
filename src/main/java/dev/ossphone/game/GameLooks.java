@@ -6,7 +6,11 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -18,6 +22,16 @@ import net.minecraft.world.entity.player.PlayerSkin;
 final class GameLooks {
    private static final long AGAIN_MS = 2000L;
    private final Map<String, BufferedImage> textures = new ConcurrentHashMap<>();
+   /** What was asked for, also what the packs do not have. */
+   private final Set<String> asked = ConcurrentHashMap.newKeySet();
+   private final AtomicInteger coming = new AtomicInteger();
+   private static final ExecutorService READER = Executors.newSingleThreadExecutor(job -> {
+      Thread t = new Thread(job, "OSS Phone pictures");
+      t.setDaemon(true);
+      t.setPriority(Thread.MIN_PRIORITY + 1);
+      return t;
+   });
+   private volatile long askedPacks;
    private Object pack;
    private volatile Device.Skin skin;
    private Identifier skinId;
@@ -62,24 +76,48 @@ final class GameLooks {
 
    /** "block/stone". From any thread; null for now if it was not read yet. */
    BufferedImage texture(String name) {
+      this.lookAtPacks();
       BufferedImage image = this.textures.get(name);
+      if (image == null && this.asked.add(name)) {
+         // Unpacking dozens of pictures on the game's own thread would hold it up.
+         this.coming.incrementAndGet();
+         READER.execute(() -> {
+            try {
+               BufferedImage read = read(Minecraft.getInstance(), Identifier.withDefaultNamespace("textures/" + name + ".png"));
+               if (read != null) {
+                  this.textures.put(name, read);
+               }
+            } finally {
+               this.coming.decrementAndGet();
+            }
+         });
+      }
+
+      return image;
+   }
+
+   int coming() {
+      return this.coming.get();
+   }
+
+   /** Another resource pack: everything is read again. */
+   private void lookAtPacks() {
+      long now = System.currentTimeMillis();
+      if (now - this.askedPacks < AGAIN_MS) {
+         return;
+      }
+
+      this.askedPacks = now;
       Minecraft mc = Minecraft.getInstance();
       mc.execute(() -> {
-         // Another resource pack: read everything again.
-         Object now = mc.getResourceManager().listPacks().map(p -> p.packId()).toList();
-         if (!now.equals(this.pack)) {
-            this.pack = now;
+         Object packs = mc.getResourceManager().listPacks().map(p -> p.packId()).toList();
+         if (this.pack != null && !packs.equals(this.pack)) {
             this.textures.clear();
+            this.asked.clear();
          }
 
-         if (!this.textures.containsKey(name)) {
-            BufferedImage read = read(mc, Identifier.withDefaultNamespace("textures/" + name + ".png"));
-            if (read != null) {
-               this.textures.put(name, read);
-            }
-         }
+         this.pack = packs;
       });
-      return image;
    }
 
    private static BufferedImage read(Minecraft mc, Identifier id) {

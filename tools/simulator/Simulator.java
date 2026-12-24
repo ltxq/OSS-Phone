@@ -392,6 +392,10 @@ public class Simulator extends JPanel {
       this.held.clear();
    }
 
+   private static int[] pixels(BufferedImage image) {
+      return ((java.awt.image.DataBufferInt)image.getRaster().getDataBuffer()).getData();
+   }
+
    private void loop(String app) {
       if (app != null) {
          // Whatever the Store would load first.
@@ -399,6 +403,7 @@ public class Simulator extends JPanel {
          this.os.openApp(app);
       }
 
+      BufferedImage upright = null;
       while (true) {
          long start = System.nanoTime();
          SwingUtilities.invokeLater(this::follow);
@@ -417,23 +422,44 @@ public class Simulator extends JPanel {
             continue;
          }
 
+         // As in the game: the phone is always drawn upright, and what is ready is turned.
+         int uw = flat ? h : w;
+         int uh = flat ? w : h;
+         if (upright == null || upright.getWidth() != uw || upright.getHeight() != uh) {
+            upright = new BufferedImage(uw, uh, BufferedImage.TYPE_INT_RGB);
+         }
+
          if (this.next == null || this.next.getWidth() != w || this.next.getHeight() != h) {
             this.next = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
          }
 
-         // As in the game: before every picture the phone is asked whether anything changed. Music goes on only while it is.
+         // Before every picture the phone is asked whether anything changed. Music goes on only while it is.
          this.os.stateHash();
-         Graphics2D g = this.next.createGraphics();
-         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-         if (flat) {
-            g.scale(w / 1092.0, h / 512.0);
-            g.transform(new java.awt.geom.AffineTransform(0.0, 1.0, -1.0, 0.0, 1092.0, 0.0));
-         } else {
-            g.scale(w / 512.0, h / 1092.0);
+         Graphics2D g = upright.createGraphics();
+         try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.scale(uw / 512.0, uh / 1092.0);
+            this.os.render(g, this.mx, this.my);
+         } finally {
+            g.dispose();
          }
 
-         this.os.render(g, this.mx, this.my);
-         g.dispose();
+         int[] from = pixels(upright);
+         int[] to = pixels(this.next);
+         if (flat) {
+            for (int y = 0; y < uh; y++) {
+               for (int x = 0; x < uw; x++) {
+                  to[x * w + w - 1 - y] = from[y * uw + x];
+               }
+            }
+         } else {
+            System.arraycopy(from, 0, to, 0, to.length);
+         }
+
          BufferedImage done = this.next;
          this.next = this.shown;
          this.shown = done;

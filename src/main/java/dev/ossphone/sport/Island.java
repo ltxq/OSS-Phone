@@ -1,5 +1,6 @@
 package dev.ossphone.sport;
 
+import dev.ossphone.os.Aside;
 import dev.ossphone.rush.Land;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,9 +9,13 @@ import java.util.Random;
 /** The island of the Sports Hub as ground: a beach all around, a square in the middle and a way to every place. Metres; the sea is at 0. */
 public final class Island implements Land.Shape {
    /** Where each place is (in the order of {@link Sport}), and where one stands before it. */
-   static final double[][] PLACE = {{-34, 14}, {34, 8}, {0, -46}, {2, 56}};
-   static final double[][] STAND = {{-34, -7}, {33, -13}, {5, -66}, {2, 33}};
-   private static final double[][][] WAYS = {{{0, 0}, {-16, -6}, {-34, -5}}, {{0, 0}, {18, -8}, {32, -12}}, {{0, 0}, {-3, -16}, {-15, -34}, {-14, -58}, {4, -66}}, {{0, 0}, {3, 16}, {2, 36}}};
+   static final double[][] PLACE = {{-34, 14}, {34, 8}, {0, -46}, {2, 56}, {-39, -36}};
+   static final double[][] STAND = {{-34, -7}, {33, -13}, {5, -66}, {2, 33}, {-39, -52}};
+   private static final double[][][] WAYS = {{{0, 0}, {-16, -6}, {-34, -5}}, {{0, 0}, {18, -8}, {32, -12}}, {{0, 0}, {-3, -16}, {-15, -34}, {-14, -58}, {4, -66}}, {{0, 0}, {3, 16}, {2, 36}}, {{0, 0}, {-3, -16}, {-15, -34}, {-22, -50}, {-37, -52}}};
+   /** The little kart circuit: x and z of its middle line, and which way it goes there. */
+   static final double[][] LOOP = loop();
+   /** Where the start line crosses it. */
+   static final int START = 17;
    static final Island HERE = new Island();
    final List<double[]> trees = new ArrayList<>();
    private Land land;
@@ -29,8 +34,52 @@ public final class Island implements Land.Shape {
       }
    }
 
+   private static double[][] loop() {
+      double[][] fine = new double[721][];
+      double[] far = new double[721];
+      for (int i = 0; i <= 720; i++) {
+         double a = i * Math.PI / 360.0;
+         fine[i] = new double[]{-39.0 + 10.4 * Math.sin(a) + 1.5 * Math.sin(a * 2.0), -36.0 + 8.4 * Math.cos(a) + 2.2 * Math.cos(a * 2.0)};
+         far[i] = i == 0 ? 0.0 : far[i - 1] + Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]);
+      }
+
+      // The same distance from point to point, so that karts go evenly.
+      double[][] all = new double[72][];
+      int j = 0;
+      for (int i = 0; i < all.length; i++) {
+         while (far[j + 1] < far[720] * i / all.length) {
+            j++;
+         }
+
+         all[i] = new double[]{fine[j][0], fine[j][1], Math.atan2(fine[j + 1][0] - fine[j][0], fine[j + 1][1] - fine[j][1])};
+      }
+
+      return all;
+   }
+
+   /** How far the middle of the kart circuit is, and which of its points is the nearest. */
+   private static double[] circuit(double x, double z) {
+      double best = 1.0E9;
+      int at = 0;
+      if (Math.abs(x + 39.0) < 16.0 && Math.abs(z + 36.0) < 16.0) {
+         for (int i = 0; i < LOOP.length; i++) {
+            double d = Math.hypot(LOOP[i][0] - x, LOOP[i][1] - z);
+            if (d < best) {
+               best = d;
+               at = i;
+            }
+         }
+
+         double dx = x - LOOP[at][0];
+         double dz = z - LOOP[at][1];
+         best = Math.min(best, Math.abs(dx * Math.cos(LOOP[at][2]) - dz * Math.sin(LOOP[at][2])));
+      }
+
+      return new double[]{best, at};
+   }
+
    private boolean busy(double x, double z) {
-      return Math.hypot(x + 34.0, z - 14.0) < 21.0 || Math.abs(x + 34.0) < 7.0 && z < 0.0 && z > -20.0 || Math.abs(x - 34.0) < 13.0 && z > -24.0 && z < 29.0 || Math.abs(x - 2.0) < 24.0 && z > 24.0 && z < 80.0
+      return Math.hypot(x + 39.0, z + 36.0) < 15.0 || Math.abs(x + 39.0) < 9.0 && z < -44.0 || Math.hypot(x + 34.0, z - 14.0) < 21.0 || Math.abs(x + 34.0) < 7.0 && z < 0.0 && z > -20.0 || Math.abs(x - 34.0) < 13.0 && z > -24.0 && z < 29.0 || Math.abs(x - 2.0) < 24.0 && z > 24.0 && z < 80.0
          || Math.hypot((x - 1.0) / 1.15, z + 46.0) < 20.0 || Math.abs(x - 5.0) < 7.0 && z < -56.0;
    }
 
@@ -97,7 +146,7 @@ public final class Island implements Land.Shape {
 
    public synchronized void prepare() {
       if (this.making == null) {
-         this.making = java.util.concurrent.CompletableFuture.supplyAsync(() -> Land.paint(this, -100.0, 100.0, -125.0, 125.0, 0.22));
+         this.making = Aside.later(() -> Land.paint(this, -100.0, 100.0, -125.0, 125.0, 0.22));
       }
    }
 
@@ -149,6 +198,22 @@ public final class Island implements Land.Shape {
 
       if (Math.hypot(x + 34.0, z - 14.0) < 18.5) {
          return plain(Math.floorMod((int)Math.floor(Math.hypot(x + 34.0, z - 14.0) / 1.3), 2) == 0 ? 0xDCD3F2 : 0xCFC3EC);
+      }
+
+      double[] road = circuit(x, z);
+      if (road[0] < 2.3) {
+         double[] p = LOOP[(int)road[1]];
+         double along = (x - p[0]) * Math.sin(p[2]) + (z - p[1]) * Math.cos(p[2]) + road[1] * 0.75;
+         if (road[0] > 1.95) {
+            return plain(Math.floorMod((int)Math.floor(along / 1.1), 2) == 0 ? 0xFFFFFF : 0xE8453C);
+         }
+
+         double side = (x - p[0]) * Math.cos(p[2]) - (z - p[1]) * Math.sin(p[2]);
+         if ((int)road[1] == START) {
+            return plain(Math.floorMod((int)Math.floor(side / 0.5) + (int)Math.floor(along / 0.45), 2) == 0 ? 0xFFFFFF : 0x22252C);
+         }
+
+         return plain(Land.mix(0x5A5F6C, 0x4E535F, 0.5 + patch));
       }
 
       double w = this.way(x, z);

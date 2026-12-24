@@ -135,6 +135,11 @@ public interface Device {
       return null;
    }
 
+   /** So many pictures that were asked for with {@link #texture} are still being read. */
+   default int texturesComing() {
+      return 0;
+   }
+
    /** A file of the game or of a resource pack ("font/unifont.zip"), or null. Reads it at once: not for the drawing thread. */
    default byte[] file(String name) {
       return null;

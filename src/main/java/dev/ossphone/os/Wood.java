@@ -2,7 +2,6 @@ package dev.ossphone.os;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
-import java.util.stream.IntStream;
 
 /** Wood that is made up: long fibres, darker rings and pores. The grain runs from side to side. */
 public final class Wood {
@@ -39,7 +38,7 @@ public final class Wood {
    public static BufferedImage make(int w, int h, double scale, int seed, Color dark, Color light, boolean upright) {
       BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
       int[] px = new int[w * h];
-      IntStream.range(0, h).parallel().forEach(j -> {
+      Aside.rows(h, j -> {
          for (int i = 0; i < w; i++) {
             double x = (upright ? j : i) / scale;
             double y = (upright ? i : j) / scale;

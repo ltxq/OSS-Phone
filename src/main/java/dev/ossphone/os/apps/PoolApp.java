@@ -7,6 +7,7 @@ import dev.ossphone.os.Device;
 import dev.ossphone.os.Fx;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.PhoneApp;
+import dev.ossphone.os.Loading;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import dev.ossphone.pool.Ball;
@@ -66,6 +67,7 @@ public final class PoolApp implements PhoneApp {
    private long flightAt;
    private boolean sharp;
    private long sceneAt;
+   private final Loading loading = new Loading();
    private long scrolledAt;
    // The coach.
    private Lesson lessonWas;
@@ -373,6 +375,20 @@ public final class PoolApp implements PhoneApp {
             this.sceneAt = System.nanoTime();
             this.wake(Hall.LENGTH + 0.4);
          }
+      }
+
+      if (this.loading.on()) {
+         double s = Math.sqrt(Math.abs(up.getDeterminant()));
+         this.look.prepare(s, this.mode());
+         g.setTransform(side);
+         if (this.loading.show(g, os, PhoneOS.LW, PhoneOS.LH, "Cue Sports", new Color(0x17513F), new Color(0x0A0B0E), this.look.ready(this.mode()) ? 1.0 : 0.6)) {
+            this.pageAt = this.sceneAt = System.nanoTime();
+            this.wake(Hall.LENGTH + 0.4);
+            g.setTransform(was);
+            return;
+         }
+
+         g.setTransform(was);
       }
 
       this.sheetSeen = false;
@@ -1249,6 +1265,10 @@ public final class PoolApp implements PhoneApp {
 
    @Override
    public boolean press(float px, float py, PhoneOS os) {
+      if (this.loading.on()) {
+         return false;
+      }
+
       this.turned = os.landscapeActive();
       float x = this.sideX(px, py);
       float y = this.sideY(px, py);

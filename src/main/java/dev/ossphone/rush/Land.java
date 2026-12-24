@@ -1,6 +1,7 @@
 package dev.ossphone.rush;
 
-import java.util.stream.IntStream;
+import dev.ossphone.os.Aside;
+
 
 /**
  * The ground of a place, painted once from above: colours with soft edges and the light on every slope. Laid over the hills
@@ -61,7 +62,7 @@ public final class Land {
       int w = (int)((x1 - x0) / cell) & ~15;
       int h = (int)((z1 - z0) / cell) & ~15;
       int[] px = new int[w * h];
-      IntStream.range(0, h).parallel().forEach(j -> {
+      Aside.rows(h, j -> {
          for (int i = 0; i < w; i++) {
             double x = x0 + (i + 0.5) * cell;
             double z = z0 + (j + 0.5) * cell;

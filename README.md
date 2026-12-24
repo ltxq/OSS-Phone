@@ -58,7 +58,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   hits. A turn may take 30 seconds. Jazz plays along, with a volume bar on the first page and a button beside the table.
   For 8-Ball a friend needs OSS Phone 0.7.0-beta.4 or newer, for the other games 0.7.0-beta.7; the game waits if one of
   you drops out
-- **Sports Hub** (Store > Games): an island with four sports in 3D, played by your own skin, upright or sideways, alone,
+- **Sports Hub** (Store > Games): an island with five sports in 3D, played by your own skin, upright or sideways, alone,
   against a bot (Easy, Normal, Hard) or with a friend from Contacts, who needs 0.7.0 or newer.
   - Bowling: flick up; a straight flick rolls straight, a curved one hooks.
   - Archery: twelve arrows in four rounds, at targets that stand still, slide, swing, and hide behind a windmill. Hold to
@@ -67,6 +67,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
     ponds. Pull down and stop just right: too hard or too soft, and the ball swerves. A school teaches it in six lessons.
   - Tennis: the movement keys run, the mouse aims and hits, Space jumps, Shift or the right button dashes; Esc lets go of the
     mouse.
+  - Karts: three laps on Palm Bay, Red Canyon or Frost Ridge, in one of three karts, against five bots, a friend and four
+    bots (you both need 0.7.2 or newer), or your own best lap. Hold Space in a bend to drift: the longer, the bigger the push.
+    Each circuit has a short cut; the gas is automatic unless you turn that off.
 
   The menu in a game sets the music and how sharp the picture is (Low, Medium, High)
 - **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend

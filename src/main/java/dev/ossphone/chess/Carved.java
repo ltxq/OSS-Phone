@@ -1,11 +1,11 @@
 package dev.ossphone.chess;
 
+import dev.ossphone.os.Aside;
 import java.awt.geom.Area;
 import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.IntStream;
 
 /** The pieces as solid bodies, turned on a lathe and lit by a lamp, seen a little from above. A picture is 100 x 100 of their own measure. */
 final class Carved {
@@ -281,22 +281,40 @@ final class Carved {
       out[3] = 1.0;
    }
 
+   private static boolean even(double[] a, double[] b) {
+      return Math.abs(a[3] - b[3]) < 0.01 && (a[3] < 0.004 || Math.abs(Math.min(255.0, a[0]) - Math.min(255.0, b[0])) + Math.abs(Math.min(255.0, a[1]) - Math.min(255.0, b[1])) < 14.0);
+   }
+
    static BufferedImage picture(int piece, int size) {
       int kind = Math.abs(piece);
       int[] px = new int[size * size];
-      IntStream.range(0, size).parallel().forEach(j -> {
+      Aside.rows(size, j -> {
          double[] c = new double[4];
+         double[] first = new double[4];
          for (int i = 0; i < size; i++) {
             double r = 0.0;
             double g = 0.0;
             double b = 0.0;
             double a = 0.0;
-            for (int k = 0; k < 4; k++) {
+            for (int n = 0; n < 4; n++) {
+               // Two of the four corners tell whether there is anything to smooth.
+               int k = n == 1 ? 3 : n == 3 ? 1 : n;
+               if (n == 2 && even(first, c)) {
+                  r *= 2.0;
+                  g *= 2.0;
+                  b *= 2.0;
+                  a *= 2.0;
+                  break;
+               }
+
                ray(kind, piece > 0, (i + 0.25 + 0.5 * (k & 1)) * 100.0 / size, (j + 0.25 + 0.5 * (k >> 1)) * 100.0 / size, c);
                r += Math.min(255.0, c[0]) * c[3];
                g += Math.min(255.0, c[1]) * c[3];
                b += Math.min(255.0, c[2]) * c[3];
                a += c[3];
+               if (n == 0) {
+                  System.arraycopy(c, 0, first, 0, 4);
+               }
             }
 
             if (a > 0.004) {

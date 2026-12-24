@@ -54,6 +54,7 @@ public abstract class Match {
          case ARCHERY -> new Archery(rival, level, friend, first, seed);
          case GOLF -> new Golf(rival, level, friend, first, seed);
          case TENNIS -> new Tennis(rival, level, friend, first, seed);
+         case KARTS -> new Karts(rival, level, friend, first, seed);
       };
    }
 

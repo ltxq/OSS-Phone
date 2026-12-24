@@ -1,5 +1,6 @@
 package dev.ossphone.sport;
 
+import dev.ossphone.os.Aside;
 import dev.ossphone.rush.Land;
 import java.util.ArrayList;
 import java.util.List;
@@ -594,7 +595,7 @@ public final class Hole implements Land.Shape {
 
    private synchronized boolean begin() {
       if (this.land == null && this.making == null) {
-         this.making = java.util.concurrent.CompletableFuture.supplyAsync(() -> Land.paint(this, this.x0, this.x1, this.z0, this.z1, 0.35));
+         this.making = Aside.later(() -> Land.paint(this, this.x0, this.x1, this.z0, this.z1, 0.35));
          return true;
       }
 

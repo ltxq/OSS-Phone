@@ -43,6 +43,11 @@ public final class GameDevice implements Device {
    }
 
    @Override
+   public int texturesComing() {
+      return this.looks.coming();
+   }
+
+   @Override
    public byte[] file(String name) {
       try (java.io.InputStream in = mc().getResourceManager().open(net.minecraft.resources.Identifier.withDefaultNamespace(name))) {
          return in.readAllBytes();

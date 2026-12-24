@@ -15,6 +15,7 @@ import dev.ossphone.sport.Bowling;
 import dev.ossphone.sport.Club;
 import dev.ossphone.sport.Golf;
 import dev.ossphone.sport.Hole;
+import dev.ossphone.sport.Karts;
 import dev.ossphone.sport.Match;
 import dev.ossphone.sport.Sport;
 import dev.ossphone.sport.Sports;
@@ -40,13 +41,13 @@ import java.util.UUID;
 
 /** Sports Hub: an island with a place for every sport. Upright and sideways; everything on it is a slanted paper strip. */
 public final class SportsApp implements PhoneApp {
-   private static final Color INK = new Color(0x17203A);
-   private static final Color SOFT = new Color(0x17, 0x20, 0x3A, 165);
-   private static final Color PAPER = new Color(0xFFF6E2);
-   private static final Color GOLD = new Color(0xFFD23F);
-   private static final Color GOOD = new Color(0x8CF0A4);
-   private static final Color BAD = new Color(0xFF8A7A);
-   private static final String[] LEVELS = {"Easy", "Normal", "Hard"};
+   static final Color INK = new Color(0x17203A);
+   static final Color SOFT = new Color(0x17, 0x20, 0x3A, 165);
+   static final Color PAPER = new Color(0xFFF6E2);
+   static final Color GOLD = new Color(0xFFD23F);
+   static final Color GOOD = new Color(0x8CF0A4);
+   static final Color BAD = new Color(0xFF8A7A);
+   static final String[] LEVELS = {"Easy", "Normal", "Hard"};
    /** How much a strip leans, per pixel of its height. */
    private static final float LEAN = 0.2F;
    private static final double YARD = 1.0936;
@@ -54,11 +55,12 @@ public final class SportsApp implements PhoneApp {
 
    private enum Page { TITLE, ISLAND, VENUE, COURSE, FRIENDS, SCHOOL, GAME }
 
-   private enum Drag { NONE, LIST, THROW, BOW, TURN, PULL, MUSIC }
+   private enum Drag { NONE, LIST, THROW, BOW, TURN, PULL, WHEEL, MUSIC }
 
-   private final Hits hits = new Hits();
-   private final Fx fx = new Fx();
+   final Hits hits = new Hits();
+   final Fx fx = new Fx();
    private final Stage[] stages = new Stage[2];
+   private final KartPages karts = new KartPages(this);
    /** Dots of the picture to one of its measure, for each quality. */
    private static final double[] FINE = {1.0, 1.5, 2.0};
    private static final String[] QUALITY = {"Low", "Medium", "High"};
@@ -67,7 +69,7 @@ public final class SportsApp implements PhoneApp {
    private Page page = Page.TITLE;
    private Page shown;
    private Sport sport = Sport.BOWLING;
-   private int level = 1;
+   int level = 1;
    private boolean six;
    /** Where golf is played, and who with once that is chosen. */
    private Hole.Course course = Hole.Course.PLAINS;
@@ -75,22 +77,22 @@ public final class SportsApp implements PhoneApp {
    private long courseAt;
    private long pageAt;
    private long lastNanos;
-   private double now;
-   private double dt;
+   double now;
+   double dt;
    private int musicBefore = 6;
    private float scroll;
    private float scrollMax;
-   private boolean menu;
+   boolean menu;
    private boolean sheetSeen;
    private String sheetWas;
    private long sheetAt;
    // The screen: 512 x 1092, or 1092 x 512 when the phone is turned.
-   private boolean wide;
-   private float vw = PhoneOS.W;
-   private float vh = PhoneOS.H;
-   private float left = 24.0F;
-   private float top = 74.0F;
-   private float low = 1030.0F;
+   boolean wide;
+   float vw = PhoneOS.W;
+   float vh = PhoneOS.H;
+   float left = 24.0F;
+   float top = 74.0F;
+   float low = 1030.0F;
    private PhoneOS phone;
    private boolean wasTurned;
    private boolean turned;
@@ -98,9 +100,9 @@ public final class SportsApp implements PhoneApp {
    private Match was;
    private boolean counted;
    private boolean record;
-   private String word = "";
-   private Color wordColor = GOLD;
-   private long wordAt;
+   String word = "";
+   Color wordColor = GOLD;
+   long wordAt;
    private boolean touched;
    private boolean guide;
    private boolean sheet;
@@ -117,14 +119,15 @@ public final class SportsApp implements PhoneApp {
    private Hole mapHole;
    // The finger.
    private Drag drag = Drag.NONE;
-   private float pressX;
-   private float pressY;
-   private float lastX;
-   private float lastY;
+   float pressX;
+   float pressY;
+   float lastX;
+   float lastY;
    private long pressAt;
    private double before;
    private final List<float[]> trail = new ArrayList<>();
-   private final boolean[] keys = new boolean[4];
+   /** Left, right, up, down, and Space for karts. */
+   final boolean[] keys = new boolean[5];
    private float barX;
    private float barY;
    private float barW;
@@ -132,7 +135,7 @@ public final class SportsApp implements PhoneApp {
    private double aimX;
    private double aimZ;
 
-   private static Sports sports() {
+   static Sports sports() {
       return Comms.get().sports();
    }
 
@@ -172,6 +175,10 @@ public final class SportsApp implements PhoneApp {
    @Override
    public void closed() {
       this.letGo();
+      if (!(sports().match() instanceof Karts)) {
+         this.karts.rest();
+      }
+
       if (this.phone != null) {
          this.turned = this.phone.landscapeWanted();
          this.phone.setLandscape(this.wasTurned);
@@ -214,7 +221,7 @@ public final class SportsApp implements PhoneApp {
                   this.leave();
                }
             }
-            case FRIENDS -> this.page = this.sport == Sport.GOLF ? Page.COURSE : Page.VENUE;
+            case FRIENDS -> this.page = this.chooses() ? Page.COURSE : Page.VENUE;
             case COURSE, SCHOOL -> this.page = Page.VENUE;
             case VENUE -> this.page = Page.ISLAND;
             default -> {
@@ -227,13 +234,30 @@ public final class SportsApp implements PhoneApp {
       return true;
    }
 
-   private void leave() {
+   void leave() {
       Match m = sports().match();
       boolean school = m instanceof Golf g && g.lesson >= 0;
       sports().leave();
       this.menu = false;
       this.bag = false;
-      this.page = school ? Page.SCHOOL : Page.VENUE;
+      this.page = school ? Page.SCHOOL : m instanceof Karts ? Page.COURSE : Page.VENUE;
+      if (m instanceof Karts) {
+         this.with = m.rival;
+      }
+   }
+
+   /** Has a page where to pick the place. */
+   private boolean chooses() {
+      return this.sport == Sport.GOLF || this.sport == Sport.KARTS;
+   }
+
+   /** The finger is the steering wheel. */
+   boolean wheeling() {
+      return this.drag == Drag.WHEEL;
+   }
+
+   double fine() {
+      return FINE[Math.max(0, this.quality)];
    }
 
    private void turn() {
@@ -259,7 +283,7 @@ public final class SportsApp implements PhoneApp {
       }
    }
 
-   /** Not at one of the four sports yet. */
+   /** Not at one of the sports yet. */
    private boolean abroad() {
       return this.sport == null || this.page == Page.TITLE || this.page == Page.ISLAND;
    }
@@ -270,6 +294,7 @@ public final class SportsApp implements PhoneApp {
          case ARCHERY -> "Steady Hand";
          case GOLF -> "Fairway Breeze";
          case TENNIS -> "Rally";
+         case KARTS -> "Flat Out";
       };
    }
 
@@ -282,7 +307,7 @@ public final class SportsApp implements PhoneApp {
       OssConfig.get().setPoolMusic(loud > 0 ? 0 : this.musicBefore, true);
    }
 
-   private static void sound(String name, double volume, double pitch) {
+   static void sound(String name, double volume, double pitch) {
       Device.get().sound(name, (float)volume, (float)pitch);
    }
 
@@ -376,6 +401,7 @@ public final class SportsApp implements PhoneApp {
             this.say(e.x() == 0.0 ? "Game: you" : "Game: them", e.x() == 0.0 ? GOLD : BAD);
             sound("block.note_block.bell", 0.7, e.x() == 0.0 ? 1.2 : 0.8);
          }
+         case "kart" -> this.karts.happened((Karts)m, (int)e.x(), (int)e.y());
          case "over" -> this.finished(m);
          default -> {
          }
@@ -390,6 +416,15 @@ public final class SportsApp implements PhoneApp {
       this.counted = true;
       int which = m.sport.ordinal();
       int best = OssConfig.get().sportsBest(which);
+      if (m.sport == Sport.KARTS) {
+         // The race has cheered already; here it only counts.
+         if (m.winner == 0 && m.rival != Match.Rival.NONE) {
+            OssConfig.get().setSportsBest(which, best + 1);
+         }
+
+         return;
+      }
+
       if (m.sport == Sport.TENNIS) {
          if (m.winner == 0) {
             OssConfig.get().setSportsBest(which, best + 1);
@@ -525,12 +560,22 @@ public final class SportsApp implements PhoneApp {
          }
 
          if (this.page == Page.GAME) {
+            BufferedImage race = m instanceof Karts k ? this.karts.behind(k) : null;
             for (Match.Event e = m.events.poll(); e != null; e = m.events.poll()) {
-               this.stage.happened(e);
+               if (!(m instanceof Karts)) {
+                  this.stage.happened(e);
+               }
+
                this.happened(m, e);
             }
 
-            if (this.bag && m instanceof Golf golf) {
+            if (m instanceof Karts k) {
+               if (race == null) {
+                  this.karts.loading(g, os, k.place, k.friend == null ? null : "Waiting for " + k.friend + "\u2026");
+               } else {
+                  this.show(g, race);
+               }
+            } else if (this.bag && m instanceof Golf golf) {
                this.stage.bag(golf.club, this.head, this.bagFresh, this.now, this.dt);
                this.bagFresh = false;
             } else if (m instanceof Golf golf && !golf.hole().ready()) {
@@ -541,12 +586,21 @@ public final class SportsApp implements PhoneApp {
                this.stage.play(m, this.now, this.dt);
             }
 
-            this.show(g);
+            if (!(m instanceof Karts)) {
+               this.show(g, this.stage.image());
+            }
+         } else if (this.sport == Sport.KARTS && this.page == Page.COURSE) {
+            BufferedImage garage = this.karts.behind();
+            if (garage == null) {
+               this.karts.loading(g, os, this.karts.place, null);
+            } else {
+               this.show(g, garage);
+            }
          } else if (Stage.ready()) {
             this.stage.title = this.page == Page.TITLE;
             boolean golf = this.sport == Sport.GOLF && (this.page == Page.COURSE || this.page == Page.FRIENDS);
             if (!golf || !this.stage.view(this.course, since(this.courseAt), this.now, this.dt)) this.stage.island(this.page == Page.TITLE || this.page == Page.ISLAND ? null : this.sport, this.now, this.dt);
-            this.show(g);
+            this.show(g, this.stage.image());
          } else {
             g.setPaint(new java.awt.GradientPaint(0.0F, 0.0F, new Color(0x4BA3F5), 0.0F, this.vh, new Color(0x9FE3F2)));
             g.fill(new Rectangle2D.Float(0.0F, 0.0F, this.vw, this.vh));
@@ -571,11 +625,11 @@ public final class SportsApp implements PhoneApp {
       }
    }
 
-   private void show(Graphics2D g) {
+   private void show(Graphics2D g, BufferedImage image) {
       Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
       // Low is for slow computers: making it bigger softly takes longer than painting it.
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, this.quality == 0 ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      g.drawImage(this.stage.image(), 0, 0, (int)this.vw, (int)this.vh, null);
+      g.drawImage(image, 0, 0, (int)this.vw, (int)this.vh, null);
       if (old != null) {
          g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, old);
       }
@@ -591,7 +645,7 @@ public final class SportsApp implements PhoneApp {
       return new Color(s.color);
    }
 
-   private static Path2D.Float slab(float x, float y, float w, float h) {
+   static Path2D.Float slab(float x, float y, float w, float h) {
       float k = h * LEAN;
       Path2D.Float p = new Path2D.Float();
       p.moveTo(x + k, y);
@@ -603,7 +657,7 @@ public final class SportsApp implements PhoneApp {
    }
 
    /** A slanted strip with a hard shadow. */
-   private static void strip(Graphics2D g, float x, float y, float w, float h, Color fill) {
+   static void strip(Graphics2D g, float x, float y, float w, float h, Color fill) {
       g.setColor(new Color(0x17, 0x20, 0x3A, 120));
       g.fill(slab(x + 5.0F, y + 6.0F, w, h));
       g.setColor(fill);
@@ -611,7 +665,7 @@ public final class SportsApp implements PhoneApp {
    }
 
    /** Leaning letters. {@code how}: -1 from the left, 0 in the middle, 1 to the right. */
-   private static void lean(Graphics2D g, Font f, Color c, String s, float x, float y, int how) {
+   static void lean(Graphics2D g, Font f, Color c, String s, float x, float y, int how) {
       float w = Ui.width(g, f, s);
       AffineTransform at = g.getTransform();
       g.translate(how < 0 ? x : how == 0 ? x - w * 0.5F : x - w, y);
@@ -621,7 +675,7 @@ public final class SportsApp implements PhoneApp {
    }
 
    /** Big leaning letters with a thick dark edge. */
-   private static void loud(Graphics2D g, Font f, Color c, String s, float cx, float y, double a) {
+   static void loud(Graphics2D g, Font f, Color c, String s, float cx, float y, double a) {
       float w = Ui.width(g, f, s);
       AffineTransform at = g.getTransform();
       g.translate(cx - w * 0.5F, y);
@@ -645,7 +699,7 @@ public final class SportsApp implements PhoneApp {
    }
 
    /** A strip to press. */
-   private void choice(Graphics2D g, PhoneOS os, String text, String small, float x, float y, float w, float h, Color fill, Runnable action) {
+   void choice(Graphics2D g, PhoneOS os, String text, String small, float x, float y, float w, float h, Color fill, Runnable action) {
       strip(g, x, y, w, h, fill);
       boolean dark = fill.getRed() * 0.3 + fill.getGreen() * 0.59 + fill.getBlue() * 0.11 < 175.0;
       Font f = os.fonts.bold(h * 0.44F);
@@ -685,7 +739,7 @@ public final class SportsApp implements PhoneApp {
       this.hits.add(x - 14.0F, y - 14.0F, 82.0F, 74.0F, action);
    }
 
-   private float in(double wait) {
+   float in(double wait) {
       return Fx.out((since(this.pageAt) - wait) / 0.38);
    }
 
@@ -693,7 +747,7 @@ public final class SportsApp implements PhoneApp {
 
    private void title(Graphics2D g, PhoneOS os) {
       double t = since(this.pageAt);
-      boolean ready = Stage.ready() && t > 1.6;
+      boolean ready = Stage.ready() && t > 1.6 && (t > 5.0 || Device.get().texturesComing() == 0);
       float cx = this.vw * 0.5F + (this.wide ? 26.0F : 0.0F);
       float y = this.wide ? 150.0F : 300.0F;
       float a = (float)Fx.over(t / 0.5);
@@ -715,10 +769,6 @@ public final class SportsApp implements PhoneApp {
 
       double beat = 0.5 + 0.5 * Math.sin(this.now * 4.0);
       loud(g, os.fonts.bold(34.0F), Color.WHITE, "Tap to start", cx, ly + 16.0F, 0.65 + 0.35 * beat);
-      if (OssConfig.get().poolMusic() > 0) {
-         Ui.center(g, os.fonts.regular(13.5F), new Color(255, 255, 255, 210), "Music: Kevin MacLeod (incompetech.com) \u00b7 CC BY 4.0", cx, this.low - 8.0F);
-      }
-
       this.hits.add(0.0F, 0.0F, this.vw, this.vh, () -> {
          this.page = Page.ISLAND;
          sound("entity.phantom.flap", 0.5, 0.8);
@@ -768,6 +818,8 @@ public final class SportsApp implements PhoneApp {
       this.page = Page.VENUE;
       if (s == Sport.GOLF) {
          Hole.of(this.course, 0).prepare();
+      } else if (s == Sport.KARTS) {
+         KartPages.prepare(this.karts.place);
       }
 
       sound("entity.phantom.flap", 0.5, 1.0);
@@ -784,13 +836,21 @@ public final class SportsApp implements PhoneApp {
       float y0 = this.wide ? 118.0F : 640.0F;
       loud(g, os.fonts.bold(this.wide ? 66.0F : 78.0F), Color.WHITE, s.label, cx, y0 - (this.wide ? 18.0F : 30.0F), Math.min(1.0, t * 3.0));
       List<Object[]> all = new ArrayList<>();
-      all.add(new Object[]{"Play the bot", LEVELS[this.level], (Runnable)() -> this.pick(Match.Rival.BOT)});
-      all.add(new Object[]{"Play a friend", "", (Runnable)() -> this.pick(Match.Rival.FRIEND)});
-      if (s != Sport.TENNIS) {
-         all.add(new Object[]{"Alone", s == Sport.GOLF ? "" : best(s), (Runnable)() -> this.pick(Match.Rival.NONE)});
+      if (s == Sport.KARTS) {
+         int won = OssConfig.get().sportsBest(s.ordinal());
+         all.add(new Object[]{"Race", LEVELS[this.level], (Runnable)() -> this.pick(Match.Rival.BOT)});
+         all.add(new Object[]{"Race a friend", won == 0 ? "" : won + " won", (Runnable)() -> this.pick(Match.Rival.FRIEND)});
+         all.add(new Object[]{"Time trial", "", (Runnable)() -> this.pick(Match.Rival.NONE)});
+      } else {
+         all.add(new Object[]{"Play the bot", LEVELS[this.level], (Runnable)() -> this.pick(Match.Rival.BOT)});
+         all.add(new Object[]{"Play a friend", "", (Runnable)() -> this.pick(Match.Rival.FRIEND)});
+         if (s != Sport.TENNIS) {
+            all.add(new Object[]{"Alone", s == Sport.GOLF ? "" : best(s), (Runnable)() -> this.pick(Match.Rival.NONE)});
+         }
+
+         all.add(s == Sport.GOLF ? new Object[]{"Golf school", Integer.bitCount(OssConfig.get().golfLessons()) + " of " + Golf.LESSONS.length, (Runnable)() -> this.page = Page.SCHOOL} : new Object[]{"Practice", "", (Runnable)() -> this.start(s == Sport.TENNIS ? Match.Rival.BOT : Match.Rival.NONE, true)});
       }
 
-      all.add(s == Sport.GOLF ? new Object[]{"Golf school", Integer.bitCount(OssConfig.get().golfLessons()) + " of " + Golf.LESSONS.length, (Runnable)() -> this.page = Page.SCHOOL} : new Object[]{"Practice", "", (Runnable)() -> this.start(s == Sport.TENNIS ? Match.Rival.BOT : Match.Rival.NONE, true)});
       float w = this.wide ? 420.0F : 420.0F;
       float h = this.wide ? 66.0F : 72.0F;
       float gap = this.wide ? 13.0F : 15.0F;
@@ -824,6 +884,8 @@ public final class SportsApp implements PhoneApp {
          for (Hole.Course c : Hole.Course.values()) {
             Hole.of(c, 0).prepare();
          }
+      } else if (this.sport == Sport.KARTS) {
+         this.page = Page.COURSE;
       } else if (rival == Match.Rival.FRIEND) {
          this.page = Page.FRIENDS;
          this.scroll = 0.0F;
@@ -837,6 +899,11 @@ public final class SportsApp implements PhoneApp {
    /** Three courses; the one that is chosen is seen behind. */
    private void courses(Graphics2D g, PhoneOS os) {
       this.small(g, this.left, this.top, 0, () -> this.page = Page.VENUE);
+      if (this.sport == Sport.KARTS) {
+         this.karts.garage(g, os, this.with);
+         return;
+      }
+
       Hole.Course[] all = Hole.Course.values();
       float w = this.wide ? 312.0F : 440.0F;
       float h = this.wide ? 104.0F : 92.0F;
@@ -881,6 +948,16 @@ public final class SportsApp implements PhoneApp {
       });
    }
 
+   /** From the garage onto the grid. */
+   void race() {
+      if (this.with == Match.Rival.FRIEND) {
+         this.page = Page.FRIENDS;
+         this.scroll = 0.0F;
+      } else {
+         this.start(this.with, false);
+      }
+   }
+
    private static String best(Sport s) {
       int b = OssConfig.get().sportsBest(s.ordinal());
       return b == 0 ? "" : "Best " + b;
@@ -894,6 +971,8 @@ public final class SportsApp implements PhoneApp {
       Match m = sports().play(this.sport, rival, practice ? 0 : this.level, practice);
       if (m instanceof Golf g) {
          g.on(this.course, this.six ? 6 : 3);
+      } else if (m instanceof Karts k) {
+         k.on(this.karts.place, this.karts.model);
       }
 
       this.page = Page.GAME;
@@ -906,7 +985,7 @@ public final class SportsApp implements PhoneApp {
 
    private void friends(Graphics2D g, PhoneOS os) {
       this.dim(g, this.in(0.0));
-      this.small(g, this.left, this.top, 0, () -> this.page = this.sport == Sport.GOLF ? Page.COURSE : Page.VENUE);
+      this.small(g, this.left, this.top, 0, () -> this.page = this.chooses() ? Page.COURSE : Page.VENUE);
       loud(g, os.fonts.bold(38.0F), Color.WHITE, "Who's in?", this.vw * 0.5F, this.top + 38.0F, 1.0);
       Comms comms = Comms.get();
       CommsStore store = comms.store();
@@ -941,7 +1020,7 @@ public final class SportsApp implements PhoneApp {
             g.fill(new Ellipse2D.Float(x + 384.0F, y + 23.0F, 16.0F, 16.0F));
          }
 
-         this.hits.add(x, Math.max(y0 - 8.0F, y), 430.0F, 62.0F, () -> sports().ask(id, this.sport, this.course, this.six ? 6 : 3));
+         this.hits.add(x, Math.max(y0 - 8.0F, y), 430.0F, 62.0F, () -> sports().ask(id, this.sport, this.sport == Sport.KARTS ? this.karts.place.ordinal() : this.course.ordinal() + (this.six ? 3 : 0)));
       }
 
       g.setClip(clip);
@@ -1003,6 +1082,10 @@ public final class SportsApp implements PhoneApp {
       if (m != null) {
          this.sport = m.sport;
       }
+
+      if (m instanceof Karts k) {
+         this.karts.fresh(k);
+      }
    }
 
    /** The flight over a hole before it is played. */
@@ -1038,7 +1121,7 @@ public final class SportsApp implements PhoneApp {
       }
    }
 
-   private void say(String text, Color c) {
+   void say(String text, Color c) {
       this.word = text;
       this.wordColor = c == INK ? Color.WHITE : c;
       this.wordAt = System.nanoTime();
@@ -1046,6 +1129,11 @@ public final class SportsApp implements PhoneApp {
 
    /** What the keys do from picture to picture. */
    private void input(Match m) {
+      if (m instanceof Karts k) {
+         this.karts.drive(k);
+         return;
+      }
+
       if (m instanceof Tennis t) {
          t.walk((this.keys[1] ? 1.0 : 0.0) - (this.keys[0] ? 1.0 : 0.0), (this.keys[2] ? 1.0 : 0.0) - (this.keys[3] ? 1.0 : 0.0));
       } else if (m instanceof Bowling b) {
@@ -1076,7 +1164,7 @@ public final class SportsApp implements PhoneApp {
          this.turnAt = System.nanoTime();
       }
 
-      if (!m.over && !(m instanceof Tennis && this.locksMouse()) && this.tour <= 0.0 && !this.card) {
+      if (!m.over && !(m instanceof Karts r && r.race != null && r.race.over()) && !(m instanceof Tennis && this.locksMouse()) && this.tour <= 0.0 && !this.card) {
          this.small(g, this.left, this.top, 1, () -> {
             this.letGo();
             this.menu = true;
@@ -1089,14 +1177,24 @@ public final class SportsApp implements PhoneApp {
             case Archery a -> this.archery(g, os, a);
             case Golf golf -> this.golf(g, os, golf);
             case Tennis t -> this.tennis(g, os, t);
+            case Karts k -> this.karts.game(g, os, k);
             default -> {
             }
          }
       }
 
-      this.words(g, os, m);
+      if (m instanceof Karts k) {
+         if (m.over) {
+            this.karts.game(g, os, k);
+         }
+      } else {
+         this.words(g, os, m);
+      }
+
       if (m.over) {
-         this.result(g, os, m);
+         if (!(m instanceof Karts)) {
+            this.result(g, os, m);
+         }
       } else if (sports().friendLeft()) {
          this.dim(g, 1.0);
          loud(g, os.fonts.thaiBold(34.0F), Color.WHITE, Ui.fit(g, os.fonts.thaiBold(34.0F), m.friend + " left", 420.0F), this.vw * 0.5F, this.vh * 0.5F - 40.0F, 1.0);
@@ -1827,6 +1925,14 @@ public final class SportsApp implements PhoneApp {
       // How sharp the picture is: a tap takes the next one.
       this.choice(g, os, "Picture", QUALITY[this.quality], x - 8.0F, y, w, h, PAPER, () -> OssConfig.get().setSportsQuality((this.quality + 1) % 3));
       y += h + gap;
+      if (game && sports().match() instanceof Karts k && k.rival != Match.Rival.FRIEND) {
+         this.choice(g, os, "Start again", null, x - 12.0F, y, w, h, PAPER, () -> {
+            this.menu = false;
+            this.start(k.rival, false);
+         });
+         y += h + gap;
+      }
+
       if (game) {
          this.choice(g, os, "Leave", null, x - 16.0F, y, w, h, new Color(0xFF5A4E), this::leave);
          y += h + gap;
@@ -1907,6 +2013,7 @@ public final class SportsApp implements PhoneApp {
             this.drag = Drag.BOW;
             a.grip();
          }
+         case Karts k -> this.drag = Drag.WHEEL;
          case Golf g when g.mine() -> {
             this.drag = Drag.TURN;
             this.before = g.aim;
@@ -2064,7 +2171,7 @@ public final class SportsApp implements PhoneApp {
    @Override
    public boolean wantsKeys() {
       Match m = sports().match();
-      return this.page == Page.GAME && m != null && !m.over;
+      return this.page == Page.GAME && m != null && !m.over && !(m instanceof Karts k && (this.menu || k.race != null && k.race.over()));
    }
 
    @Override
@@ -2072,6 +2179,8 @@ public final class SportsApp implements PhoneApp {
       int i = key == Keys.LEFT ? 0 : key == Keys.RIGHT ? 1 : key == Keys.UP ? 2 : key == Keys.DOWN ? 3 : -1;
       if (i >= 0) {
          this.keys[i] = down;
+      } else if (sports().match() instanceof Karts) {
+         this.keys[4] = down;
       } else if (down && this.page == Page.GAME && !this.asked() && sports().match() instanceof Tennis t) {
          if (this.guide) {
             this.guide = false;
@@ -2091,6 +2200,9 @@ public final class SportsApp implements PhoneApp {
    public boolean key(int key, PhoneOS os) {
       if (this.page == Page.TITLE && Keys.enter(key)) {
          this.page = Page.ISLAND;
+         return true;
+      } else if (this.page == Page.COURSE && this.sport == Sport.KARTS && Keys.enter(key) && !this.asked()) {
+         this.race();
          return true;
       }
 

@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Keys;
+import dev.ossphone.os.Loading;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.rush.Hunter;
@@ -39,6 +40,8 @@ public final class RushApp implements PhoneApp {
 
    private final Hits hits = new Hits();
    private Track track;
+   private final Loading loading = new Loading();
+   private double loadingFor;
    private Run run = new Run(1L);
    private final Hunter hunter = new Hunter();
    /** Seconds since a totem broke, or less than 0: it flies up in front of everything. */
@@ -376,6 +379,22 @@ public final class RushApp implements PhoneApp {
       this.mouseY = my;
       this.px.use(this.track.picture("font/ascii"), os.fonts::bold);
       this.time();
+      if (this.loading.on()) {
+         // Where a pack has no such picture nothing comes: not longer than a few seconds.
+         double part = this.track.part();
+         this.loadingFor += this.dt;
+         if (this.loadingFor > 3.0 && Device.get().texturesComing() == 0) {
+            part = 1.0;
+         }
+
+         // Behind the page, so that nothing is drawn for the very first time when it goes.
+         this.track.draw(this.run, this.hunter, this.front, (float)this.fall, System.nanoTime() / 1.0E9 % 10000.0, this.dt);
+         this.track.image();
+         if (this.loading.show(g, os, PhoneOS.W, PhoneOS.H, "Minecart Rush", new Color(0x5E9BE8), new Color(0x23406E), part)) {
+            return;
+         }
+      }
+
       this.music();
       this.track.draw(this.run, this.hunter, this.front, (float)this.fall, System.nanoTime() / 1.0E9 % 10000.0, this.dt);
       for (; this.track.bangs > 0; this.track.bangs--) {
@@ -900,6 +919,10 @@ public final class RushApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
+      if (this.loading.on()) {
+         return false;
+      }
+
       this.pressX = x;
       this.pressY = y;
       this.swiping = true;
@@ -938,6 +961,10 @@ public final class RushApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
+      if (this.loading.on()) {
+         return false;
+      }
+
       if (this.playing()) {
          if (key == Keys.LEFT || key == Keys.RIGHT || key == Keys.UP || key == Keys.DOWN) {
             this.go();

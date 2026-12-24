@@ -98,6 +98,17 @@ public final class Track {
       return t;
    }
 
+   /** Asks for the blocks of all places, and says how many of them are there, 0 to 1. */
+   public double part() {
+      int there = 0;
+      for (String name : PLAIN.keySet()) {
+         this.tex(name);
+         there += this.asked.containsKey(name) ? 0 : 1;
+      }
+
+      return (double)there / PLAIN.size();
+   }
+
    /** A picture to show flat on the screen, or null while it is not there. */
    public BufferedImage picture(String name) {
       return name.equals("rush/magnet") ? MAGNET : this.pictures.computeIfAbsent(name, n -> Device.get().texture(n));

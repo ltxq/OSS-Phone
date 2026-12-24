@@ -1,5 +1,6 @@
 package dev.ossphone.pool;
 
+import dev.ossphone.os.Aside;
 import dev.ossphone.os.Wood;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -173,8 +174,13 @@ public final class Look {
             px[j * d + i] = (int)(255 * cover) << 24 | byteOf(cr * k + sp + back[0] * rim) << 16 | byteOf(cg * k + sp + back[1] * rim) << 8 | byteOf(cb * k + sp + back[2] * rim);
          }
       };
-      java.util.stream.IntStream rows = java.util.stream.IntStream.range(0, d);
-      (d > 44 ? rows.parallel() : rows).forEach(row);
+      if (d > 44) {
+         Aside.rows(d, row);
+      } else {
+         for (int j = 0; j < d; j++) {
+            row.accept(j);
+         }
+      }
       img.setRGB(0, 0, d, d, px, 0, d);
       return img;
    }
@@ -348,6 +354,11 @@ public final class Look {
 
          this.tables.put(mode, img);
       }
+   }
+
+   /** The table of this game is painted. */
+   public boolean ready(Mode mode) {
+      return this.table(mode) != null;
    }
 
    private static BufferedImage empty(double s, int w, int h, Mode mode) {

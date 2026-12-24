@@ -1,6 +1,9 @@
 package dev.ossphone.sport;
 
 import com.google.gson.JsonObject;
+import dev.ossphone.OssConfig;
+import dev.ossphone.kart.Kart;
+import dev.ossphone.kart.Track;
 import dev.ossphone.pool.Pool;
 import java.util.ArrayList;
 import java.util.List;
@@ -110,6 +113,8 @@ public final class Sports {
          this.match = Match.of(m.sport, m.rival, m.level, null, true, this.clock.getAsLong());
          if (m instanceof Golf g && this.match instanceof Golf next) {
             next.on(g.course, g.holes);
+         } else if (m instanceof Karts k && this.match instanceof Karts next) {
+            next.on(k.place, k.model);
          }
 
          this.revision++;
@@ -127,16 +132,19 @@ public final class Sports {
    }
 
    public synchronized void ask(UUID who, Sport sport) {
-      this.ask(who, sport, Hole.Course.PLAINS, 3);
+      this.ask(who, sport, 0);
    }
 
-   /** For golf also where, and how many holes: both phones read that from the seed. */
-   public synchronized void ask(UUID who, Sport sport, Hole.Course course, int holes) {
+   /**
+    * Which one of up to six, both phones read that from the seed: for golf the course, and 3 more for six holes; for karts
+    * the circuit.
+    */
+   public synchronized void ask(UUID who, Sport sport, int which) {
       this.stopAsking();
       this.asking = this.line.now(who);
       this.askSport = sport;
       this.askId = UUID.randomUUID().toString();
-      this.askSeed = (UUID.randomUUID().getMostSignificantBits() >>> 20) * 6L + course.ordinal() + (holes > 3 ? 3 : 0);
+      this.askSeed = (UUID.randomUUID().getMostSignificantBits() >>> 20) * 6L + which;
       this.now = this.askAt = this.clock.getAsLong();
       this.linkedAt = 0L;
       this.reachAt = 0L;
@@ -465,6 +473,8 @@ public final class Sports {
       if (m instanceof Golf g) {
          int what = (int)Math.floorMod(this.seed, 6L);
          g.on(Hole.Course.values()[what % 3], what > 2 ? 6 : 3);
+      } else if (m instanceof Karts k) {
+         k.on(Track.Place.values()[(int)Math.floorMod(this.seed, 6L) % 3], Kart.Model.values()[OssConfig.get().kartModel()]);
       }
 
       m.out = o -> {

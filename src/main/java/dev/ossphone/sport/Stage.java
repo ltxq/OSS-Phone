@@ -1,11 +1,13 @@
 package dev.ossphone.sport;
 
+import dev.ossphone.kart.Kart;
+import dev.ossphone.kart.Workshop;
+import dev.ossphone.OssConfig;
 import dev.ossphone.rush.Pose;
-import dev.ossphone.rush.Scene;
 import java.util.Map;
 
 /** Paints the places of the Sports Hub in 3D: the bowling hall, the archery field, the golf course and the tennis court. */
-public final class Stage extends Scene {
+public final class Stage extends Workshop {
    private static final Map<String, Integer> PLAIN = Map.ofEntries(Map.entry("block/birch_planks", 0xC0AF79), Map.entry("block/oak_planks", 0xA2834F), Map.entry("block/dark_oak_planks", 0x432B14), Map.entry("block/spruce_planks", 0x735531),
       Map.entry("block/oak_log", 0x6D5532), Map.entry("block/birch_log", 0xD8D7D2), Map.entry("block/spruce_log", 0x3B2611), Map.entry("block/hay_block_side", 0xA68A1E), Map.entry("block/sand", 0xDBCFA3), Map.entry("block/stone", 0x7D7D7D),
       Map.entry("block/smooth_stone", 0x9E9E9E), Map.entry("block/quartz_block_side", 0xEBE5DE), Map.entry("block/iron_block", 0xDCDCDC), Map.entry("environment/clouds", 0xFFFFFF));
@@ -93,6 +95,7 @@ public final class Stage extends Scene {
          case ARCHERY -> 13.0;
          case GOLF -> 19.0;
          case TENNIS -> 17.0;
+         case KARTS -> 13.0;
       };
       return this.project(p[0], y, p[1]);
    }
@@ -119,7 +122,7 @@ public final class Stage extends Scene {
    /** The whole island, or ({@code at}) one place of it with the player before it. */
    public void island(Sport at, double now, double dt) {
       this.lens = this.wide ? 0.85 : 1.0;
-      this.now = now;
+      this.now = this.motor = now;
       this.dt = dt;
       this.beat += dt;
       this.blowX = 2.2;
@@ -181,6 +184,7 @@ public final class Stage extends Scene {
       this.stadium(2.0, 56.0);
       this.range(34.0, 8.0);
       this.links();
+      this.circuit();
       this.around();
       double y = land.height(this.manAtX, this.manAtZ);
       this.shadow(this.manAtX, y + 0.03, this.manAtZ, 0.42, 0.42, 0.62);
@@ -203,6 +207,15 @@ public final class Stage extends Scene {
                this.club(Club.DRIVER, h, new double[]{h[0] + 0.18, y + 0.02, h[2] - 0.12}, 0.0);
             }
             case TENNIS -> this.racket(this.hand(1, 0.0, 0.0, 0.0), this.hand(1, 0.0, -11.0, 5.0), 1.0);
+            case KARTS -> {
+               // Their kart is ready beside them.
+               Kart.Model m = Kart.Model.values()[OssConfig.get().kartModel()];
+               double kx = this.manAtX + 1.5;
+               double kz = this.manAtZ + 0.7;
+               double ky = land.height(kx, kz);
+               this.shadow(kx, ky + 0.04, kz, 0.95, 0.95, 0.6);
+               this.kart(m, hex(m.color), -1, kx, ky, kz, Math.PI + 0.75, 0.0, 0.0, 0.3, 0.0, 0.0, false);
+            }
          }
       }
 
@@ -229,12 +242,12 @@ public final class Stage extends Scene {
          this.burst("#D8F4FF", 2, 0.0, y + 2.6, 0.0, 1.0, 5.2, 0.11, 1.1, 9.0);
       }
 
-      String[] c = {"#FF7A3D", "#F0B32E", "#38B86B", "#3E8BFF"};
-      for (int i = 0; i < 8; i++) {
-         double a = i * Math.PI / 4.0 + 0.39;
+      String[] c = {"#FF7A3D", "#F0B32E", "#38B86B", "#3E8BFF", "#9A5BE8"};
+      for (int i = 0; i < 10; i++) {
+         double a = i * Math.PI / 5.0 + 0.31;
          double x = Math.sin(a) * 10.4;
          double z = Math.cos(a) * 10.4;
-         this.flag(x, Island.HERE.height(x, z), z, 5.0, 2.6, 0.9, c[i % 4], 1.7);
+         this.flag(x, Island.HERE.height(x, z), z, 5.0, 2.6, 0.9, c[i % 5], 1.7);
       }
    }
 
@@ -437,12 +450,72 @@ public final class Stage extends Scene {
    private static final String[] GOLFBALL = {"#D9DEE6", "#F4F6FA", "#FFFFFF", "#FFFFFF", "#F4F6FA", "#E6EAF0"};
 
    /** People on the ways, boats on the sea, balloons in the air. */
+   private static final String[] COATS = {"#FF5A4E", "#FFD23F", "#3E8BFF", "#35B56A"};
+
+   /** Karts: a small circuit with four on it, a gate over the start and a tyre as tall as a house. */
+   private void circuit() {
+      Island land = Island.HERE;
+      if (this.hidden(-39.0, 4.0, -36.0, 17.0)) {
+         return;
+      }
+
+      double ty = land.height(-39.0, -34.0);
+      this.shadow(-38.0, ty + 0.04, -34.0, 4.2, 2.2, 0.7);
+      this.block("#E8EEF6", "#FFFFFF", 1.0, -41.6, ty, -35.4, -36.4, ty + 0.9, -32.6);
+      double r = 4.1;
+      this.lathe(new String[]{"#FFD23F", "#E9E4D6", "#3A3C44", "#30323A", "#24262C", "#30323A", "#3A3C44", "#E9E4D6", "#FFD23F"}, new double[]{0.35, 0.3, 0.15, 0.0, 0.4, 2.2, 2.6, 2.45, 2.3, 2.25}, new double[]{0.0, r * 0.28, r * 0.56, r * 0.86, r, r, r * 0.86, r * 0.56, r * 0.28, 0.0}, 24, -39.0, ty + 0.7 + r, -35.3, 0.0, 0.0, 1.0, this.now * 0.35, 1.0);
+      // The gate, chequered.
+      double[] s = Island.LOOP[Island.START];
+      double cx = Math.cos(s[2]);
+      double cz = -Math.sin(s[2]);
+      double gy = land.height(s[0], s[1]);
+      for (int i = -1; i <= 1; i += 2) {
+         this.beam("#FF4F5E", 1.0, s[0] + cx * 3.1 * i, gy - 0.2, s[1] + cz * 3.1 * i, s[0] + cx * 3.1 * i, gy + 6.0, s[1] + cz * 3.1 * i, 0.5, 0.5);
+         this.flag(s[0] + cx * 3.1 * i, gy + 5.6, s[1] + cz * 3.1 * i, 3.0, 2.0, 0.9, "#FFD23F", 1.4);
+      }
+
+      for (int i = 0; i < 8; i++) {
+         for (int j = 0; j < 2; j++) {
+            double a = -3.1 + i * 0.775;
+            double b = a + 0.775;
+            double y0 = gy + 4.2 + j * 0.8;
+            String c = (i + j) % 2 == 0 ? "#FFFFFF" : "#22252C";
+            this.face(c, 1.0, true, s[0] + cx * a, y0 + 0.8, s[1] + cz * a, s[0] + cx * b, y0 + 0.8, s[1] + cz * b, s[0] + cx * b, y0, s[1] + cz * b, s[0] + cx * a, y0, s[1] + cz * a, 1.0, 1.0);
+         }
+      }
+
+      // Tyres in heaps where it bends.
+      int n = Island.LOOP.length;
+      for (int i = 0; i < 9; i++) {
+         double[] p = Island.LOOP[(Island.START + 6 + i * 7) % n];
+         double x = p[0] - Math.cos(p[2]) * 3.2;
+         double z = p[1] + Math.sin(p[2]) * 3.2;
+         double y = land.height(x, z);
+         this.lathe(i % 2 == 0 ? new String[]{"#E8453C", "#E8453C", "#22252C"} : new String[]{"#F4F2EC", "#F4F2EC", "#22252C"}, new double[]{0.0, 0.5, 1.0, 0.98}, new double[]{0.55, 0.6, 0.55, 0.25}, 9, x, y, z, 0.0, 1.0, 0.0, 0.0, 1.0);
+      }
+
+      for (int i = 0; i < 4; i++) {
+         double t = (this.now * 7.5 + i * 17.0 + Math.sin(this.now * 0.4 + i * 1.9) * 2.4) % n;
+         int a = (int)t;
+         double[] p = Island.LOOP[a];
+         double[] q = Island.LOOP[(a + 1) % n];
+         double bend = Math.IEEEremainder(q[2] - p[2], Math.PI * 2.0);
+         double way = p[2] + bend * (t - a);
+         double side = i % 2 == 0 ? 0.6 : -0.6;
+         double x = p[0] + (q[0] - p[0]) * (t - a) + Math.cos(way) * side;
+         double z = p[1] + (q[1] - p[1]) * (t - a) - Math.sin(way) * side;
+         double y = land.height(x, z);
+         this.shadow(x, y + 0.04, z, 0.85, 0.85, 0.6);
+         this.kart(Kart.Model.values()[i % 3], COATS[i], 3 + i, x, y, z, way + bend * 1.6, 0.0, 0.0, bend * 4.0, this.now * 30.0, 0.0, false);
+      }
+   }
+
    private void around() {
       Island land = Island.HERE;
       for (int i = 0; i < 14; i++) {
          double t = (this.now * (0.028 + i % 3 * 0.006) + i * 0.137) % 2.0;
          boolean back = t > 1.0;
-         double[] p = Island.on(i % 4, back ? 2.0 - t : t);
+         double[] p = Island.on(i % 5, back ? 2.0 - t : t);
          double side = back ? 0.8 : -0.8;
          double x = p[0] + Math.cos(p[2]) * side;
          double z = p[1] - Math.sin(p[2]) * side;

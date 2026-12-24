@@ -45,16 +45,22 @@ public final class Pieces {
       }
 
       Thread t = new Thread(() -> {
+         carved(Board.KNIGHT, true);
+         carved(-Board.QUEEN, true);
+         // Those of the game, while the first page is being looked at.
          for (int kind = 1; kind <= 6; kind++) {
             carved(kind, false);
             carved(-kind, false);
          }
-
-         carved(Board.KNIGHT, true);
-         carved(-Board.QUEEN, true);
       }, "OSS Phone chess pieces");
       t.setDaemon(true);
+      t.setPriority(Thread.MIN_PRIORITY);
       t.start();
+   }
+
+   /** How much of what the first page shows is there, 0 to 1. */
+   public static double part() {
+      return (CARVED.containsKey(key(Board.KNIGHT, true)) ? 0.5 : 0.0) + (CARVED.containsKey(key(-Board.QUEEN, true)) ? 0.5 : 0.0);
    }
 
    private static int key(int piece, boolean large) {

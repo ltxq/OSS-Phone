@@ -1,5 +1,6 @@
 package dev.ossphone.pool;
 
+import dev.ossphone.os.Aside;
 import dev.ossphone.os.Fx;
 import dev.ossphone.os.Ui;
 import java.awt.BasicStroke;
@@ -15,7 +16,6 @@ import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
-import java.util.stream.IntStream;
 
 /**
  * The first page: a dark hall with one table for each game, seen by a camera that flies from table to table. The room is
@@ -252,7 +252,7 @@ public final class Hall {
       int[] px = w == fw ? all : new int[w * h];
       double[] c = eye.c;
       double[] o = eye.at;
-      IntStream.range(0, h).parallel().forEach(j -> {
+      Aside.rows(h, j -> {
          double[] out = new double[3];
          double a = (1092.0 - (j + 0.5) / q - CX) / F;
          for (int i = 0; i < w; i++) {
@@ -290,7 +290,7 @@ public final class Hall {
          part[i] = (int)((x - left[i]) * 16);
       }
 
-      IntStream.range(0, fh).parallel().forEach(j -> {
+      Aside.rows(fh, j -> {
          double y = Math.max(0.0, Math.min(h - 1.001, (j + 0.5) * h / fh - 0.5));
          int a = (int)y * w;
          int v = (int)((y - (int)y) * 16);
