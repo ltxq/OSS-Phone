@@ -3,6 +3,7 @@ package dev.ossphone.comms;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
+import dev.ossphone.SafeFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,7 +63,7 @@ public final class CommsStore {
       /** What each side put on the message (one emoji), or null. */
       public String myMark;
       public String theirMark;
-      /** My mark has not gone out yet. */
+      /** The other side may not know of my mark yet. */
       public boolean markWaits;
    }
 
@@ -102,13 +103,7 @@ public final class CommsStore {
 
    private Book book() {
       if (this.book == null) {
-         try {
-            Path f = this.dir.resolve("contacts.json");
-            this.book = Files.exists(f) ? GSON.fromJson(Files.readString(f), Book.class) : null;
-         } catch (Exception e) {
-            this.book = null;
-         }
-
+         this.book = SafeFile.read(this.dir.resolve("contacts.json"), s -> GSON.fromJson(s, Book.class));
          if (this.book == null) {
             this.book = new Book();
          }
@@ -139,8 +134,7 @@ public final class CommsStore {
 
    private void saveBook() {
       try {
-         Files.createDirectories(this.dir);
-         Files.writeString(this.dir.resolve("contacts.json"), GSON.toJson(this.book()));
+         SafeFile.write(this.dir.resolve("contacts.json"), GSON.toJson(this.book()));
       } catch (Exception e) {
          Comms.LOGGER.warn("OSS Phone: could not save contacts", e);
       }
@@ -455,16 +449,9 @@ public final class CommsStore {
       List<Message> list = this.chats.get(key);
       if (list == null) {
          list = new ArrayList<>();
-         try {
-            Path f = this.chatFile(key);
-            if (Files.exists(f)) {
-               List<Message> read = GSON.fromJson(Files.readString(f), new TypeToken<List<Message>>() {}.getType());
-               if (read != null) {
-                  list.addAll(read);
-               }
-            }
-         } catch (Exception e) {
-            Comms.LOGGER.warn("OSS Phone: could not read chat {}", key, e);
+         List<Message> read = SafeFile.read(this.chatFile(key), s -> GSON.fromJson(s, new TypeToken<List<Message>>() {}));
+         if (read != null) {
+            list.addAll(read);
          }
 
          this.chats.put(key, list);
@@ -475,9 +462,7 @@ public final class CommsStore {
 
    private void saveChat(UUID id) {
       try {
-         Path f = this.chatFile(this.now(id).toString());
-         Files.createDirectories(f.getParent());
-         Files.writeString(f, GSON.toJson(this.chat(id)));
+         SafeFile.write(this.chatFile(this.now(id).toString()), GSON.toJson(this.chat(id)));
       } catch (Exception e) {
          Comms.LOGGER.warn("OSS Phone: could not save chat", e);
       }
@@ -633,6 +618,23 @@ public final class CommsStore {
    synchronized void markSent(UUID id, Message m) {
       m.markWaits = false;
       this.saveChat(id);
+   }
+
+   /** The other side has this mark of mine (null: knows that it is gone); a newer one still waits. */
+   synchronized void markCame(UUID id, String msgId, boolean mine, String emoji) {
+      Message m = this.find(id, msgId, mine);
+      if (m != null && m.markWaits && java.util.Objects.equals(emoji, m.myMark)) {
+         this.markSent(id, m);
+      }
+   }
+
+   /** It did not go out after all. */
+   synchronized void markWaits(UUID id, String msgId, boolean mine) {
+      Message m = this.find(id, msgId, mine);
+      if (m != null && !m.markWaits) {
+         m.markWaits = true;
+         this.saveChat(id);
+      }
    }
 
    /** Messages with a mark of mine that the other side does not know of. */

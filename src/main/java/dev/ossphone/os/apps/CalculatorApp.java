@@ -96,8 +96,7 @@ public final class CalculatorApp implements PhoneApp {
       }
 
       try {
-         java.nio.file.Files.createDirectories(file().getParent());
-         java.nio.file.Files.writeString(file(), b.toString());
+         dev.ossphone.SafeFile.write(file(), b.toString());
       } catch (java.io.IOException | RuntimeException e) {
          // It stays until the game ends, then.
       }

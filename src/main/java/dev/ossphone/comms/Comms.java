@@ -88,9 +88,15 @@ public final class Comms {
 
    /** One data link and how far its two-way identity check got. */
    private static final class Session {
-      final String nonce = Identity.nonce();
-      /** For a link through the server: what makes our proofs good for this very link only. */
-      final String binding;
+      final String nonce = Identity.linkNonce();
+      /** Goes through the server (OSS Link). */
+      final boolean relay;
+      /**
+       * The certificates of this link's encryption, ours and the one the other end showed; empty: not known. A link through
+       * the server has none: there both are what the two phones' keys for this very link make ({@link ServerLine#binding}).
+       */
+      final String mine;
+      final String theirs;
       String theirKey;
       String theirName;
       boolean proofOk;
@@ -103,9 +109,13 @@ public final class Comms {
       JsonObject unchecked;
       /** The key we knew signed for the one they have now. */
       boolean handedOver;
+      /** Their proof was for this very link. Phones before 0.7.5 can't do that, nor confirm a reaction. */
+      boolean bound;
 
-      Session(String binding) {
-         this.binding = binding;
+      Session(boolean relay, String mine, String theirs) {
+         this.relay = relay;
+         this.mine = mine;
+         this.theirs = theirs;
       }
    }
 
@@ -732,7 +742,10 @@ public final class Comms {
          this.js("pp.moved", id(old), id(real));
       }
 
-      if (!this.verified(real)) {
+      if (this.verified(real)) {
+         // We were linked all along: what was written to them under the other id can go now.
+         this.sendWaiting(real);
+      } else {
          this.js("pp.open", id(real));
       }
    }
@@ -781,27 +794,19 @@ public final class Comms {
    // ------------------------------------------------------------ config
 
    private Config loadConfig() {
-      try {
-         Path f = this.dir.resolve("comms.json");
-         if (Files.exists(f)) {
-            Config c = GSON.fromJson(Files.readString(f), Config.class);
-            if (c != null) {
-               return c;
-            }
-         }
-      } catch (Exception e) {
-         LOGGER.warn("OSS Phone: comms.json unreadable, using defaults", e);
+      Config c = dev.ossphone.SafeFile.read(this.dir.resolve("comms.json"), s -> GSON.fromJson(s, Config.class));
+      if (c != null) {
+         return c;
       }
 
-      Config c = new Config();
+      c = new Config();
       this.saveConfig(c);
       return c;
    }
 
    private void saveConfig(Config c) {
       try {
-         Files.createDirectories(this.dir);
-         Files.writeString(this.dir.resolve("comms.json"), GSON.toJson(c));
+         dev.ossphone.SafeFile.write(this.dir.resolve("comms.json"), GSON.toJson(c));
       } catch (Exception e) {
          LOGGER.warn("OSS Phone: could not save comms.json", e);
       }
@@ -1024,7 +1029,12 @@ public final class Comms {
             case "status" -> this.onStatus(o.get("s").getAsString(), o.has("host") ? o.get("host").getAsString() : "");
             case "open" -> {
                if (peer != null) {
-                  this.onOpen(peer, o.has("relay") && o.get("relay").getAsBoolean());
+                  if (o.has("relay")) {
+                     String link = this.line.binding(peer);
+                     this.onOpen(peer, new Session(true, link, link));
+                  } else {
+                     this.onOpen(peer, new Session(false, o.has("mine") ? o.get("mine").getAsString() : "", o.has("theirs") ? o.get("theirs").getAsString() : ""));
+                  }
                }
             }
             case "relayopen" -> this.line.open(uuid(o.get("to").getAsString()));
@@ -1041,6 +1051,12 @@ public final class Comms {
             case "closed" -> {
                if (peer != null) {
                   this.sessions.remove(peer);
+               }
+            }
+            case "unsent" -> {
+               JsonObject d = o.getAsJsonObject("d");
+               if (peer != null && d.get("k").getAsString().equals("mark")) {
+                  this.store.markWaits(peer, d.get("id").getAsString(), d.get("own").getAsBoolean());
                }
             }
             case "data" -> {
@@ -1105,8 +1121,7 @@ public final class Comms {
       }
    }
 
-   private void onOpen(UUID peer, boolean relay) {
-      Session s = new Session(relay ? this.line.binding(peer) : "");
+   private void onOpen(UUID peer, Session s) {
       this.sessions.put(peer, s);
       JsonObject hello = new JsonObject();
       hello.addProperty("k", "hello");
@@ -1145,8 +1160,12 @@ public final class Comms {
             }
          }
          case "proof" -> {
-            if (s.theirKey != null && Identity.verify(s.theirKey, d.get("sig").getAsString(), s.nonce + s.binding, id(peer), this.myId)) {
+            // Every phone that knows the way through the server knows the proof of a link: no other counts there.
+            boolean link = s.relay || d.has("link");
+            if (s.theirKey != null && (link ? d.has("link") && Identity.verifyLink(s.theirKey, d.get("link").getAsString(), s.nonce, id(peer), this.myId, s.theirs, s.mine)
+               : d.has("sig") && Identity.verify(s.theirKey, d.get("sig").getAsString(), s.nonce, id(peer), this.myId))) {
                s.proofOk = true;
+               s.bound = link;
                this.checkVerified(peer, s);
             } else {
                LOGGER.warn("OSS Phone: {} failed the identity check", peer);
@@ -1196,6 +1215,22 @@ public final class Comms {
             boolean mine = !d.get("own").getAsBoolean();
             if (s.verified && (e.isEmpty() || dev.ossphone.os.Emoji.is(e)) && this.store.mark(peer, d.get("id").getAsString(), mine, e.isEmpty() ? null : e, false) && mine && !e.isEmpty()) {
                this.notifyChat(peer, "Reacted " + e + " to your message");
+            }
+
+            if (s.verified && s.bound) {
+               // Also of a message that is gone here, or they would go on sending it.
+               JsonObject ack = new JsonObject();
+               ack.addProperty("k", "markack");
+               ack.add("id", d.get("id"));
+               ack.add("own", d.get("own"));
+               ack.add("e", d.get("e"));
+               this.sendData(peer, ack);
+            }
+         }
+         case "markack" -> {
+            if (s.verified) {
+               String e = d.get("e").getAsString();
+               this.store.markCame(peer, d.get("id").getAsString(), d.get("own").getAsBoolean(), e.isEmpty() ? null : e);
             }
          }
          case "chess" -> {
@@ -1258,7 +1293,13 @@ public final class Comms {
       try {
          JsonObject proof = new JsonObject();
          proof.addProperty("k", "proof");
-         proof.addProperty("sig", this.identity.sign(d.get("nonce").getAsString() + s.binding, this.myId, id(peer)));
+         String nonce = d.get("nonce").getAsString();
+         if (s.relay || Identity.linked(nonce)) {
+            proof.addProperty("link", this.identity.signLink(nonce, this.myId, id(peer), s.mine, s.theirs));
+         } else {
+            proof.addProperty("sig", this.identity.sign(nonce, this.myId, id(peer)));
+         }
+
          this.sendData(peer, proof);
       } catch (Exception e) {
          LOGGER.warn("OSS Phone: could not sign", e);
@@ -1320,8 +1361,12 @@ public final class Comms {
          this.lookUpName(peer);
       }
 
-      this.js("pp.verified", id(peer), true);
-      // Send what waited for them.
+      this.js("pp.verified", id(peer), true, s.bound);
+      this.sendWaiting(peer);
+   }
+
+   /** What waited for them. */
+   private void sendWaiting(UUID peer) {
       for (CommsStore.Message m : this.store.unacked(peer)) {
          this.sendMessage(peer, m);
       }
@@ -1330,6 +1375,7 @@ public final class Comms {
    }
 
    private void sendMarks(UUID to) {
+      Session s = this.sessions.get(this.store.now(to));
       for (CommsStore.Message m : this.store.marksWaiting(to)) {
          JsonObject d = new JsonObject();
          d.addProperty("k", "mark");
@@ -1337,7 +1383,10 @@ public final class Comms {
          d.addProperty("own", m.mine);
          d.addProperty("e", m.myMark == null ? "" : m.myMark);
          this.sendData(to, d);
-         this.store.markSent(to, m);
+         if (s == null || !s.bound) {
+            // An older phone does not say that it came.
+            this.store.markSent(to, m);
+         }
       }
    }
 

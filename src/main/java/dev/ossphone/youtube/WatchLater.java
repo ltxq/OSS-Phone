@@ -46,18 +46,10 @@ public final class WatchLater {
    public static synchronized List<Video> all() {
       if (list == null) {
          list = List.of();
-         try {
-            Path f = dir().resolve("list.json");
-            if (Files.exists(f)) {
-               List<Video> read = GSON.fromJson(Files.readString(f), new TypeToken<List<Video>>() {
-               }.getType());
-               if (read != null) {
-                  // The id becomes part of an address and of a file's name.
-                  list = read.stream().filter(v -> v != null && v.title() != null && v.id() != null && v.id().matches("[A-Za-z0-9_-]{1,20}")).toList();
-               }
-            }
-         } catch (IOException | RuntimeException e) {
-            // None, then.
+         List<Video> read = dev.ossphone.SafeFile.read(dir().resolve("list.json"), s -> GSON.fromJson(s, new TypeToken<List<Video>>() {}));
+         if (read != null) {
+            // The id becomes part of an address and of a file's name.
+            list = read.stream().filter(v -> v != null && v.title() != null && v.id() != null && v.id().matches("[A-Za-z0-9_-]{1,20}")).toList();
          }
       }
 
@@ -141,8 +133,7 @@ public final class WatchLater {
 
    private static void save() {
       try {
-         Files.createDirectories(dir());
-         Files.writeString(dir().resolve("list.json"), GSON.toJson(list));
+         dev.ossphone.SafeFile.write(dir().resolve("list.json"), GSON.toJson(list));
       } catch (IOException | RuntimeException e) {
          // Kept until the game ends, then.
       }

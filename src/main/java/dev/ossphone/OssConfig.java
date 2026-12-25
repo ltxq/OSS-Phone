@@ -114,14 +114,11 @@ public final class OssConfig {
 
    private static OssConfig load() {
       try {
-         Path path = file();
-         if (Files.exists(path)) {
-            OssConfig loaded = GSON.fromJson(Files.readString(path), OssConfig.class);
-            if (loaded != null) {
-               return loaded;
-            }
+         OssConfig loaded = SafeFile.read(file(), s -> GSON.fromJson(s, OssConfig.class));
+         if (loaded != null) {
+            return loaded;
          }
-      } catch (IOException | RuntimeException | LinkageError var2) {
+      } catch (RuntimeException | LinkageError var2) {
          OssPhone.LOGGER.warn("Could not read ossphone.json, using defaults");
       }
 
@@ -130,7 +127,7 @@ public final class OssConfig {
 
    public void save() {
       try {
-         Files.writeString(file(), GSON.toJson(this));
+         SafeFile.write(file(), GSON.toJson(this));
       } catch (IOException | RuntimeException | LinkageError var2) {
          OssPhone.LOGGER.warn("Could not save ossphone.json");
       }

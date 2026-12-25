@@ -18,7 +18,6 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -85,16 +84,10 @@ public final class NotesApp implements PhoneApp {
       if (notes == null) {
          List<Note> found = new ArrayList<>();
 
-         try {
-            Path f = file();
-            if (Files.exists(f)) {
-               List<Note> read = GSON.fromJson(Files.readString(f), new TypeToken<List<Note>>() {}.getType());
-               if (read != null) {
-                  found.addAll(read);
-                  found.removeIf(n -> n.gone != 0L && System.currentTimeMillis() - n.gone > KEPT);
-               }
-            }
-         } catch (IOException | RuntimeException var3) {
+         List<Note> read = dev.ossphone.SafeFile.read(file(), s -> GSON.fromJson(s, new TypeToken<List<Note>>() {}));
+         if (read != null) {
+            found.addAll(read);
+            found.removeIf(n -> n.gone != 0L && System.currentTimeMillis() - n.gone > KEPT);
          }
 
          notes = found;
@@ -134,10 +127,9 @@ public final class NotesApp implements PhoneApp {
 
    private static synchronized void save() {
       try {
-         Path f = file();
-         Files.createDirectories(f.getParent());
-         Files.writeString(f, GSON.toJson(notes()));
-      } catch (IOException | RuntimeException var2) {
+         dev.ossphone.SafeFile.write(file(), GSON.toJson(notes()));
+      } catch (IOException | RuntimeException e) {
+         dev.ossphone.OssPhone.LOGGER.warn("OSS Phone: could not save the notes", e);
       }
    }
 

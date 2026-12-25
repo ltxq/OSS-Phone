@@ -119,6 +119,8 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   copied to `<minecraft>/ossphone/comms/identity.json`), so playing another Minecraft version is not a new phone to friends. Contacts are trusted on first
   use; if a contact's key changes, the phone warns you and stops talking to them until you trust the new key.
   Each contact page shows a safety code you can compare.
+- Between two phones with 0.7.5 or newer that check also covers the encrypted link itself, for chat and for each call, so
+  that not even the server that introduces them could sit in between. With an older version on one side it can't.
 - A phone also proves whose Minecraft account it belongs to, with the certificate Mojang gives the game for signing
   chat. Such contacts show a blue badge, and only the account's owner can take over the contact with a new phone.
   Cracked (offline) accounts have no certificate: they can be contacts, but show as "Offline account" or "Not
@@ -176,6 +178,8 @@ Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. F
     sh build.sh 26.2     # Minecraft 26.2
     sh build.sh 1.21.11  # Minecraft 1.21.11 (Gradle + Fabric Loom, downloads what it needs)
     sh build.sh all      # all three
+
+`sh test.sh` runs the quick checks that need no game (`tools/tests`; needs a build and Node.js).
 
 In-game tests: `gradlew runClientGameTest` in `platform/mc1.21.11`, or in `platform/test26` for the finished 26.x jar;
 `sh platform/talk.sh` runs both versions at once and lets their phones write, call and befriend each other.
@@ -235,6 +239,8 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
 
   Google does not let people sign in inside such an engine, so with an account MeTube uses the hidden Chrome/Edge
 - `tiktok/`: the TokTok short-video feed; `tiktok/web` and the page scripts come from Doomscroll (MIT)
+
+- `SafeFile` saves and reads the player's data. What can't be read is kept beside it as `<name>.broken`
 
 ## License
 Mozilla Public License 2.0 (see `LICENSE`).

@@ -4,9 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import dev.ossphone.OssPhone;
+import dev.ossphone.SafeFile;
 import dev.ossphone.os.Device;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,16 +61,9 @@ public final class Places {
          world = now;
          list = List.of();
          if (now != null) {
-            try {
-               Path f = file(now);
-               if (Files.exists(f)) {
-                  List<Place> read = GSON.fromJson(Files.readString(f), new TypeToken<List<Place>>() {}.getType());
-                  if (read != null) {
-                     list = read.stream().filter(p -> p != null && p.name != null && p.dimension != null).toList();
-                  }
-               }
-            } catch (IOException | RuntimeException e) {
-               OssPhone.LOGGER.warn("OSS Phone: could not read the places", e);
+            List<Place> read = SafeFile.read(file(now), s -> GSON.fromJson(s, new TypeToken<List<Place>>() {}));
+            if (read != null) {
+               list = read.stream().filter(p -> p != null && p.name != null && p.dimension != null).toList();
             }
          }
       }
@@ -192,9 +185,7 @@ public final class Places {
       }
 
       try {
-         Path f = file(world);
-         Files.createDirectories(f.getParent());
-         Files.writeString(f, GSON.toJson(list));
+         SafeFile.write(file(world), GSON.toJson(list));
       } catch (IOException | RuntimeException e) {
          OssPhone.LOGGER.warn("OSS Phone: could not save the places", e);
       }

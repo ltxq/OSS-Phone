@@ -108,6 +108,15 @@
     backoff = Math.min(60000, backoff * 2);
   }
 
+  /**
+   * The certificate a side of a link has, as its description names it; empty if it names none, or more than one: then
+   * nobody can say which of them the link really uses.
+   */
+  function print(description) {
+    const all = new Set([...((description && description.sdp) || '').matchAll(/^a=fingerprint:(.+?)\s*$/gmi)].map((m) => m[1].toLowerCase()));
+    return all.size === 1 ? [...all][0] : '';
+  }
+
   // ------------------------------------------------------------ data links
 
   function open(id) {
@@ -155,7 +164,7 @@
       clearTimeout(old.timer);
       try { old.conn.close(); } catch (e) {}
     }
-    const link = { conn, outgoing, verified: false, pending: true, at: performance.now() };
+    const link = { conn, outgoing, verified: false, bound: false, prints: new Map(), pending: true, at: performance.now() };
     links.set(id, link);
     // A link that never opens does not say so: left alone it would be in the way of every later one.
     link.timer = setTimeout(() => failed(id, link), LINK_MS);
@@ -163,13 +172,22 @@
       if (links.get(id) !== link) return;
       clearTimeout(link.timer);
       link.pending = false;
-      if (!conn.relay) quicken(id, link);
-      toGame({ t: 'open', peer: id, relay: !!conn.relay });
+      if (conn.relay) { toGame({ t: 'open', peer: id, relay: true }); return; } // the game knows what makes it this very link
+      quicken(id, link);
+      const pc = conn.peerConnection;
+      toGame({ t: 'open', peer: id, mine: print(pc.localDescription), theirs: print(pc.remoteDescription) });
     });
     conn.on('data', (d) => {
       if (links.get(id) !== link || !d || typeof d !== 'object') return;
       if (d.k === 'cam') {
         if (callPeer === id) toGame({ t: 'remotecam', peer: id, on: !!d.on });
+        return;
+      }
+      if (d.k === 'callfp') {
+        // Can come before the call does, and before the game has checked who this is.
+        if (link.prints.size >= 8) link.prints.clear();
+        link.prints.set(String(d.cid), String(d.fp));
+        if (call && call.peer === id) confirm(call, id);
         return;
       }
       if (d.k === 'hangup' || d.k === 'decline' || d.k === 'busy') {
@@ -772,7 +790,7 @@
       if (local !== old) { now.getTracks().forEach((t) => t.stop()); return; }
       local = now;
       const track = now.getAudioTracks()[0];
-      track.enabled = !muted;
+      gate();
       const pc = call && call.peerConnection;
       const s = pc && pc.getSenders().find((x) => x.track && x.track.kind === 'audio');
       if (s) await s.replaceTrack(track);
@@ -801,7 +819,7 @@
         return silence();
       });
     }
-    local.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+    gate();
     return local;
   }
 
@@ -835,7 +853,7 @@
       vctx.fillRect(0, 0, vcanvas.width, vcanvas.height);
       vtrack = vcanvas.captureStream(30).getVideoTracks()[0];
     }
-    vtrack.enabled = camOn;
+    gate();
     if (cfg.testPattern && !pattern) pattern = setInterval(drawPattern, 66);
     return new MediaStream([...audio.getAudioTracks(), vtrack]);
   }
@@ -856,19 +874,21 @@
 
   function setCam(on) {
     camOn = !!on;
-    if (vtrack) vtrack.enabled = camOn;
+    gate();
     if (callPeer) sendTo(callPeer, { k: 'cam', on: camOn });
   }
 
   async function startCall(id, video) {
     callTo = null;
     const mine = ++placed;
+    const bound = !!(links.get(id) && links.get(id).bound);
     try {
       camOn = !!video;
       const stream = await media();
       if (placed !== mine || callPeer !== id) { unused(); return; } // hung up meanwhile
       const mc = peer.call(id, stream, { metadata: { video: !!video }, sdpTransform: clearVoice });
       if (!mc) throw new Error('not online');
+      mc.bound = bound;
       watch(mc, id);
     } catch (e) {
       log('call: ' + e);
@@ -904,6 +924,7 @@
     }
     if (call || incoming || callPeer) { sendTo(id, { k: 'busy' }); try { mc.close(); } catch (e) {} return; }
     incoming = mc;
+    mc.bound = l.bound;
     callPeer = id;
     // The game rings: with one of its own sounds, which the player picks in Settings.
     toGame({ t: 'incoming', peer: id, video: !!(mc.metadata && mc.metadata.video) });
@@ -928,32 +949,90 @@
     return el;
   }
 
+  // A call has an encryption of its own, set up by way of the server. So each side says over the link that was checked
+  // which certificate it uses there, and until that fits what is seen, no sound or picture leaves or is played.
+
+  /** How long the other side may take to say so. */
+  const CONFIRM_MS = 10000;
+
+  /** Lets our sound and picture out, as far as the player and the check allow. */
+  function gate() {
+    const ok = !call || call.safe;
+    if (local) local.getAudioTracks().forEach((t) => { t.enabled = !muted && ok; });
+    if (vtrack) vtrack.enabled = camOn && ok;
+  }
+
+  function tellPrint(mc, id) {
+    const l = links.get(id);
+    const fp = mc.peerConnection && print(mc.peerConnection.localDescription);
+    if (!mc.bound || !fp || !l || mc.toldOn === l) return;
+    if (sendTo(id, { k: 'callfp', cid: mc.connectionId, fp })) mc.toldOn = l;
+  }
+
+  function confirm(mc, id) {
+    if (call !== mc) return;
+    const l = links.get(id);
+    const pc = mc.peerConnection;
+    const said = !mc.safe && l && l.verified && l.bound && l.prints.get(mc.connectionId);
+    if (said && pc && pc.remoteDescription) {
+      if (said !== print(pc.remoteDescription)) {
+        log('call ' + id + ': somebody else is on the line');
+        sendTo(id, { k: 'hangup' });
+        ended(id, 'error');
+        return;
+      }
+      mc.safe = true;
+      gate();
+    }
+    if (mc.safe && mc.remote && !mc.begun) { mc.begun = true; begin(mc, id, mc.remote); }
+  }
+
+  function follow(mc, id) {
+    const pc = mc.peerConnection;
+    if (!pc || mc.followed) return;
+    mc.followed = true;
+    pc.addEventListener('signalingstatechange', () => { if (call === mc) { tellPrint(mc, id); confirm(mc, id); } });
+    pc.addEventListener('iceconnectionstatechange', () => {
+      if (call === mc && pc.iceConnectionState === 'failed') ended(id, 'ice');
+    });
+  }
+
   function watch(mc, id) {
     call = mc;
+    mc.safe = !mc.bound;
+    gate();
     mc.on('stream', (remote) => {
       if (call !== mc) return;
-      const el = document.getElementById('remote');
-      el.muted = true;
-      el.srcObject = remote;
-      el.play().catch(() => {});
-      const v = voice();
-      v.srcObject = new MediaStream(remote.getAudioTracks());
-      v.volume = cfg.volume == null ? 1 : cfg.volume;
-      v.play().catch((e) => log('voice: ' + e));
-      sound(null);
-      if (mc.peerConnection) voiceFirst(mc.peerConnection);
-      if (!mc.halved) fitLine(mc);
-      toGame({ t: 'callstate', s: 'active', peer: id });
-      sendTo(id, { k: 'cam', on: camOn });
+      if (!mc.remote && !mc.safe) setTimeout(() => {
+        if (call !== mc || mc.safe) return;
+        log('call ' + id + ': not confirmed');
+        sendTo(id, { k: 'hangup' });
+        ended(id, 'error');
+      }, CONFIRM_MS);
+      mc.remote = remote;
+      if (mc.begun) begin(mc, id, remote);
+      else confirm(mc, id);
     });
     mc.on('close', () => { if (call === mc) ended(id, 'hangup'); });
     mc.on('error', (e) => { if (call === mc) ended(id, e && e.type === 'negotiation-failed' ? 'ice' : 'error'); });
-    const pc = mc.peerConnection;
-    if (pc) {
-      pc.addEventListener('iceconnectionstatechange', () => {
-        if (call === mc && pc.iceConnectionState === 'failed') ended(id, 'ice');
-      });
-    }
+    follow(mc, id);
+  }
+
+  /** The other side is there: its voice and picture. */
+  function begin(mc, id, remote) {
+    const el = document.getElementById('remote');
+    el.muted = true;
+    el.srcObject = remote;
+    el.play().catch(() => {});
+    const v = voice();
+    v.srcObject = new MediaStream(remote.getAudioTracks());
+    v.volume = cfg.volume == null ? 1 : cfg.volume;
+    v.play().catch((e) => log('voice: ' + e));
+    sound(null);
+    if (mc.peerConnection) voiceFirst(mc.peerConnection);
+    if (!mc.halved) fitLine(mc);
+    toGame({ t: 'callstate', s: 'active', peer: id });
+    sendTo(id, { k: 'cam', on: camOn });
   }
 
   function ended(id, reason) {
@@ -1267,11 +1346,14 @@
     open,
     quick: sendQuick,
     send(id, d) { if (!sendTo(id, d)) toGame({ t: 'unsent', peer: id, d }); },
-    verified(id, ok) {
+    /** bound: they proved who they are for this very link, so what they say over it is theirs. */
+    verified(id, ok, bound) {
       const l = links.get(id);
       if (!l) return;
       l.verified = ok;
+      l.bound = !!bound;
       if (!ok) { drop(id); return; }
+      if (call && call.peer === id) { tellPrint(call, id); confirm(call, id); }
       if (callTo === id) startCall(id, callVideo);
       if (early && early.mc.peer === id) { const mc = early.mc; clearTimeout(early.timer); early = null; ring(mc); }
     },
@@ -1299,6 +1381,7 @@
         answering = null;
         watch(mc, mc.peer);
         mc.answer(stream, { sdpTransform: clearVoice });
+        follow(mc, mc.peer);
       } catch (e) {
         log('answer: ' + e);
         if (answering !== mc && call !== mc) return;
@@ -1332,7 +1415,7 @@
     },
     mute(on) {
       muted = !!on;
-      if (local) local.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+      gate();
     },
     mic(name, noise) {
       cfg.mic = name;

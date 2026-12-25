@@ -126,19 +126,13 @@ public final class MusicPlayer {
       synchronized (this.lock) {
          if (this.saved == null) {
             this.saved = new Saved();
-            try {
-               if (Files.exists(file())) {
-                  Saved read = GSON.fromJson(Files.readString(file()), Saved.class);
-                  if (read != null && read.songs != null && read.hidden != null) {
-                     this.saved = read;
-                     this.saved.repeat = read.repeat == null ? Repeat.ALL : read.repeat;
-                     this.saved.sort = read.sort == null ? Sort.OWN : read.sort;
-                     this.saved.order = read.order == null ? new ArrayList<>() : read.order;
-                     this.saved.playlists = read.playlists == null ? new java.util.LinkedHashMap<>() : read.playlists;
-                  }
-               }
-            } catch (IOException | RuntimeException e) {
-               LOGGER.warn("Could not read music.json");
+            Saved read = dev.ossphone.SafeFile.read(file(), s -> GSON.fromJson(s, Saved.class));
+            if (read != null && read.songs != null && read.hidden != null) {
+               this.saved = read;
+               this.saved.repeat = read.repeat == null ? Repeat.ALL : read.repeat;
+               this.saved.sort = read.sort == null ? Sort.OWN : read.sort;
+               this.saved.order = read.order == null ? new ArrayList<>() : read.order;
+               this.saved.playlists = read.playlists == null ? new java.util.LinkedHashMap<>() : read.playlists;
             }
          }
 
@@ -149,8 +143,7 @@ public final class MusicPlayer {
    private void save() {
       synchronized (this.lock) {
          try {
-            Files.createDirectories(file().getParent());
-            Files.writeString(file(), GSON.toJson(this.saved()));
+            dev.ossphone.SafeFile.write(file(), GSON.toJson(this.saved()));
          } catch (IOException | RuntimeException e) {
             LOGGER.warn("Could not save music.json");
          }

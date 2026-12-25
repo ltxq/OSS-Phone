@@ -78,7 +78,7 @@ public class ServerTest extends TalkTest {
       throw new IllegalStateException("publishServer");
    }
 
-   private UUID them() {
+   protected UUID them() {
       return this.ctx.computeOnClient(mc -> mc.getConnection() == null ? null : mc.getConnection().getOnlinePlayers().stream()
          .filter(p -> !p.getProfile().id().equals(mc.player.getUUID())).map(p -> p.getProfile().id()).findFirst().orElse(null));
    }
@@ -143,7 +143,7 @@ public class ServerTest extends TalkTest {
       }
    }
 
-   private static Object get(Object of, String name) {
+   protected static Object get(Object of, String name) {
       try {
          return open(name).get(of);
       } catch (IllegalAccessException e) {

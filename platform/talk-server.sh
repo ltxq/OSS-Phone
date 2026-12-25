@@ -9,6 +9,8 @@ export JAVA_HOME="${JAVA_HOME:-$PWD/../libs-cp/jdk-25}" TESTS="${TESTS:-ServerTe
 mkdir -p test26b && cp -r test26/build.gradle test26/settings.gradle test26/gradle.properties test26/gradle test26/gradlew test26/src test26b/
 for d in test26 test26b; do rm -rf $d/build/run/clientGameTest/ossphone $d/build/run/clientGameTest/logs $d/build/test-appdata; mkdir -p $d/build; done
 rm -rf "$TALK_HOME" && mkdir -p "$TALK_HOME"
+# NOLINK=1: the server has no OSS Link.
+[ -z "$NOLINK" ] || LINKJAR=
 (cd test26 && LINK="$LINKJAR" TALK=PhoneA perl -e 'alarm shift; exec @ARGV' "${LIMIT:-400}" sh ./gradlew --no-daemon -q runClientGameTest "-Pmc=$MC" > build/talk.out 2>&1) &
 (cd test26b && TALK=PhoneB perl -e 'alarm shift; exec @ARGV' "${LIMIT:-400}" sh ./gradlew --no-daemon -q runClientGameTest "-Pmc=$MC" > build/talk.out 2>&1) &
 wait
