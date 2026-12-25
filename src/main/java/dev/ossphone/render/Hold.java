@@ -223,7 +223,7 @@ public final class Hold {
    private static final float FINGERS = 10.25F / 16.0F;
 
    /** From the arm's own place (its joint, along the arm) to where the game is asked to draw it. */
-   private static Matrix4f joint(int side) {
+   static Matrix4f joint(int side) {
       return new Matrix4f().translation(-side * 5.0F / 16.0F, 2.0F / 16.0F, 0.0F).rotateZ(side * 0.1F);
    }
 

@@ -85,7 +85,7 @@ public final class SettingsApp implements PhoneApp {
    // ------------------------------------------------------------ first page and search
 
    /** The rows of the first page, card by card. */
-   private static final String[][] CARDS = {{"case", "look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"about"}};
+   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"about"}};
    private static final String[] LOOK = {"Light", "Dark", "Automatic"};
    private static final String[] QUIET = {"Off", "On", "In Fights"};
    private float mainScroll;
@@ -102,6 +102,7 @@ public final class SettingsApp implements PhoneApp {
       return switch (page) {
          case "look" -> LOOK[cfg().look()];
          case "case" -> safe(() -> dev.ossphone.cases.Cases.get().look().cased() ? 1 : 0, 0) == 1 ? "On" : "None";
+         case "headphones" -> dev.ossphone.headphones.Fitting.NAMES[Math.max(0, safe(() -> java.util.List.of(dev.ossphone.headphones.HeadLook.KINDS).indexOf(cfg().headphones().kind), 0))];
          case "color" -> OssConfig.COLOR_NAMES[safe(() -> cfg().color(), 0)];
          case "hand" -> new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
          case "position" -> HoldPage.summary();
@@ -122,6 +123,7 @@ public final class SettingsApp implements PhoneApp {
 
    private static final Find[] FINDS = {
       new Find("Case & Strap", "cover bumper clear stickers beads charm lanyard string back decorate เคส สติกเกอร์ สายคล้อง ลูกปัด ตกแต่ง หลังเครื่อง", "case", null),
+      new Find("Headphones", "earphones earbuds in-ear clip-on wireless bluetooth cord cable music spotify plug wear \u0e2b\u0e39\u0e1f\u0e31\u0e07 \u0e40\u0e1e\u0e25\u0e07 \u0e2a\u0e32\u0e22", "headphones", null),
       new Find("Appearance", "dark mode light night theme automatic \u0e42\u0e2b\u0e21\u0e14\u0e21\u0e37\u0e14 \u0e18\u0e35\u0e21 \u0e2a\u0e27\u0e48\u0e32\u0e07 \u0e01\u0e25\u0e32\u0e07\u0e04\u0e37\u0e19", "look", null),
       new Find("Phone Color", "frame colour \u0e2a\u0e35\u0e40\u0e04\u0e23\u0e37\u0e48\u0e2d\u0e07 \u0e2a\u0e35\u0e21\u0e37\u0e2d\u0e16\u0e37\u0e2d", "color", null),
       new Find("Wallpaper", "background picture photo lock home screen \u0e27\u0e2d\u0e25\u0e40\u0e1b\u0e40\u0e1b\u0e2d\u0e23\u0e4c \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07 \u0e23\u0e39\u0e1b", "wallpaper", null),
@@ -170,6 +172,7 @@ public final class SettingsApp implements PhoneApp {
    private static Color color(String page) {
       return switch (page) {
          case "case" -> Ui.PINK;
+         case "headphones" -> Ui.GREEN;
          case "color" -> Ui.ORANGE;
          case "hand", "angle" -> Ui.BLUE;
          case "position", "alerts" -> Ui.RED;
@@ -185,6 +188,7 @@ public final class SettingsApp implements PhoneApp {
       return switch (page) {
          case "look" -> HALF;
          case "case" -> Icons.HEART;
+         case "headphones" -> HEADPHONES;
          case "color" -> Icons.PALETTE;
          case "hand" -> Icons.HAND;
          case "position", "angle" -> Icons.FLIP;
@@ -199,6 +203,15 @@ public final class SettingsApp implements PhoneApp {
          default -> Icons.INFO;
       };
    }
+
+   private static final Icons.Glyph HEADPHONES = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(new java.awt.BasicStroke(size * 0.1F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+      g.draw(new java.awt.geom.Arc2D.Float(cx - size * 0.4F, cy - size * 0.4F, size * 0.8F, size * 0.84F, 0.0F, 180.0F, java.awt.geom.Arc2D.OPEN));
+      for (int s = -1; s <= 1; s += 2) {
+         g.fill(new java.awt.geom.RoundRectangle2D.Float(cx + s * size * 0.35F - size * 0.11F, cy + size * 0.02F, size * 0.22F, size * 0.38F, size * 0.16F, size * 0.16F));
+      }
+   };
 
    private static final Icons.Glyph MOON = (g, cx, cy, size, c) -> {
       g.setColor(c);
@@ -283,6 +296,11 @@ public final class SettingsApp implements PhoneApp {
    private void go(String page, String part) {
       if (page.equals("case")) {
          Device.get().decorate();
+         return;
+      }
+
+      if (page.equals("headphones")) {
+         Device.get().fitHeadphones();
          return;
       }
 

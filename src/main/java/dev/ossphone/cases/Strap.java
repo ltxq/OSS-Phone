@@ -38,6 +38,10 @@ public final class Strap {
    /** Those that lie on the arm. */
    private boolean[] lies = new boolean[0];
    private boolean wears;
+   /** Beads and cord are so many times their size: seen from some steps away. */
+   float grown = 1.0F;
+   /** Heavy beads round a wrist that sticks out of a fist: slower, and held together more often, or they would never rest. */
+   boolean calm;
    private float left;
    private int still;
    boolean awake = true;
@@ -69,7 +73,7 @@ public final class Strap {
       this.wears = wear != null;
       float[] was = this.p;
       boolean keep = soft && this.n > 3 && !this.fresh;
-      float z = look.beadSize;
+      float z = look.beadSize * this.grown;
       double total = wear != null ? wear.total() : look.length * 2.0;
       List<Hung> out = new ArrayList<>();
       if (look.strap.equals("own") && look.own != null) {
@@ -115,7 +119,7 @@ public final class Strap {
       return at;
    }
 
-   private static void own(Look look, Wear wear, double total, float z, List<Hung> out) {
+   private void own(Look look, Wear wear, double total, float z, List<Hung> out) {
       List<Hung> list = new ArrayList<>();
       for (Look.Bead b : look.own) {
          add(list, b.shape, b.color, Beads.SHAPES.get(b.shape).r() * b.size * z, b.mark, list.size());
@@ -141,7 +145,7 @@ public final class Strap {
             l += list.get(k % count).half() * 2.0;
          }
       } else {
-         double gap = half(Beads.GAP, Beads.GAP.r()) * 2.0;
+         double gap = half(Beads.GAP, Beads.GAP.r() * this.grown) * 2.0;
          int all = Math.max(2, Math.min(MOST - count, (int)Math.round((total - one) / gap)));
          // Worn, they lie on the side one sees.
          int first = wear != null ? Math.max(1, Math.min(all - 1, (int)Math.round((wear.reach() + wear.start()) / gap))) : all / 2;
@@ -150,7 +154,7 @@ public final class Strap {
                out.addAll(list);
             }
 
-            add(out, null, look.cord, Beads.GAP.r(), "", -1);
+            add(out, null, look.cord, Beads.GAP.r() * this.grown, "", -1);
          }
       }
    }
@@ -243,13 +247,18 @@ public final class Strap {
       float most = 0.0F;
       // On the arm hangs a longer string with all its weight on one edge: lighter, and pulled together more often.
       float fall = (this.wears ? -3800.0F * Math.min(1.0F, 70.0F / n) : -7000.0F) * STEP * STEP;
-      int rounds = this.wears ? 15 : 9;
+      boolean calm = this.calm && this.wears;
+      int rounds = calm ? 27 : this.wears ? 15 : 9;
+      float keeps = calm ? 0.965F : 0.986F;
+      float rubs = calm ? 0.6F : 0.3F;
       float sx = 0.0F;
       float sy = 0.0F;
+      float sz = 0.0F;
       if (steps > 0) {
          sx = Math.max(-this.mostSway, Math.min(this.mostSway, this.swayX / steps));
          sy = Math.max(-this.mostSway, Math.min(this.mostSway, this.swayY / steps));
-         this.swayX = this.swayY = 0.0F;
+         sz = Math.max(-this.mostSway, Math.min(this.mostSway, this.swayZ / steps));
+         this.swayX = this.swayY = this.swayZ = 0.0F;
       }
 
       for (int s = 1; s <= steps; s++) {
@@ -259,7 +268,7 @@ public final class Strap {
          float az = (float)(a0[2] + (a1[2] - a0[2]) * t);
          room.time(t);
          for (int k = 0; k < n * 3; k++) {
-            float v = (p[k] - o[k]) * 0.986F;
+            float v = (p[k] - o[k]) * keeps;
             o[k] = p[k];
             p[k] += Math.max(-9.0F, Math.min(9.0F, v));
          }
@@ -268,12 +277,14 @@ public final class Strap {
             p[k] += fall;
          }
 
-         if (sx != 0.0F || sy != 0.0F) {
+         if (sx != 0.0F || sy != 0.0F || sz != 0.0F) {
             for (int k = 0; k < n * 3; k += 3) {
                p[k] += sx;
                o[k] += sx;
                p[k + 1] += sy;
                o[k + 1] += sy;
+               p[k + 2] += sz;
+               o[k + 2] += sz;
             }
          }
 
@@ -312,7 +323,7 @@ public final class Strap {
          for (int k = 0; k < n * 3; k++) {
             if (this.lies[k / 3]) {
                // Skin is not smooth: what lies on it slides, but slower and slower.
-               o[k] += (p[k] - o[k]) * 0.3F;
+               o[k] += (p[k] - o[k]) * rubs;
             }
          }
 
@@ -334,7 +345,7 @@ public final class Strap {
             this.fresh = true;
          }
 
-         this.still = most < 0.045F ? this.still + steps : 0;
+         this.still = most < (calm ? 0.16F : 0.045F) ? this.still + steps : 0;
          if (this.still > 40) {
             this.awake = false;
          }
@@ -419,14 +430,24 @@ public final class Strap {
 
    private float swayX;
    private float swayY;
+   private float swayZ;
    private float mostSway;
 
    /** The world moves by so much; no more than {@code most} at once, or beads would jump through the arm. */
-   void sway(float x, float y, float most) {
+   void sway(float x, float y, float z, float most) {
       this.swayX += x;
       this.swayY += y;
+      this.swayZ += z;
       this.mostSway = most;
       this.wake();
+   }
+
+   /** Everything is somewhere else now, but hangs there as it did: a turn and a shift, 16 numbers, column by column. */
+   void carry(double[] m) {
+      for (int k = 0; k < this.n * 3; k += 3) {
+         Stage.carried(m, this.p, k);
+         Stage.carried(m, this.before, k);
+      }
    }
 
    void shift(float x, float y, float z) {

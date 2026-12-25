@@ -58,7 +58,7 @@ public final class Art {
       return NAMES.containsKey(art);
    }
 
-   static Graphics2D graphics(BufferedImage c) {
+   public static Graphics2D graphics(BufferedImage c) {
       Graphics2D g = c.createGraphics();
       Ui.quality(g);
       g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);

@@ -104,9 +104,9 @@ public final class CaseRender {
       }
    }
 
-   private final Skin under = new Skin("case_under");
-   private final Skin on = new Skin("case_on");
-   private final Skin marks = new Skin("case_marks");
+   private final Skin under;
+   private final Skin on;
+   private final Skin marks;
    private final Stage held = new Stage();
    private long last;
    private float yaw;
@@ -114,6 +114,24 @@ public final class CaseRender {
    private double fall;
    private double step;
    private float flip;
+
+   CaseRender() {
+      this("");
+   }
+
+   /** @param whose keeps the pictures of several phones apart */
+   CaseRender(String whose) {
+      this.under = new Skin("case_under" + whose);
+      this.on = new Skin("case_on" + whose);
+      this.marks = new Skin("case_marks" + whose);
+   }
+
+   /** Not used again. */
+   void drop() {
+      this.under.drop();
+      this.on.drop();
+      this.marks.drop();
+   }
 
    private static final List<Skin> PANES = new ArrayList<>();
    private static Decorator decorator;
@@ -124,9 +142,14 @@ public final class CaseRender {
    public static void decorate(Decorator d) {
       decorator = d;
       if (d == null) {
-         PANES.forEach(Skin::drop);
-         PANES.clear();
+         dropPanes();
       }
+   }
+
+   /** The window is gone. */
+   public static void dropPanes() {
+      PANES.forEach(Skin::drop);
+      PANES.clear();
    }
 
    public static boolean decorating() {
@@ -139,8 +162,12 @@ public final class CaseRender {
    }
 
    public static void panes(Decorator d, Blitter to) {
-      for (int i = 0; i < d.panes().size(); i++) {
-         Pane p = d.panes().get(i);
+      panes(d.panes(), d.scale(), to);
+   }
+
+   public static void panes(List<Pane> panes, float k, Blitter to) {
+      for (int i = 0; i < panes.size(); i++) {
+         Pane p = panes.get(i);
          if (PANES.size() <= i) {
             PANES.add(new Skin("case_pane_" + i));
          }
@@ -155,7 +182,6 @@ public final class CaseRender {
 
          if (s.ready()) {
             int[] size = (int[])s.now;
-            float k = d.scale();
             to.picture(s.id, Math.round(p.x * k), Math.round(p.y * k), size[0], size[1]);
          }
       }
@@ -249,7 +275,7 @@ public final class CaseRender {
       this.emit(pose, queue, this.held, dress, light);
    }
 
-   private void emit(PoseStack pose, SubmitNodeCollector queue, Stage stage, Dress dress, int light) {
+   void emit(PoseStack pose, SubmitNodeCollector queue, Stage stage, Dress dress, int light) {
       int order = 1;
       for (Batch b : stage.batches()) {
          Dress.Sheet sheet = switch (b.with) {

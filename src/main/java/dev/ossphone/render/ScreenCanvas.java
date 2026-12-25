@@ -48,6 +48,10 @@ public final class ScreenCanvas {
    private int beforeW;
    private final java.util.List<Frame> frames = new java.util.ArrayList<>();
    private final java.util.BitSet changed = new java.util.BitSet();
+   /** Rows that got lost on their way would stay wrong until they change again, so all of them are sent once more after a while. */
+   private static final long AGAIN_NANOS = 1_000_000_000L;
+   private boolean owed;
+   private long allAt;
 
    /** A finished picture: RGBA mip levels. */
    private static final class Frame {
@@ -192,6 +196,8 @@ public final class ScreenCanvas {
                }
 
                this.finish(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), w, h, scale);
+            } else if (this.owed && image != null && start - this.allAt >= AGAIN_NANOS) {
+               this.finish(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), image.getWidth(), image.getHeight(), scale);
             }
          } catch (InterruptedException var14) {
             return;
@@ -231,6 +237,15 @@ public final class ScreenCanvas {
                this.changed.set(b);
             }
          }
+      }
+
+      boolean same = this.changed.isEmpty();
+      this.owed |= !same;
+      long now = System.nanoTime();
+      if (this.owed && now - this.allAt >= AGAIN_NANOS) {
+         this.changed.set(0, bands(h));
+         this.allAt = now;
+         this.owed = !same;
       }
 
       if (this.changed.isEmpty()) {

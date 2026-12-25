@@ -34,18 +34,18 @@ public final class Pane {
    public float y;
    public float w;
    public float h;
-   boolean dirty = true;
+   public boolean dirty = true;
    private final AtomicReference<Job> job = new AtomicReference<>();
    private final AtomicReference<Frame> ready = new AtomicReference<>();
    private final AtomicReference<Frame> spare = new AtomicReference<>();
    private BufferedImage image;
 
-   void put(List<Consumer<Graphics2D>> ops, float scale) {
+   public void put(List<Consumer<Graphics2D>> ops, float scale) {
       this.job.set(new Job(ops, Math.max(1, Math.round(this.w * scale)), Math.max(1, Math.round(this.h * scale)), scale));
    }
 
    /** Painting thread. */
-   boolean paint() {
+   public boolean paint() {
       Job j = this.job.getAndSet(null);
       if (j == null) {
          return false;

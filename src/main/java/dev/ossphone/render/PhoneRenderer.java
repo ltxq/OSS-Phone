@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ossphone.OssConfig;
+import dev.ossphone.headphones.Headphones;
 import dev.ossphone.os.PhoneOS;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -45,7 +46,7 @@ public final class PhoneRenderer {
 
    /** True while the phone should replace the item in the given arm, or both arms are out of the way to decorate it. */
    public static boolean coversArm(boolean rightArm) {
-      return STATE.visible() && (rightArm != OssConfig.get().leftHand() || CaseRender.decorating());
+      return STATE.visible() && (rightArm != OssConfig.get().leftHand() || CaseRender.decorating() || Headphones.moving());
    }
 
    /** While a photo is taken the phone and both hands are hidden. */
@@ -71,7 +72,7 @@ public final class PhoneRenderer {
 
    /** The hotbar, hearts and food are hidden while the phone is zoomed: they would cover its bottom end. */
    public static boolean hideHotbar() {
-      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || CaseRender.decorating());
+      return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || CaseRender.decorating() || FitCam.on());
    }
 
    /** The player model should hold the phone up (third person views). In a selfie the arm belongs in the photo too. */
@@ -192,6 +193,7 @@ public final class PhoneRenderer {
          float shake = dev.ossphone.OssPhone.DEVICE.shaking() * (float)Math.sin(System.nanoTime() / 1.0E9 * 75.0) * 0.7F;
          HOLD.cover(cfg.cover(false), cfg.cover(true));
          HOLD.solve(shaken(upright, shake), shaken(sideways, shake), OS.rotation(), zoom, left ? -1 : 1, 1.0F / Math.abs(projection.m00()), 1.0F / Math.abs(projection.m11()));
+         HeadRender.over(HOLD, left, zoom);
          pose.pushPose();
          pose.translate(0.0F, (raise - 1.0F) * 0.8F, 0.0F);
          if (hand != null && !selfieView() && Tune.get("hand", 1.0F) > 0.5F) {
@@ -210,6 +212,10 @@ public final class PhoneRenderer {
          Matrix4f phone = new Matrix4f(HOLD.phone);
          if (flip > 0.0F) {
             phone.rotateY((float)Math.PI * flip * (left ? 1.0F : -1.0F));
+         }
+
+         if (!selfieView()) {
+            HeadRender.own(pose, queue, hand, phone, left, lastLight);
          }
 
          pose.mulPose(phone);
@@ -429,7 +435,18 @@ public final class PhoneRenderer {
          long now = System.nanoTime();
          float dt = this.lastNanos == 0L ? 0.0F : Math.min(0.1F, (now - this.lastNanos) / 1.0E9F);
          this.lastNanos = now;
-         this.raise = approach(this.raise, this.held ? 1.0F : 0.0F, dt / 0.28F);
+         // It also comes up by itself for the plug of the headphones.
+         boolean plug = false;
+         if (Headphones.worn()) {
+            Headphones.step();
+            plug = !this.held && Headphones.moving();
+            if (plug && this.raise == 0.0F) {
+               OS.post(OS::lock);
+               CANVAS.invalidate();
+            }
+         }
+
+         this.raise = approach(this.raise, this.held || plug ? 1.0F : 0.0F, dt / 0.28F);
          this.zoom = approach(this.zoom, this.zoomed && this.held ? 1.0F : 0.0F, dt / 0.26F);
       }
 

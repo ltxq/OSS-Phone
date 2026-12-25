@@ -71,6 +71,7 @@ public final class OssPhone implements ClientModInitializer {
 
    private static void tick(Minecraft mc) {
       DEVICE.tick(mc);
+      dev.ossphone.headphones.Headphones.tick(mc);
       if (mc.player != null && dev.ossphone.os.icons.AppIcons.ahead()) {
          PhoneRenderer.os().warm();
       }

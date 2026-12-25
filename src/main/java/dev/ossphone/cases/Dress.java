@@ -74,6 +74,11 @@ public final class Dress {
          before != null && before.marks != null && marks.equals(before.marked) ? before.marks : cells(marks), marks, under, on);
    }
 
+   /** For a phone in somebody's hand a few steps away. */
+   public static Dress seen(Look look) {
+      return of(look, null, 256);
+   }
+
    private static Sheet bake(Look look, boolean on, int wide) {
       BufferedImage c = Art.canvas(wide, wide * 2);
       Art.bake(look, on, c);

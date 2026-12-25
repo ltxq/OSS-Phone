@@ -1,9 +1,11 @@
 package dev.ossphone.mc;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -37,6 +39,7 @@ public final class ScreenTexture extends AbstractTexture {
          runs = new int[]{0, height};
       }
 
+      boolean gl = this.texture instanceof GlTexture;
       for (int i = 0; i < this.mips; i++) {
          NativeImage img = levels[i];
          for (int r = 0; r < runs.length; r += 2) {
@@ -44,7 +47,17 @@ public final class ScreenTexture extends AbstractTexture {
             int to = dev.ossphone.render.ScreenCanvas.levelEnd(runs[r + 1], height, img.getHeight(), i);
             if (to > from) {
                java.nio.ByteBuffer rows = org.lwjgl.system.MemoryUtil.memByteBuffer(img.getPointer() + (long)from * img.getWidth() * 4L, (to - from) * img.getWidth() * 4);
-               device.createCommandEncoder().writeToTexture(this.texture, rows, i, 0, 0, from, img.getWidth(), to - from);
+               var encoder = device.createCommandEncoder();
+               if (gl) {
+                  encoder.writeToTexture(this.texture, rows, i, 0, 0, from, img.getWidth(), to - from);
+               } else {
+                  // On Vulkan the game's own call may read from a place that is not divisible by a pixel's four bytes: rows of
+                  // up to 512 KB share a block with whatever else is on its way to the graphics card. That is not allowed, and
+                  // the smaller levels, which get mixed in when the phone is small on the screen, then come out wrong.
+                  encoder.copyBufferToTexture(
+                     encoder.transientMemory().uploadStaging(rows, 4L, GpuBuffer.USAGE_COPY_SRC), 0, 0, img.getWidth(), to - from, this.texture, 0, from, img.getWidth(), to - from, i, 0
+                  );
+               }
             }
          }
       }

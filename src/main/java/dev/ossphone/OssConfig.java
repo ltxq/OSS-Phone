@@ -136,6 +136,23 @@ public final class OssConfig {
       }
    }
 
+   private dev.ossphone.headphones.HeadLook headphones;
+   private transient boolean headphonesRead;
+
+   /** What the player wears on their ears, and how. */
+   public synchronized dev.ossphone.headphones.HeadLook headphones() {
+      if (this.headphones == null) {
+         this.headphones = new dev.ossphone.headphones.HeadLook();
+      }
+
+      if (!this.headphonesRead) {
+         this.headphonesRead = true;
+         this.headphones.fixed();
+      }
+
+      return this.headphones;
+   }
+
    public int color() {
       return Math.floorMod(this.color, COLOR_NAMES.length);
    }

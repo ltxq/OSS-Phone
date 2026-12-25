@@ -692,6 +692,16 @@ public final class GameDevice implements Device {
    }
 
    @Override
+   public void fitHeadphones() {
+      Minecraft mc = Minecraft.getInstance();
+      mc.execute(() -> {
+         if (mc.level != null && PhoneRenderer.state().held()) {
+            Mc.setScreen(new dev.ossphone.ui.HeadScreen());
+         }
+      });
+   }
+
+   @Override
    public void askCallKey(String what) {
       this.asked = what;
    }

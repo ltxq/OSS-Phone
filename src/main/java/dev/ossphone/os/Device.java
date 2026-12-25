@@ -218,6 +218,10 @@ public interface Device {
    default void decorate() {
    }
 
+   /** Opens the window in which headphones are put on and fitted. */
+   default void fitHeadphones() {
+   }
+
    /** The key the player set for "answer", "hangup" or "reply", or null if none is set. */
    default String callKey(String what) {
       return null;

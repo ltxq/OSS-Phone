@@ -98,7 +98,7 @@ public class CallTest extends PhoneTest {
       this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
       this.ctx.waitTicks(20);
       this.app("settings");
-      this.tap(256.0F, 992.0F + 58.0F * 0.5F);
+      this.sounds();
       this.ctx.waitTicks(10);
       this.shot("sounds_main");
       this.heard.clear();
@@ -298,12 +298,21 @@ public class CallTest extends PhoneTest {
          Math.round(((com.sun.management.OperatingSystemMXBean)java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getCpuLoad() * 100.0), this.ctx.computeOnClient(mc -> mc.getFps()));
    }
 
+   /** Into the page Sounds & Mic; its row is just below the edge. */
+   private void sounds() {
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().scroll(256.0F, 600.0F, 20.0));
+      this.ctx.waitTicks(5);
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().scroll(256.0F, 600.0F, -58.0 / 60.0));
+      this.ctx.waitTicks(5);
+      this.tap(256.0F, 992.0F + 58.0F * 0.5F);
+   }
+
    private void microphone() {
       this.key(InputConstants.KEY_Y, 40);
       this.unlock();
       this.app("settings");
       this.key(InputConstants.KEY_Z, 30);
-      this.tap(256.0F, 992.0F + 58.0F * 0.5F);
+      this.sounds();
       this.ctx.waitTicks(10);
       this.shot("sounds_with_mic");
       this.check("the microphone rests while its page is closed", !(Boolean)field(Comms.class, Comms.get(), "micOpen"));

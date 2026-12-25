@@ -105,6 +105,10 @@ public final class Stage {
    }
 
    public boolean showsBack() {
+      if (this.outside) {
+         return (this.r[2] * this.pos[0] + this.r[5] * this.pos[1] + this.r[8] * this.pos[2]) / len(this.pos) > 0.0;
+      }
+
       return -this.r[8] > 0.12;
    }
 
@@ -197,6 +201,73 @@ public final class Stage {
 
    private Arm arm;
    private boolean flipped;
+   /** Seen from outside: the eye may be anywhere, only up is still up. */
+   private boolean outside;
+   /** Where the cord comes out of the fist that hides the ring, or null. */
+   private double[] exit;
+   /** No bead of a worn strap slips off over the hand: how far from the arm's end they stay, and where the cord comes out. */
+   private double stop;
+   private double exitAt;
+
+   /** For phones in hands seen from outside; beads round a wrist are {@code grown}, or nobody would see them. */
+   public static Stage outside(float grown) {
+      Stage s = new Stage();
+      s.outside = true;
+      s.strap.grown = grown;
+      s.strap.calm = true;
+      return s;
+   }
+
+   static void carried(double[] m, float[] p, int i) {
+      double x = p[i], y = p[i + 1], z = p[i + 2];
+      p[i] = (float)(m[0] * x + m[4] * y + m[8] * z + m[12]);
+      p[i + 1] = (float)(m[1] * x + m[5] * y + m[9] * z + m[13]);
+      p[i + 2] = (float)(m[2] * x + m[6] * y + m[10] * z + m[14]);
+   }
+
+   private static void carried(double[] m, double[] p, boolean way) {
+      double x = p[0], y = p[1], z = p[2];
+      for (int i = 0; i < 3; i++) {
+         p[i] = m[i] * x + m[4 + i] * y + m[8 + i] * z + (way ? 0.0 : m[12 + i]);
+      }
+   }
+
+   /** The player or the eye has moved: the strap goes along (millimetres), and what it should feel of it comes with {@link #seen}. */
+   public void carry(double[] m) {
+      this.strap.carry(m);
+      if (this.anchor != null) {
+         carried(m, this.anchor, false);
+      }
+
+      if (this.before != null) {
+         Arm b = new Arm();
+         b.between(this.before, this.before, 0.0);
+         carried(m, b.h, false);
+         carried(m, b.x, true);
+         carried(m, b.y, true);
+         carried(m, b.z, true);
+         this.before = b;
+      }
+   }
+
+   /**
+    * One picture further in a hand seen from outside. All as in {@link #hold}, but the view only has to have the eye at its
+    * origin and up as y.
+    *
+    * @param exit where the cord comes out of the fist, or null if the ring is free; stop: see above, exitAt: exit's way along the arm
+    * @param sway how far the strap stays behind, three numbers, in millimetres
+    */
+   public void seen(Dress dress, float[] m, double[] end, double[] along, double[] across, double wide, double thick, double wrist, double[] exit, double exitAt, double stop, double[] sway, double dt) {
+      double s = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      this.exit = exit == null ? null : new double[]{exit[0] / s, exit[1] / s, exit[2] / s};
+      this.exitAt = exitAt / s;
+      this.stop = stop / s;
+      if (this.strap.n > 0 && Math.abs(sway[0]) + Math.abs(sway[1]) + Math.abs(sway[2]) > 0.02) {
+         this.strap.sway((float)sway[0], (float)sway[1], (float)sway[2], this.worn ? 4.0F : 24.0F);
+      }
+
+      this.hold(dress, m, end, along, across, wide, thick, wrist, true, 0.0, 0.0, dt);
+   }
 
    /**
     * One picture further in the hand.
@@ -317,6 +388,10 @@ public final class Stage {
    }
 
    private double[] hole(Look look) {
+      if (this.exit != null) {
+         return this.exit.clone();
+      }
+
       Shapes.Eye e = Shapes.eyeAt(look.style == 'b', look.loop);
       double o = Shapes.EYE_RIM + 0.7;
       return this.at(e.at()[0] + e.pull()[0] * o, e.at()[1] + e.pull()[1] * o, e.at()[2]);
@@ -337,7 +412,7 @@ public final class Stage {
       }
 
       boolean wear = look.worn && arm != null;
-      String place = this.decorating + "|" + look.loop + look.style + wear + (wear ? this.flipped + "|" + (this.r[4] > 0.7) + (arm.y[0] > 0.0) + (arm.wide < arm.half * 0.9) : "");
+      String place = this.decorating + "|" + look.loop + look.style + wear + (wear && this.outside ? "|" + (arm.wide < arm.half * 0.9) : wear ? this.flipped + "|" + (this.r[4] > 0.7) + (arm.y[0] > 0.0) + (arm.wide < arm.half * 0.9) : "");
       StringBuilder key = new StringBuilder(place).append('#').append(look.strap).append(Math.round(look.length)).append('|').append(look.beadSize).append(look.repeat);
       if (look.strap.equals("own")) {
          for (Look.Bead b : look.own) {
@@ -366,7 +441,7 @@ public final class Stage {
       }
 
       this.worn = true;
-      this.ring = new Ring(arm.wide + 5.0, arm.half + 5.0);
+      this.ring = new Ring(arm.wide + 5.0 * this.strap.grown, arm.half + 5.0 * this.strap.grown);
       double[] a = this.hole(look);
       double best = 1.0E9;
       for (double s = 0.0; s < this.ring.long2; s += 3.0) {
@@ -384,7 +459,7 @@ public final class Stage {
          double own = 0.0;
          for (Look.Bead b : look.own) {
             Beads.Shape q = Beads.SHAPES.get(b.shape);
-            own += q.half() * q.r() * b.size * 2.0 * look.beadSize;
+            own += q.half() * q.r() * b.size * 2.0 * look.beadSize * this.strap.grown;
          }
 
          // Where round the wrist they face the player.
@@ -403,7 +478,7 @@ public final class Stage {
          }
       }
 
-      this.strap.make(look, new Strap.Wear(this.ring.long2 * (1.08 + 0.3 * (look.length - 60.0) / 110.0) + 2.0 * this.ring.reach, this.ring.reach, start), false);
+      this.strap.make(look, new Strap.Wear(this.outside ? this.ring.long2 * (1.03 + 0.25 * (look.length - 60.0) / 110.0) + 1.3 * this.ring.reach : this.ring.long2 * (1.08 + 0.3 * (look.length - 60.0) / 110.0) + 2.0 * this.ring.reach, this.ring.reach, start), false);
       // It begins round the arm; from there on it falls, slides and swings as it likes.
       this.strap.fresh = false;
       int n = this.strap.n;
@@ -497,6 +572,18 @@ public final class Stage {
          c = q.z[0] * x + q.z[1] * y + q.z[2] * z;
          double w = Math.abs(a) - q.wide;
          double h = Math.abs(c) - q.half;
+         if (this.outside && this.worn) {
+            int k = Math.min(i / 3, this.strap.n - 1 - i / 3);
+            // Less and less the farther down it hangs: there is no hand.
+            double least = Math.min(this.stop, this.exitAt + k * rad * 1.6) - Math.max(0.0, Math.max(w, h) - 25.0);
+            if (b < least) {
+               b = least;
+               for (int j = 0; j < 3; j++) {
+                  p[i + j] = (float)(q.h[j] + q.x[j] * a + q.y[j] * b + q.z[j] * c);
+               }
+            }
+         }
+
          if (b > -rad && w < rad && h < rad) {
             if (w > 0.0 && h > 0.0) {
                // Round the arm's edge.
@@ -558,7 +645,7 @@ public final class Stage {
       double[] a = this.hole(look);
       double[] was = this.anchor == null ? a : this.anchor;
       if (Math.abs(swayX) + Math.abs(swayY) > 0.02) {
-         this.strap.sway((float)-swayX, (float)-swayY, this.worn ? 9.0F : 30.0F);
+         this.strap.sway((float)-swayX, (float)-swayY, 0.0F, this.worn ? 9.0F : 30.0F);
       }
 
       if (Math.abs(a[0] - was[0]) + Math.abs(a[1] - was[1]) + Math.abs(a[2] - was[2]) > 150.0) {
@@ -754,7 +841,7 @@ public final class Stage {
          this.beads(look, dress, bead);
       }
 
-      boolean back = this.showsBack() || -this.r[8] > -0.2;
+      boolean back = this.showsBack() || !this.outside && -this.r[8] > -0.2;
       if (look.cased()) {
          String key = look.style + "" + (look.strapped() ? look.loop : 0);
          if (!key.equals(this.shellKey)) {
@@ -940,7 +1027,7 @@ public final class Stage {
       Batch to = solid < 1.0 ? this.clear : this.solid;
       float[] q = s.p();
       if (inner != null) {
-         boolean fromFront = this.r[8] > 0.3;
+         boolean fromFront = this.outside ? !this.showsBack() : this.r[8] > 0.3;
          for (int i = 0; i < ix.length; i += 4) {
             // From the front the phone itself hides the inside of the back.
             if (this.facing(ix, i) < 0.0 && !(fromFront && q[ix[i] * 3 + 2] < 0.0F)) {
@@ -1024,6 +1111,7 @@ public final class Stage {
       float[] p = s.p();
       float[] q = s.n();
       double br = square(color, 16), bg = square(color, 8), bb = square(color, 0);
+      double away = len(at);
       for (int i = 0; i < n; i++) {
          int o = i * 3;
          double a = p[o] * fx, b = p[o + 1] * fy, c = p[o + 2] * fz;
@@ -1034,7 +1122,7 @@ public final class Stage {
          this.eyeP[o] = (float)px;
          this.eyeP[o + 1] = (float)py;
          this.eyeP[o + 2] = (float)pz;
-         if (nz > -0.6 * l) {
+         if (this.outside ? nx * px + ny * py + nz * pz < 0.6 * l * away : nz > -0.6 * l) {
             this.eyeC[i] = this.shade(br, bg, bb, gloss, nx / l, ny / l, nz / l, px, py, pz, 1.0);
          } else {
             this.eyeC[i] = 0xFF000000;
@@ -1059,12 +1147,23 @@ public final class Stage {
       }
 
       double[] y = {d[0] / l, d[1] / l, d[2] / l};
-      this.one(shape("cord"), new double[]{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2}, y, forward(y), wide, l / 2 + wide * 0.35, wide, color, 0.35);
+      double[] mid = {(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2};
+      this.one(shape("cord"), mid, y, this.towards(y, mid), wide, l / 2 + wide * 0.35, wide, color, 0.35);
    }
 
    /** As much towards the eye as the cord allows. */
    private static double[] forward(double[] y) {
       return Math.abs(y[2]) > 0.995 ? Shapes.norm(-y[1] * y[0], 1 - y[1] * y[1], -y[1] * y[2]) : Shapes.norm(-y[2] * y[0], -y[2] * y[1], 1 - y[2] * y[2]);
+   }
+
+   private double[] towards(double[] y, double[] at) {
+      if (!this.outside) {
+         return forward(y);
+      }
+
+      double l = len(at);
+      double d = -(y[0] * at[0] + y[1] * at[1] + y[2] * at[2]) / l;
+      return Math.abs(d) > 0.995 ? Shapes.norm(1 - y[0] * y[0], -y[0] * y[1], -y[0] * y[2]) : Shapes.norm(-at[0] / l - y[0] * d, -at[1] / l - y[1] * d, -at[2] / l - y[2] * d);
    }
 
    private double[] bead(int k) {
@@ -1075,10 +1174,10 @@ public final class Stage {
       int n = this.strap.n;
       double[] a = this.anchor == null ? this.hole(look) : this.anchor;
       boolean rope = look.strap.equals("rope");
-      double wide = rope ? 2.35 * look.beadSize : 0.62;
+      double wide = (rope ? 2.35 * look.beadSize : 0.62) * this.strap.grown;
       // The cord goes through the eye: one strand in front of its rim, one behind.
       Shapes.Eye e = Shapes.eyeAt(look.style == 'b', look.loop);
-      double q = rope ? 0.9 : 0.62;
+      double q = (rope ? 0.9 : 0.62) * (this.strap.grown + 1.0) * 0.5;
       double h = 1.05 + q * 0.8;
       for (int f = -1; f <= 1; f += 2) {
          double[][] w = new double[3][];
@@ -1102,7 +1201,7 @@ public final class Stage {
             y = new double[]{-y[0], -y[1], -y[2]};
          }
 
-         double[] z = forward(y);
+         double[] z = this.towards(y, c);
          if (b.shape() != null) {
             Beads.Shape s = Beads.SHAPES.get(b.shape());
             boolean on = chosen >= 0 && b.of() == chosen;

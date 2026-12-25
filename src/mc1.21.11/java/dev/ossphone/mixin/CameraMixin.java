@@ -25,6 +25,37 @@ public abstract class CameraMixin {
       return distance;
    }
 
+   @Shadow
+   protected abstract void setRotation(float yaw, float pitch);
+
+   @Shadow
+   protected abstract void setPosition(double x, double y, double z);
+
+   /** Round the player while headphones are fitted. */
+   private void ossphone$fitting(float partialTicks) {
+      dev.ossphone.render.FitCam.place(new dev.ossphone.render.FitCam.Mover() {
+         @Override
+         public void turn(float yaw, float pitch) {
+            CameraMixin.this.setRotation(yaw, pitch);
+         }
+
+         @Override
+         public void put(double x, double y, double z) {
+            CameraMixin.this.setPosition(x, y, z);
+         }
+
+         @Override
+         public float room(float distance) {
+            return CameraMixin.this.getMaxZoom(distance);
+         }
+
+         @Override
+         public void move(float ahead, float up, float right) {
+            CameraMixin.this.move(ahead, up, right);
+         }
+      }, partialTicks);
+   }
+
    @ModifyVariable(method = "getMaxZoom", at = @At("HEAD"), argsOnly = true)
    private float ossphone$armLength(float distance) {
       return PhoneRenderer.selfieView() ? Math.min(distance, Tune.get("sd", 1.15F)) : distance;
@@ -36,6 +67,11 @@ public abstract class CameraMixin {
       if (dev.ossphone.render.BehindCam.drawing()) {
          // As far before the face as the lens, or up to the wall there.
          this.move(-this.getMaxZoom(dev.ossphone.render.BehindCam.back()), 0.0F, 0.0F);
+         return;
+      }
+
+      if (dev.ossphone.render.FitCam.on()) {
+         this.ossphone$fitting(partialTicks);
          return;
       }
 

@@ -54,6 +54,12 @@ tasks.named('runClientGameTest') {
     environment 'LOCALAPPDATA', layout.buildDirectory.dir('test-appdata').get().asFile.absolutePath
     systemProperty 'fabric.client.gametest.disableNetworkSynchronizer', 'true'
     systemProperty 'user.home', layout.buildDirectory.dir('test-home').get().asFile.absolutePath
+    // OPTIONS=a file: the game starts with these options (another graphics system).
+    if (System.getenv('OPTIONS')) doFirst {
+        def to = layout.buildDirectory.file('run/clientGameTest/options.txt').get().asFile
+        to.parentFile.mkdirs()
+        to.text = new File(System.getenv('OPTIONS')).text
+    }
     // Two games that talk to each other (platform/talk.sh): each with an account of its own.
     def talk = System.getenv('TALK')
     if (talk) {

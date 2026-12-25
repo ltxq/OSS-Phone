@@ -3,15 +3,20 @@ package dev.ossphone.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ossphone.OssPhone;
+import dev.ossphone.cases.Dress;
 import dev.ossphone.cases.Outside;
+import dev.ossphone.cases.Stage;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix3f;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /**
@@ -47,6 +52,9 @@ final class Wardrobe {
       final String look;
       final CaseRender.Skin skin;
       volatile Outside outside;
+      /** All of it, once somebody who wears it is near. */
+      volatile Dress dress;
+      volatile boolean near;
       volatile boolean asked;
       long madeAt;
       /** One that is still being drawn must not go. */
@@ -76,7 +84,7 @@ final class Wardrobe {
       w.usedAt = now;
       Outside o = w.outside;
       // Pictures that were still on their way may be here now.
-      if (!w.asked && (o == null ? w.madeAt == 0L : o.waiting() && now - w.madeAt > 1_500_000_000L)) {
+      if (!w.asked && (o == null || w.near && w.dress == null ? w.madeAt == 0L : o.waiting() && now - w.madeAt > 1_500_000_000L)) {
          w.asked = true;
          w.madeAt = now;
          TO_MAKE.add(w);
@@ -96,7 +104,12 @@ final class Wardrobe {
          try {
             Worn w = TO_MAKE.take();
             try {
-               w.outside = Outside.of(w.look);
+               Outside o = Outside.of(w.look);
+               if (w.near && o != null) {
+                  w.dress = Dress.seen(o.look());
+               }
+
+               w.outside = o;
             } finally {
                w.asked = false;
             }
@@ -110,6 +123,154 @@ final class Wardrobe {
 
    private static void corner(VertexConsumer vc, PoseStack.Pose entry, float x, float y, float z, float u, float v, int color, int light, float nx, float ny, float nz) {
       vc.addVertex(entry, x, y, z).setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+   }
+
+   // ------------------------------------------------------------ close by: the same case and strap as in one's own hand
+
+   private static final double CLOSE = 9.0 * 9.0;
+   private static final int MOST_CLOSE = 4;
+   /** Past this it is not the world but a picture in a menu, where the eye is somewhere else. */
+   private static final float BIG = 0.02F;
+   private static final float END = 0.64F;
+   private static final Map<Integer, Close> NEAR = new java.util.HashMap<>();
+
+   /** One phone near the eye, with a strap that really hangs. */
+   private static final class Close {
+      final CaseRender render = new CaseRender("_near_" + number++);
+      final Stage loose = Stage.outside(1.0F);
+      final Stage worn = Stage.outside(2.2F);
+      long last;
+      double angle;
+      Matrix4d was;
+      /** Where the hand was in the world, and how fast it goes on average, in blocks and seconds. */
+      Vector3d hand;
+      final Vector3d speed = new Vector3d();
+      double step;
+   }
+
+   private static Close near(int id, boolean me, double distance) {
+      long now = System.nanoTime();
+      NEAR.values().removeIf(c -> {
+         boolean gone = now - c.last > 2_000_000_000L;
+         if (gone) {
+            c.render.drop();
+         }
+
+         return gone;
+      });
+      Close c = NEAR.get(id);
+      // Those who are near stay so for another step, or they would change back and forth.
+      if (distance > (c == null ? CLOSE : CLOSE * 1.25) || c == null && !me && NEAR.size() >= MOST_CLOSE) {
+         return null;
+      }
+
+      if (c == null) {
+         c = new Close();
+         c.last = now;
+         NEAR.put(id, c);
+      }
+
+      return c;
+   }
+
+   /**
+    * The case and the strap as their owner sees them. False if this one is too far away for that, or not ready yet.
+    *
+    * @param root the player's body, arm: the arm, phone: the phone's millimetres; each to the world as seen from the eye
+    */
+   static boolean close(SubmitNodeCollector queue, String look, AvatarRenderState state, boolean me, Matrix4f root, Matrix4f arm, Matrix4f phone, float side, boolean slim, int light) {
+      float s = phone.getScale(new Vector3f()).x;
+      Close c = s > BIG ? null : near(state.id, me, state.distanceToCameraSq);
+      if (c == null) {
+         return false;
+      }
+
+      long now = System.nanoTime();
+      boolean fresh = c.was == null || now - c.last > 300_000_000L;
+      double dt = fresh ? 0.0 : Math.min(0.05, (now - c.last) / 1.0E9);
+      c.last = now;
+      Worn w = get(look);
+      if (w != null && !w.near) {
+         w.near = true;
+         w.madeAt = 0L;
+      }
+
+      Dress dress = w == null ? null : w.dress;
+      if (dress == null) {
+         return false;
+      }
+
+      // Turned about the upright axis until the phone lies straight ahead, so that down stays down.
+      if (Math.hypot(phone.m30(), phone.m32()) > 0.15) {
+         c.angle = Math.atan2(phone.m30(), -phone.m32());
+      }
+
+      Matrix4d eye = new Matrix4d().rotateY(c.angle);
+      Matrix4d body = new Matrix4d(eye).mul(new Matrix4d(root));
+      double size = Math.sqrt(root.m00() * root.m00() + root.m01() * root.m01() + root.m02() * root.m02());
+      body.scale(1.0 / size);
+      body.m30(body.m30() / s).m31(body.m31() / s).m32(body.m32() / s);
+      if (fresh || !body.equals(c.was, 1.0E-5)) {
+         if (c.was != null) {
+            double[] m = body.mul(c.was.invert(new Matrix4d()), new Matrix4d()).get(new double[16]);
+            c.loose.carry(m);
+            c.worn.carry(m);
+         }
+
+         c.was = body;
+      }
+
+      double[] sway = sway(c, state, root, phone, eye, s, fresh ? 0.0 : dt);
+      Matrix4f a = new Matrix4f(eye).mul(arm);
+      Matrix4f p = new Matrix4f(eye).mul(phone);
+      float mid = -0.0625F * side;
+      float wide = (slim ? 1.75F : 2.25F) / 16.0F;
+      float deep = 2.25F / 16.0F;
+      float block = a.getScale(new Vector3f()).x;
+      Vector3f end = a.transformPosition(new Vector3f(mid, END, 0.0F));
+      Vector3f along = a.transformDirection(new Vector3f(0.0F, -1.0F, 0.0F));
+      Vector3f across = a.transformDirection(new Vector3f(1.0F, 0.0F, 0.0F));
+      // The ring lies in the fist, mostly: the cord comes out at the side.
+      Outside o = w.outside;
+      Vector3f hole = new Matrix4f(arm).invert().mul(phone).transformPosition(new Vector3f(o.holeX(), o.holeY(), 0.0F));
+      double[] exit = null;
+      if (Math.abs(hole.x - mid) < wide + 0.03F && Math.abs(hole.z) < deep) {
+         hole.x = mid + (hole.x < mid ? -1.0F : 1.0F) * Math.max(wide + 0.008F, Math.abs(hole.x - mid) + 0.01F);
+         hole.y = Math.min(hole.y, END - 0.01F);
+         Vector3f e = a.transformPosition(new Vector3f(hole));
+         exit = new double[]{e.x, e.y, e.z};
+      }
+
+      boolean worn = o.look().worn;
+      Stage stage = worn ? c.worn : c.loose;
+      stage.seen(dress, p.get(new float[16]), new double[]{end.x, end.y, end.z}, new double[]{along.x, along.y, along.z}, new double[]{across.x, across.y, across.z},
+         wide * block, deep * block, 0.14F * block, exit, (END - hole.y) * block, 0.11F * block, sway, dt);
+      PoseStack pose = new PoseStack();
+      pose.mulPose(new Matrix4f(eye).invert().scale(s));
+      c.render.emit(pose, queue, stage, dress, light);
+      return true;
+   }
+
+   /** What the strap feels of the way its owner goes: it stays behind at first and catches up; walking swings it. */
+   private static double[] sway(Close c, AvatarRenderState state, Matrix4f root, Matrix4f phone, Matrix4d eye, float s, double dt) {
+      Vector3d hand = new Vector3d(state.x + phone.m30() - root.m30(), state.y + phone.m31() - root.m31(), state.z + phone.m32() - root.m32());
+      Vector3d by = c.hand == null || dt <= 0.0 ? new Vector3d() : new Vector3d(hand).sub(c.hand);
+      if (c.hand == null || dt > 0.0) {
+         c.hand = hand;
+      }
+
+      if (dt <= 0.0 || by.length() > 3.0) {
+         c.speed.zero();
+         return new double[3];
+      }
+
+      c.speed.lerp(new Vector3d(by).div(dt), 1.0 - Math.exp(-dt * 4.0));
+      Vector3d behind = new Vector3d(by).fma(-dt, c.speed).mul(-0.3 / s);
+      behind.fma(-dt * 16.0, c.speed);
+      c.step += dt * 9.5;
+      double walk = Math.sin(c.step) * Math.min(1.0, state.walkAnimationSpeed) * 170.0 * dt;
+      eye.transformDirection(behind);
+      return new double[]{behind.x + walk, behind.y, behind.z + walk * 0.4};
    }
 
    /** On the phone as it lies in a hand, in its millimetres. */
