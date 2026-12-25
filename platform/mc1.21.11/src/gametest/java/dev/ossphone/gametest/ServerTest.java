@@ -23,7 +23,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
  * Two games (platform/talk-server.sh): PhoneA opens its world to others and has OSS Link, PhoneB joins it. The phones
  * have no signaling server at all, so whatever arrives went through the game's server.
  */
-public final class ServerTest extends TalkTest {
+public class ServerTest extends TalkTest {
    private static final String ADDRESS = "127.0.0.1:25599";
 
    @Override
@@ -83,7 +83,7 @@ public final class ServerTest extends TalkTest {
          .filter(p -> !p.getProfile().id().equals(mc.player.getUUID())).map(p -> p.getProfile().id()).findFirst().orElse(null));
    }
 
-   private void phones() {
+   protected void phones() {
       this.wait(3000, () -> this.them() != null);
       UUID other = this.them();
       this.check("the other player is here: " + other, other != null);
