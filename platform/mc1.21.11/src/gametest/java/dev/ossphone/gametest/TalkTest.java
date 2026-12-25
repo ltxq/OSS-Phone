@@ -143,6 +143,7 @@ public final class TalkTest extends CallTest {
          this.otherFolder(c, other, key);
          this.account(c, other);
          this.pool(c, other);
+         this.tennis(c, other);
 
          if (this.first) {
             context.waitTicks(100);
@@ -315,6 +316,70 @@ public final class TalkTest extends CallTest {
       }
 
       return Integer.toHexString(s.toString().hashCode());
+   }
+
+   /** Tennis is played live: the phones know how far apart they are, and see the other one run. */
+   private void tennis(Comms c, UUID other) {
+      dev.ossphone.sport.Sports sports = c.sports();
+      this.ctx.runOnClient(mc -> {
+         PhoneRenderer.os().setInstalled("sports", true);
+         PhoneRenderer.os().openApp("sports");
+      });
+      if (this.first) {
+         this.ctx.waitTicks(40);
+         this.ctx.runOnClient(mc -> sports.ask(other, dev.ossphone.sport.Sport.TENNIS));
+      } else {
+         this.check("asked for tennis", this.until(60, () -> sports.askerName() != null));
+         this.ctx.runOnClient(mc -> sports.answer(true));
+      }
+
+      this.check("tennis is on", this.until(60, () -> sports.match() instanceof dev.ossphone.sport.Tennis));
+      if (!(sports.match() instanceof dev.ossphone.sport.Tennis t)) {
+         return;
+      }
+
+      this.check("the time between the phones is known", this.until(20, () -> sports.trip() >= 0));
+      // Past how it is played.
+      this.ctx.waitTicks(30);
+      this.tap(256.0F, 780.0F);
+      this.ctx.waitTicks(20);
+      double least = 9.0;
+      double most = -9.0;
+      int hits = 0;
+      for (int i = 0; i < 300; i++) {
+         boolean left = i / 12 % 2 == 0;
+         boolean serve = i % 10 == 0;
+         // The keys, as the player holds them. Nobody runs before the serve.
+         this.ctx.runOnClient(mc -> {
+            PhoneRenderer.os().held(dev.ossphone.os.Keys.LEFT, left);
+            PhoneRenderer.os().held(dev.ossphone.os.Keys.RIGHT, !left);
+            if (serve && t.phase != dev.ossphone.sport.Tennis.Phase.RALLY && t.server() == 0) {
+               PhoneRenderer.os().held(dev.ossphone.os.Keys.SPACE, true);
+            }
+         });
+         this.ctx.waitTick();
+         if (this.ctx.computeOnClient(mc -> t.phase == dev.ossphone.sport.Tennis.Phase.RALLY)) {
+            hits++;
+            double x = this.ctx.computeOnClient(mc -> t.men[1].x);
+            least = Math.min(least, x);
+            most = Math.max(most, x);
+         }
+      }
+
+      this.check("the ball was in play (" + hits + " ticks)", hits > 15);
+      OssPhone.LOGGER.info("[PHONETEST] tennis: {} ms apart, the friend ran {} m", sports.trip(), Math.round((most - least) * 100.0) / 100.0);
+      this.check("the friend is seen running", most - least > 0.7);
+      this.shot("tennis_friend");
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().held(dev.ossphone.os.Keys.RIGHT, false));
+      if (this.first) {
+         this.ctx.waitTicks(60);
+         this.ctx.runOnClient(mc -> sports.leave());
+      } else {
+         this.check("they left tennis", this.until(40, sports::friendLeft));
+         this.ctx.runOnClient(mc -> sports.leave());
+      }
+
+      this.ctx.runOnClient(mc -> PhoneRenderer.os().goHome());
    }
 
    /** A few shots of pool: each phone works out the other's shots by itself and must come to the very same table. */

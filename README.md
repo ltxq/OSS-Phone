@@ -28,7 +28,13 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   is held together with the phone and looks out from behind it, never over the screen.
 - Hold the mouse button on something, or right-click it, for what can be done with it: rename, copy, delete... What was
   deleted comes back with Undo. Text can be copied and pasted with the usual keys
-- On the home screen the same menu moves apps around, puts them in folders and removes them
+- The home screen is yours to arrange: hold it (or right-click, Edit Home Screen), then drag apps, folders and widgets
+  anywhere, on the grid or freely, over several pages and in and out of the dock. **+** adds widgets in four sizes (pictures,
+  text, clocks, calendar, weather, music, notes, coordinates); tap one to change its picture, text, font, colors and
+  corners. Tap an app to give it another name, picture or symbol. Every picture can be cropped, and there are ready-made themes to
+  start from; save your own next to them. Undo and redo are at the top. Your pictures stay on your computer
+- The lock screen is arranged in the same way: hold it, or right-click it. The clock can have other letters, colors, sizes and
+  two lines, or show the time of the game; put widgets below it and choose which apps the two buttons at the bottom open
 - Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home
 
 ## Apps
@@ -77,8 +83,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
     draw, let go when the ring is green, mind the wind; a golden apple is worth 15.
   - Golf: three courses (Open Plains, Deep Forest, Coral Isles) of six holes each, with bends, trees in the way, bunkers and
     ponds. Pull down and stop just right: too hard or too soft, and the ball swerves. A school teaches it in six lessons.
+    Animals graze beside the fairway and run from the ball, birds fly up, dolphins jump off the isles.
   - Tennis: the movement keys run, the mouse aims and hits, Space jumps, Shift or the right button dashes; Esc lets go of the
-    mouse.
+    mouse. With a friend the time between the two phones is shown, and made up for.
   - Karts: three laps on Palm Bay, Red Canyon or Frost Ridge, in one of three karts, against five bots, a friend and four
     bots (you both need 0.7.2 or newer), or your own best lap. Hold Space in a bend to drift: the longer, the bigger the push.
     Each circuit has a short cut; the gas is automatic unless you turn that off.

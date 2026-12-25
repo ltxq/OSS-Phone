@@ -111,6 +111,27 @@ public final class NotesApp implements PhoneApp {
       return all.stream().map(n -> n.text).filter(t -> !t.isBlank()).toList();
    }
 
+   private static volatile String newest;
+   private static volatile long newestAt;
+
+   /** For the home screen: the pinned note, or else the newest; empty if there is none. Looks again twice a second. */
+   public static String newest() {
+      String now = newest;
+      if (now == null || System.nanoTime() - newestAt > 500_000_000L) {
+         newestAt = System.nanoTime();
+         Note best = null;
+         for (Note n : notes()) {
+            if (n.gone == 0L && !n.text.isBlank() && (best == null || n.pinned && !best.pinned || n.pinned == best.pinned && n.edited > best.edited)) {
+               best = n;
+            }
+         }
+
+         newest = now = best == null ? "" : best.text;
+      }
+
+      return now;
+   }
+
    private static synchronized void save() {
       try {
          Path f = file();

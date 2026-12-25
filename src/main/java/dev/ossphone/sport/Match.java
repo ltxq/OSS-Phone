@@ -38,6 +38,9 @@ public abstract class Match {
    public record Event(String what, double x, double y, double z, double force) {
    }
 
+   /** Seconds that something takes to the friend's phone, 0 if nobody knows. */
+   double lag;
+
    protected Match(Sport sport, Rival rival, int level, String friend, boolean first, long seed) {
       this.sport = sport;
       this.rival = rival;

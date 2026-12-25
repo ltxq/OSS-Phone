@@ -590,6 +590,9 @@ public final class SportsApp implements PhoneApp {
                this.stage.target = m instanceof Tennis tennis && this.locksMouse() && tennis.phase != Tennis.Phase.POINT ? new double[]{(Math.abs(this.aimX) < 0.02 ? 0.02 : this.aimX) * 3.35, this.aimZ > 0.45 ? 9.9 : this.aimZ < -0.45 ? 2.9 : 8.3} : null;
                this.stage.friend(s.friendSkin());
                this.stage.play(m, this.now, this.dt);
+               for (Object[] n = this.stage.noises.poll(); n != null; n = this.stage.noises.poll()) {
+                  sound((String)n[0], (Double)n[1], (Double)n[2]);
+               }
             }
 
             if (!(m instanceof Karts)) {
@@ -1866,6 +1869,16 @@ public final class SportsApp implements PhoneApp {
          lean(g, f, c, Ui.fit(g, f, this.name(t, i), 70.0F), bx + 18.0F, this.top + 32.0F, -1);
          lean(g, os.fonts.bold(18.0F), c, "" + t.score(i), bx + 104.0F, this.top + 32.0F, 0);
          lean(g, os.fonts.bold(28.0F), on ? GOLD : new Color(0x2E6FD8), t.points(i), bx + w - 16.0F, this.top + 34.0F, 1);
+      }
+
+      int ms = sports().trip();
+      if (ms >= 0 && !t.over) {
+         // How far away the friend's phone is.
+         float px = this.vw * 0.5F - 44.0F;
+         strip(g, px, this.top + 56.0F, 88.0F, 26.0F, PAPER);
+         g.setColor(ms < 80 ? GOOD : ms <= 160 ? GOLD : BAD);
+         g.fill(new java.awt.geom.Ellipse2D.Float(px + 12.0F, this.top + 64.0F, 10.0F, 10.0F));
+         lean(g, os.fonts.bold(15.0F), INK, ms + " ms", px + 27.0F, this.top + 74.0F, -1);
       }
    }
 

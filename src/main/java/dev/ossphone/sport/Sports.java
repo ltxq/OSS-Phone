@@ -191,6 +191,44 @@ public final class Sports {
       return this.ping;
    }
 
+   /** While both play at once the way is measured on: it changes. Milliseconds there and back, the last few. */
+   private static final int BEATS = 7;
+   private static final long BEAT_MS = 700L;
+   private final java.util.ArrayDeque<Long> beats = new java.util.ArrayDeque<>();
+   private volatile String beating = "";
+   private long beatAt;
+   private int trip = -1;
+   private int liveSent;
+   private int liveGot;
+
+   /** Milliseconds there and back to the friend who plays, or -1. */
+   public synchronized int trip() {
+      return this.friend == null ? -1 : this.trip;
+   }
+
+   private void beat() {
+      if (this.match.over || this.match.sport != Sport.TENNIS && this.match.sport != Sport.KARTS) {
+         return;
+      }
+
+      if (this.now - this.beatAt >= BEAT_MS) {
+         this.beatAt = this.now;
+         JsonObject d = this.letter("ping", this.id);
+         d.addProperty("t", this.now);
+         this.line.quick(this.friend, d);
+      }
+
+      synchronized (this.trips) {
+         if (this.beats.size() >= 3) {
+            Long[] all = this.beats.toArray(new Long[0]);
+            java.util.Arrays.sort(all);
+            this.trip = (int)Math.min(9999L, all[all.length / 2]);
+         }
+      }
+
+      this.match.lag = this.trip < 0 ? 0.0 : Math.min(0.25, this.trip / 2000.0);
+   }
+
    public synchronized Sport askingSport() {
       return this.askSport;
    }
@@ -252,7 +290,7 @@ public final class Sports {
             if (g.length() <= 64) {
                JsonObject back = this.letter("pong", g);
                back.addProperty("t", d.get("t").getAsLong());
-               this.line.send(from, back);
+               this.line.quick(from, back);
             }
 
             return true;
@@ -261,8 +299,14 @@ public final class Sports {
          if (what.equals("pong")) {
             long took = this.clock.getAsLong() - d.get("t").getAsLong();
             synchronized (this.trips) {
-               if (d.get("g").getAsString().equals(this.pinging) && took >= 0L && this.trips.size() < PINGS) {
+               String g = d.get("g").getAsString();
+               if (took >= 0L && g.equals(this.pinging) && this.trips.size() < PINGS) {
                   this.trips.add(took);
+               } else if (took >= 0L && g.equals(this.beating)) {
+                  this.beats.add(took);
+                  if (this.beats.size() > BEATS) {
+                     this.beats.poll();
+                  }
                }
             }
 
@@ -417,6 +461,7 @@ public final class Sports {
             }
          } else {
             this.showSkin();
+            this.beat();
             if (this.now - this.hereAt > HERE_MS) {
                this.here();
             }
@@ -592,12 +637,20 @@ public final class Sports {
       this.skinAt = 0L;
       this.seen = false;
       this.hereAt = 0L;
+      this.beatAt = 0L;
+      this.trip = first ? this.ping : this.askerPing;
+      synchronized (this.trips) {
+         this.beats.clear();
+      }
+
+      this.beating = id;
       this.begin(sport);
    }
 
    private void begin(Sport sport) {
       this.sent.clear();
       this.got = 0;
+      this.liveSent = this.liveGot = 0;
       this.again[0] = this.again[1] = false;
       Match m = Match.of(sport, Match.Rival.FRIEND, 0, this.line.name(this.friend), this.began == (this.round % 2 == 0), this.seed + this.round);
       if (m instanceof Golf g) {
@@ -614,8 +667,9 @@ public final class Sports {
       m.live = o -> {
          JsonObject d = this.letter("live", this.id);
          d.addProperty("r", this.round);
+         d.addProperty("n", ++this.liveSent);
          d.add("o", o);
-         this.line.send(this.friend, d);
+         this.line.quick(this.friend, d);
       };
       this.match = m;
       this.wasTurn = m.turn();
@@ -707,7 +761,10 @@ public final class Sports {
             }
          }
          case "live" -> {
-            if (d.get("r").getAsInt() == this.round) {
+            // One that was overtaken on the way says nothing new.
+            int n = d.has("n") ? d.get("n").getAsInt() : this.liveGot + 1;
+            if (d.get("r").getAsInt() == this.round && n > this.liveGot) {
+               this.liveGot = n;
                this.match.hear(d.getAsJsonObject("o"));
             }
          }

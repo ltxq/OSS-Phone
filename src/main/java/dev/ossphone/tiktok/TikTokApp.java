@@ -44,6 +44,8 @@ public final class TikTokApp {
    private static final double[] QUALITY_SCALES = new double[]{0.75, 1.0, 640.0 / 360.0};
    private static final int FPS = 30;
    private static final long IDLE_NANOS = 1_500_000_000L;
+   /** Out of sight for so long, the browser is closed: it takes a few hundred megabytes. */
+   private static final long CLOSE_NANOS = Long.getLong("ossphone.tiktok.close", 180L) * 1_000_000_000L;
    private static final long STEP_COOLDOWN_NANOS = 120_000_000L;
 
    private final Object lock = new Object();
@@ -51,12 +53,15 @@ public final class TikTokApp {
    private WebPage page;
    private Thread idleWatcher;
    private volatile boolean awake;
+   /** The last browser is still on its way out; a new one could not use its folder yet. */
+   private boolean closing;
    private volatile long lastShownNanos;
    private volatile boolean signInStarted;
    private volatile int revision;
    private long lastStepNanos;
    private String pendingUrl;
    private final FrameImage feedImage = new FrameImage();
+   private WebPage feedOf;
 
    // Video state reported by the page.
    volatile boolean paused;
@@ -89,6 +94,10 @@ public final class TikTokApp {
    public void shown() {
       this.lastShownNanos = System.nanoTime();
       synchronized (this.lock) {
+         if (this.closing) {
+            return;
+         }
+
          if (this.engine == null) {
             this.startEngine();
          }
@@ -143,11 +152,24 @@ public final class TikTokApp {
          }
 
          synchronized (this.lock) {
-            if (System.nanoTime() - this.lastShownNanos > IDLE_NANOS) {
+            long away = System.nanoTime() - this.lastShownNanos;
+            if (away > IDLE_NANOS) {
                this.rest();
             }
+
+            if (this.engine == null || away <= CLOSE_NANOS || this.busy()) {
+               continue;
+            }
          }
+
+         this.shutdown();
       }
+   }
+
+   /** Something goes on that must not be cut off: signing in or TikTok's check in a window, or a download. */
+   private boolean busy() {
+      WebEngine.Status s = this.status();
+      return this.signInStarted || s == WebEngine.Status.SIGN_IN || s == WebEngine.Status.INSTALLING;
    }
 
    /** The app went out of sight: the sound stops now, not only once it was not drawn for a while. */
@@ -176,6 +198,11 @@ public final class TikTokApp {
          this.engine = null;
          this.awake = false;
          this.loginMode = false;
+         // What the page said of itself is not true of the next one.
+         this.stateSeen = this.gate = this.paused = this.userPaused = this.visiting = false;
+         this.videoId = this.channel = "";
+         this.photoCount = this.photoIndex = 0;
+         this.closing = oldEngine != null;
          this.revision++;
       }
 
@@ -189,6 +216,11 @@ public final class TikTokApp {
          }
       } catch (Throwable var5) {
          LOGGER.warn("Error closing the TikTok browser", var5);
+      } finally {
+         synchronized (this.lock) {
+            this.closing = false;
+            this.revision++;
+         }
       }
    }
 
@@ -592,6 +624,12 @@ public final class TikTokApp {
    /** The newest feed frame as an image, or null before the first one. Render thread only. */
    BufferedImage latestFrame() {
       WebPage p = this.page;
+      if (p != this.feedOf) {
+         // The browser was closed and opened again: not the last picture of the one before.
+         this.feedOf = p;
+         this.feedImage.reset();
+      }
+
       return p == null ? null : this.feedImage.latest(p.frames());
    }
 

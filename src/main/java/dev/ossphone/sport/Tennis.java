@@ -19,7 +19,9 @@ public final class Tennis extends Match {
    public static final double DASHING = 0.2;
    private static final double REACH = 1.55;
    private static final double SWING = 0.26;
-   private static final double SEND = 0.08;
+   /** Tells where the player is so often while they move, and while they stand. */
+   private static final double SEND = 0.045;
+   private static final double SEND_STILL = 0.15;
 
    public enum Phase { SERVE, TOSS, RALLY, POINT }
 
@@ -46,6 +48,12 @@ public final class Tennis extends Match {
       // Which way the ball should go: to the right and deep are more.
       double aimX;
       double aimZ;
+      // The friend: where their phone said they are, going on from there.
+      double saidX;
+      double saidZ;
+      double saidVx;
+      double saidVz;
+      double saidFor = 9.0;
    }
 
    public final Man[] men = {new Man(), new Man()};
@@ -74,6 +82,10 @@ public final class Tennis extends Match {
    private double offX;
    private double offY;
    private double offZ;
+   /** How long the ball has hung about where the friend must be hitting it, until their phone tells. */
+   private double waited;
+   private double slow;
+   private boolean moved;
    // The bot.
    private double react;
    private double wantX;
@@ -116,6 +128,7 @@ public final class Tennis extends Match {
          m.dash = 0.0;
          m.swing = 9.0;
          m.hit = true;
+         m.saidFor = 9.0;
       }
 
       this.held();
@@ -208,6 +221,7 @@ public final class Tennis extends Match {
       double s = who == 0 ? 1.0 : -1.0;
       m.backhand = (this.x - m.x) * s < -0.1;
       this.happen("swing", m.x, 1.0, m.z, 0.5);
+      this.sent = 1.0;
    }
 
    private void toss() {
@@ -228,7 +242,13 @@ public final class Tennis extends Match {
 
    /** Sends the ball to a place on the other side in so many seconds. */
    private void send(int who, double tx, double tz, double time, double top) {
+      if (this.rival == Rival.FRIEND) {
+         // Their phone has it a moment later: it flies as much longer, so that they have the same time for it.
+         time += Math.min(0.16, this.lag * 0.8);
+      }
+
       this.spin = top;
+      this.waited = 0.0;
       double g = G * (1.0 + top);
       this.vx = (tx - this.x) / time;
       this.vz = (tz - this.z) / time;
@@ -277,9 +297,14 @@ public final class Tennis extends Match {
       this.plan();
    }
 
+   /** With a friend far away the swing may be so much less exact; both phones measure the same way. */
+   private double far() {
+      return this.rival == Rival.FRIEND ? Math.min(0.15, this.lag) : 0.0;
+   }
+
    /** The ball is within reach of a swing. */
    private boolean within(Man m) {
-      double r = m.dash > 0.0 ? REACH + 0.5 : REACH;
+      double r = (m.dash > 0.0 ? REACH + 0.5 : REACH) + this.far() * 1.4;
       return Math.hypot(this.x - m.x, (this.z - m.z) * 0.9) < r && this.y < (m.jump > 0.0 ? 3.7 : 2.75);
    }
 
@@ -378,9 +403,11 @@ public final class Tennis extends Match {
       this.offY *= k;
       this.offZ *= k;
       this.sent += dt;
-      if (this.rival == Rival.FRIEND && this.sent > SEND) {
+      Man m = this.men[0];
+      boolean moves = Math.hypot(m.vx, m.vz) > 0.25 || m.dash > 0.0 || m.swing < 0.4;
+      if (this.rival == Rival.FRIEND && this.sent > (moves || this.moved ? SEND : SEND_STILL)) {
          this.sent = 0.0;
-         Man m = this.men[0];
+         this.moved = moves;
          JsonObject o = new JsonObject();
          o.addProperty("x", round(m.x));
          o.addProperty("z", round(m.z));
@@ -420,7 +447,11 @@ public final class Tennis extends Match {
                this.vy = 0.0;
             }
          }
-         case RALLY -> this.fly();
+         case RALLY -> {
+            if (!this.waits()) {
+               this.fly();
+            }
+         }
          case POINT -> {
             this.air();
             if (this.t > 1.9) {
@@ -451,8 +482,16 @@ public final class Tennis extends Match {
          wz *= k;
       } else if (who == 1) {
          // The friend: on from what their phone said last.
-         wx = m.vx;
-         wz = m.vz;
+         wx = wz = 0.0;
+         if (m.saidFor < 0.6) {
+            m.saidFor += STEP;
+            // Nothing new for a while: they may have stopped.
+            double go = m.saidFor < 0.25 ? 1.0 : 0.0;
+            m.saidX = clamp(m.saidX + m.saidVx * go * STEP, -7.5, 7.5);
+            m.saidZ = clamp(m.saidZ + m.saidVz * go * STEP, 0.7, 17.5);
+            wx = clamp(m.saidVx * go + (m.saidX - m.x) * 12.0, -20.0, 20.0);
+            wz = clamp(m.saidVz * go + (m.saidZ - m.z) * 12.0, -20.0, 20.0);
+         }
       }
 
       if (m.dash > 0.0) {
@@ -460,7 +499,8 @@ public final class Tennis extends Match {
          m.vx = m.dashX * DASH * s;
          m.vz = m.dashZ * DASH * s;
       } else {
-         double k = 14.0 * STEP;
+         // What their phone says is smooth already.
+         double k = (who == 1 && this.rival == Rival.FRIEND ? 60.0 : 14.0) * STEP;
          m.vx += (wx - m.vx) * k;
          m.vz += (wz - m.vz) * k;
       }
@@ -516,6 +556,30 @@ public final class Tennis extends Match {
       }
    }
 
+   /**
+    * The ball is where the friend has just hit it, or not; their phone's word is still on its way. It slows down a little
+    * for so long instead of flying past them and being pulled back.
+    */
+   private boolean waits() {
+      if (this.rival != Rival.FRIEND || this.last != 0 || this.lag < 0.015 || this.waited > this.lag * 1.5 + 0.08) {
+         return false;
+      }
+
+      Man m = this.men[1];
+      if (this.z < m.z - 1.25 || Math.abs(this.x - m.x) > REACH + 0.3 || this.y > 2.9) {
+         return false;
+      }
+
+      this.waited += STEP;
+      this.slow += 0.3;
+      if (this.slow < 1.0) {
+         return true;
+      }
+
+      this.slow -= 1.0;
+      return false;
+   }
+
    private void fly() {
       int before = this.bounces;
       this.air();
@@ -557,7 +621,7 @@ public final class Tennis extends Match {
             continue;
          }
 
-         if (!m.hit && m.swing > 0.05 && m.swing < SWING) {
+         if (!m.hit && m.swing > 0.05 && m.swing < SWING + this.far() * 0.6) {
             this.hit(who, true);
          } else if (ahead < -0.25 && m.swing > 0.42) {
             // Without a swing of one's own the racket at least gets there.
@@ -764,6 +828,17 @@ public final class Tennis extends Match {
             this.bounces = 0;
             this.phase = Phase.RALLY;
             this.t = 0.0;
+            this.waited = 0.0;
+            this.happen(this.serving ? "serve" : "hit", this.x, this.y, this.z, 0.8);
+            // That was a moment ago: on to where it is now.
+            for (int i = (int)Math.round(this.lag / STEP); i > 0 && this.phase == Phase.RALLY && this.last == 1; i--) {
+               this.fly();
+            }
+
+            if (this.phase != Phase.RALLY || this.last != 1) {
+               return;
+            }
+
             this.offX = clamp(wasX - this.x, -4.0, 4.0);
             this.offY = clamp(wasY - this.y, -2.0, 2.0);
             this.offZ = clamp(wasZ - this.z, -4.0, 4.0);
@@ -771,8 +846,6 @@ public final class Tennis extends Match {
             if (m.swing > SWING) {
                m.swing = 0.1;
             }
-
-            this.happen(this.serving ? "serve" : "hit", this.x, this.y, this.z, 0.8);
          }
          case "fault" -> this.fault(false);
          case "point" -> this.point(o.get("w").getAsInt() == 0 ? 0 : 1, clean(o.get("why").getAsString()), false);
@@ -790,11 +863,16 @@ public final class Tennis extends Match {
       Man m = this.men[1];
       double px = clamp(-o.get("x").getAsDouble(), -7.5, 7.5);
       double pz = clamp(-o.get("z").getAsDouble(), 0.7, 17.5);
-      m.vx = clamp(-o.get("vx").getAsDouble() + (px - m.x) * 4.0, -20.0, 20.0);
-      m.vz = clamp(-o.get("vz").getAsDouble() + (pz - m.z) * 4.0, -20.0, 20.0);
+      m.saidVx = clamp(-o.get("vx").getAsDouble(), -16.0, 16.0);
+      m.saidVz = clamp(-o.get("vz").getAsDouble(), -16.0, 16.0);
+      // They were there when it was sent; a dash is over too soon to go on for long.
+      double on = Math.min(this.lag, 1.0 / Math.max(1.0, Math.hypot(m.saidVx, m.saidVz)));
+      m.saidX = clamp(px + m.saidVx * on, -7.5, 7.5);
+      m.saidZ = clamp(pz + m.saidVz * on, 0.7, 17.5);
+      m.saidFor = 0.0;
       double sw = o.get("sw").getAsDouble();
       if (sw < 0.3 && m.swing > 0.42) {
-         m.swing = sw;
+         m.swing = sw + this.lag;
          m.backhand = o.get("bh").getAsBoolean();
       }
 

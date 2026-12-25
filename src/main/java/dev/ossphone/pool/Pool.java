@@ -18,6 +18,11 @@ public final class Pool {
    public interface Line {
       void send(UUID to, JsonObject d);
 
+      /** The same for what is old a moment later: it may get lost or overtaken, but nothing waits for it. */
+      default void quick(UUID to, JsonObject d) {
+         this.send(to, d);
+      }
+
       /** Their phone is there and has shown that it is theirs. */
       boolean linked(UUID id);
 

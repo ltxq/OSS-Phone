@@ -18,7 +18,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /** Which part of a picture becomes the wallpaper: it fills the screen as it will later; drag moves it, the wheel or the slider scales it. */
-final class WallpaperCrop {
+public final class WallpaperCrop {
    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH);
    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH);
    private static final String[] NAMES = {"Lock Screen", "Home Screen", "Both"};
@@ -43,7 +43,7 @@ final class WallpaperCrop {
    private volatile boolean setting;
 
    /** Not on the render thread: a large picture takes a moment. {@code done} gets what happened, or null if nothing was set. */
-   WallpaperCrop(BufferedImage picture, int where, Consumer<String> done) {
+   public WallpaperCrop(BufferedImage picture, int where, Consumer<String> done) {
       this.full = picture;
       this.where = where;
       this.done = done;
@@ -92,7 +92,7 @@ final class WallpaperCrop {
       return new int[]{Math.max(0, Math.min(this.full.getWidth() - w, x)), Math.max(0, Math.min(this.full.getHeight() - h, y)), w, h};
    }
 
-   void render(Graphics2D g, PhoneOS os) {
+   public void render(Graphics2D g, PhoneOS os) {
       this.hits.clear();
       g.setColor(Color.BLACK);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
@@ -167,7 +167,7 @@ final class WallpaperCrop {
       });
    }
 
-   boolean press(float x, float y) {
+   public boolean press(float x, float y) {
       this.lastX = x;
       this.lastY = y;
       this.sliding = !this.setting && Math.abs(y - BAR_Y) < 24.0F && x > BAR_X - 14.0F && x < BAR_X + BAR_W + 14.0F;
@@ -187,7 +187,7 @@ final class WallpaperCrop {
       this.zoomTo(Math.pow(MOST, part), PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
    }
 
-   void drag(float x, float y) {
+   public void drag(float x, float y) {
       if (this.sliding) {
          this.slide(x);
       } else if (this.moving && !this.setting) {
@@ -201,18 +201,18 @@ final class WallpaperCrop {
       this.lastY = y;
    }
 
-   void release() {
+   public void release() {
       this.sliding = false;
       this.moving = false;
    }
 
-   void scroll(float x, float y, double amount) {
+   public void scroll(float x, float y, double amount) {
       if (!this.setting) {
          this.zoomTo(this.zoom * Math.pow(1.12, Math.max(-5.0, Math.min(5.0, amount))), x, y);
       }
    }
 
-   int revision() {
+   public int revision() {
       return this.hits.revision() * 2 + (this.setting ? 1 : 0);
    }
 }

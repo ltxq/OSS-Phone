@@ -1530,6 +1530,11 @@ public final class Comms {
       }
 
       @Override
+      public void quick(UUID to, JsonObject d) {
+         Comms.this.js("pp.quick", Comms.this.at(to), d);
+      }
+
+      @Override
       public boolean linked(UUID id) {
          return Comms.this.verified(id);
       }

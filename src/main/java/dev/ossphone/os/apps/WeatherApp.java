@@ -131,10 +131,9 @@ public final class WeatherApp implements PhoneApp {
       float colW = (PhoneOS.W - Ui.MARGIN * 2.0F - 20.0F) / 6.0F;
 
       for (int i = 0; i < 6; i++) {
-         long ticks = (w.dayTicks() + i * 1000L) % 24000L;
-         Device.World at = new Device.World(w.condition(), i == 0 ? w.tempC() : temp(w, ticks), w.biome(), w.dimension(), ticks, w.day(), w.x(), w.y(), w.z(), w.yaw(), w.player());
+         Device.World at = in(w, i);
          float x = Ui.MARGIN + 10.0F + colW * (i + 0.5F);
-         String hour = i == 0 ? "Now" : String.format("%02d", (ticks + 6000L) % 24000L / 1000L);
+         String hour = i == 0 ? "Now" : at.clock().substring(0, 2);
          Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, hour, x, y + 86.0F);
          WeatherLook.glyph(at).draw(g, x, y + 120.0F, 30.0F, WeatherLook.glyphColor(at));
          Ui.center(g, os.fonts.semibold(20.0F), Color.WHITE, at.tempC() + "°", x, y + 172.0F);
@@ -162,6 +161,12 @@ public final class WeatherApp implements PhoneApp {
          case "Snow" -> "Snow falling. Bring warm clothes.";
          default -> w.night() ? "Clear night. Watch out for mobs." : "Sunny for the rest of the day.";
       };
+   }
+
+   /** The weather in so many hours of the game. */
+   public static Device.World in(Device.World w, int hours) {
+      long ticks = (w.dayTicks() + hours * 1000L) % 24000L;
+      return new Device.World(w.condition(), hours == 0 ? w.tempC() : temp(w, ticks), w.biome(), w.dimension(), ticks, w.day(), w.x(), w.y(), w.z(), w.yaw(), w.player());
    }
 
    private static int temp(Device.World w, long ticks) {

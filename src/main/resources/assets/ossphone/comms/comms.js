@@ -125,6 +125,7 @@
       if (links.get(id) !== link) return;
       clearTimeout(link.timer);
       link.pending = false;
+      quicken(id, link);
       toGame({ t: 'open', peer: id });
     });
     conn.on('data', (d) => {
@@ -170,6 +171,46 @@
   function drop(id) {
     const l = links.get(id);
     if (l) { clearTimeout(l.timer); links.delete(id); try { l.conn.close(); } catch (e) {} }
+  }
+
+  /**
+   * A second way beside the first: what gets lost there is not sent again, so nothing behind it has to wait. For where
+   * somebody is right now in a game. Both sides open it without asking, and it is used once something came through;
+   * an older version never says anything there, and all goes the first way.
+   */
+  function quicken(id, link) {
+    let ch;
+    try {
+      ch = link.conn.peerConnection.createDataChannel('quick', { negotiated: true, id: 200, ordered: false, maxRetransmits: 0 });
+    } catch (e) { log('no quick way: ' + e); return; }
+    link.quick = ch;
+    let hellos = 0;
+    const hello = () => {
+      if (links.get(id) !== link || ch.readyState === 'closed' || hellos++ > 8) return;
+      if (ch.readyState === 'open') { try { ch.send('hi'); } catch (e) {} }
+      if (!link.quickOk) setTimeout(hello, 700);
+    };
+    ch.onopen = hello;
+    if (ch.readyState === 'open') hello();
+    ch.onmessage = (e) => {
+      if (links.get(id) !== link || typeof e.data !== 'string' || e.data.length > 4000) return;
+      if (!link.quickOk) { link.quickOk = true; log('quick way open'); try { ch.send('hi'); } catch (x) {} }
+      if (e.data === 'hi') return;
+      let d;
+      try { d = JSON.parse(e.data); } catch (x) { return; }
+      if (d && d.k === 'sports') toGame({ t: 'data', peer: id, d });
+    };
+  }
+
+  function sendQuick(id, d) {
+    const l = links.get(id);
+    if (!l || !l.conn.open) return;
+    const ch = l.quick;
+    if (l.quickOk && ch && ch.readyState === 'open') {
+      // A line that is full: what waits here would be old when it gets there.
+      if (ch.bufferedAmount < 6000) { try { ch.send(JSON.stringify(d)); return; } catch (e) {} } else return;
+    }
+    l.conn.send(d);
   }
 
   function sendTo(id, d) {
@@ -1127,6 +1168,7 @@
       connect();
     },
     open,
+    quick: sendQuick,
     send(id, d) { if (!sendTo(id, d)) toGame({ t: 'unsent', peer: id, d }); },
     verified(id, ok) {
       const l = links.get(id);

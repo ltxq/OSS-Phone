@@ -1,13 +1,12 @@
 package dev.ossphone.sport;
 
 import dev.ossphone.kart.Kart;
-import dev.ossphone.kart.Workshop;
 import dev.ossphone.OssConfig;
 import dev.ossphone.rush.Pose;
 import java.util.Map;
 
 /** Paints the places of the Sports Hub in 3D: the bowling hall, the archery field, the golf course and the tennis court. */
-public final class Stage extends Workshop {
+public final class Stage extends Wildlife {
    private static final Map<String, Integer> PLAIN = Map.ofEntries(Map.entry("block/birch_planks", 0xC0AF79), Map.entry("block/oak_planks", 0xA2834F), Map.entry("block/dark_oak_planks", 0x432B14), Map.entry("block/spruce_planks", 0x735531),
       Map.entry("block/oak_log", 0x6D5532), Map.entry("block/birch_log", 0xD8D7D2), Map.entry("block/spruce_log", 0x3B2611), Map.entry("block/hay_block_side", 0xA68A1E), Map.entry("block/sand", 0xDBCFA3), Map.entry("block/stone", 0x7D7D7D),
       Map.entry("block/smooth_stone", 0x9E9E9E), Map.entry("block/quartz_block_side", 0xEBE5DE), Map.entry("block/iron_block", 0xDCDCDC), Map.entry("environment/clouds", 0xFFFFFF));
@@ -764,14 +763,19 @@ public final class Stage extends Workshop {
          case "bounce" -> {
             if (this.was instanceof Golf) {
                this.burst(GRASS + "79B24A", 4 + (int)(8 * e.force()), e.x(), e.y() + 0.05, e.z(), 1.2, 2.2 * e.force() + 0.6, 0.05, 0.6, 7.0);
+               this.startle(e.x(), e.y(), e.z(), false);
             }
          }
          case "miss" -> this.burst(GRASS + "79B24A", 8, e.x(), 0.05, e.z(), 1.0, 1.4, 0.05, 0.5, 7.0);
          case "splash" -> this.burst("#9CCBFF", 34, e.x(), e.y() + 0.1, e.z(), 2.2, 6.0, 0.12, 1.0, 9.0);
          case "sand" -> this.burst("#E8DCB0", 26, e.x(), e.y() + 0.1, e.z(), 1.8, 3.4, 0.07, 0.8, 8.0);
-         case "leaves" -> this.burst(LEAVES, 16, e.x(), e.y(), e.z(), 1.8, 0.8, 0.1, 1.0, 3.0);
+         case "leaves" -> {
+            this.burst(LEAVES, 16, e.x(), e.y(), e.z(), 1.8, 0.8, 0.1, 1.0, 3.0);
+            this.startle(e.x(), e.y(), e.z(), true);
+         }
          case "drive", "iron" -> {
             this.burst(GRASS + "79B24A", 9, e.x(), e.y() + 0.04, e.z(), 1.6, 2.2, 0.035, 0.6, 8.0);
+            this.startle(e.x(), e.y(), e.z(), false);
          }
          case "cup" -> {
             this.party(e.x(), e.y() + 0.4, e.z(), 0.035);
@@ -1586,6 +1590,7 @@ public final class Stage extends Workshop {
 
    /** 0 to 1: a flight over the hole; less than 0: none. */
    public double tour = -1.0;
+   private boolean rested;
 
    private void golf(Golf g) {
       Hole h = g.hole();
@@ -1651,6 +1656,14 @@ public final class Stage extends Workshop {
 
       this.weather(h);
       this.course(h, g.windX, g.windZ);
+      boolean rests = g.phase == Golf.Phase.REST;
+      if (rests && !this.rested) {
+         double left = Math.hypot(h.cupX - lx, h.cupZ - lz);
+         this.judged(left, putt, g.in(who) && left < 0.3);
+      }
+
+      this.rested = rests;
+      this.life(h, new double[]{bx, by, bz}, this.now, this.dt);
       boolean there = this.tour < 0.0 || this.tour > 0.7;
       if (there && g.players() == 2 && (g.phase == Golf.Phase.AIM || g.phase == Golf.Phase.SWING || fly && g.t < 1.4)) {
          // The other one waits beside, with a club to lean on.
@@ -1797,6 +1810,7 @@ public final class Stage extends Workshop {
       this.glide(1.0, e[0], h.height(e[0], e[1]) + 13.0, e[1], to[0], h.height(to[0], to[1]) + (this.wide ? 6.0 : 0.0), to[1], 290.0);
       this.weather(h);
       this.course(h, 2.5, 1.0);
+      this.life(h, null, now, dt);
       return true;
    }
 
