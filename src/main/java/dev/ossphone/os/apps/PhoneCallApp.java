@@ -561,7 +561,8 @@ public final class PhoneCallApp implements PhoneApp {
       float y = 236;
       Font sf = os.fonts.regular(16.0F);
       String host = c.netHost();
-      Ui.text(g, sf, Ui.SECONDARY, "Call server: " + (host.isEmpty() ? "-" : host) + "  ·  voice goes straight between players", Ui.MARGIN + 2, y);
+      Ui.text(g, sf, Ui.SECONDARY, c.throughServer() ? "This server carries chat and games  ·  voice goes straight to them"
+         : "Call server: " + (host.isEmpty() ? "-" : host) + "  ·  voice goes straight between players", Ui.MARGIN + 2, y);
       y += 44;
       Ui.caption(g, os, "TURN server (optional)", y, false);
       Font hf = os.fonts.regular(15.0F);

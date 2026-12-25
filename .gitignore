@@ -19,3 +19,6 @@ HANDOFF.md
 __pycache__/
 .gradle/
 platform/*/build/
+
+# The second game of platform/talk-server.sh
+platform/test26b/

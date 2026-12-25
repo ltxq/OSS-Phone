@@ -89,6 +89,8 @@ public final class Comms {
    /** One data link and how far its two-way identity check got. */
    private static final class Session {
       final String nonce = Identity.nonce();
+      /** For a link through the server: what makes our proofs good for this very link only. */
+      final String binding;
       String theirKey;
       String theirName;
       boolean proofOk;
@@ -101,6 +103,10 @@ public final class Comms {
       JsonObject unchecked;
       /** The key we knew signed for the one they have now. */
       boolean handedOver;
+
+      Session(String binding) {
+         this.binding = binding;
+      }
    }
 
    private WebEngine engine;
@@ -110,6 +116,7 @@ public final class Comms {
    private final AccountProof accounts = new dev.ossphone.game.MojangAccount();
    private volatile JsonObject myProof;
    private final Air air = new Air(new AirHost());
+   private final ServerLine line = new ServerLine(dev.ossphone.game.ServerWire::send, new LineEvents());
    private boolean wasOut;
    private final Pool pool = new Pool(new GameLine("pool"));
    private final Chess chess = new Chess(new GameLine("chess"));
@@ -211,6 +218,7 @@ public final class Comms {
          this.prove();
       }
 
+      this.line.tick(this.pageReady() && dev.ossphone.game.ServerWire.here(mc), this.me, this.shownNote == null ? null : this.shownNote.toString());
       this.tickGames();
 
       if (this.airTicks % 100 == 0) {
@@ -856,7 +864,85 @@ public final class Comms {
       this.shownAs = null;
       this.quality = null;
       dev.ossphone.os.Emoji.paintedBy(e -> this.js("pp.emoji", e));
+      this.line.reset();
       this.page.eval("pp.start(" + this.startArgs() + ")");
+      this.js("pp.relay", this.line.ready());
+   }
+
+   // ------------------------------------------------------------ a server that carries for the phones (OSS Link)
+
+   /** What came on its channel. */
+   public void fromServer(byte[] frame) {
+      this.line.receive(frame);
+   }
+
+   public void joinedServer() {
+      this.line.joined();
+   }
+
+   /** The server we are on carries what phones say to each other. */
+   public boolean throughServer() {
+      return this.line.ready();
+   }
+
+   private final class LineEvents implements ServerLine.Events {
+      @Override
+      public void note(String from, String note) {
+         JsonObject o = new JsonObject();
+         o.addProperty("s", "note");
+         o.addProperty("from", from);
+         o.addProperty("note", note);
+         try {
+            Comms.this.air.onPage(o);
+         } catch (RuntimeException e) {
+            LOGGER.warn("OSS Phone: bad note through the server", e);
+         }
+      }
+
+      @Override
+      public void nobody(String to, String note) {
+         // An older phone, perhaps, that doesn't know this way.
+         Comms.this.js("pp.airSay", to, note);
+      }
+
+      @Override
+      public void ready(boolean on) {
+         LOGGER.info(on ? "OSS Phone: this server carries for the phones" : "OSS Phone: no server carries for the phones any more");
+         Comms.this.js("pp.relay", on);
+         Comms.this.revision.incrementAndGet();
+      }
+
+      @Override
+      public void up(UUID who) {
+         Comms.this.js("pp.relayUp", id(who));
+      }
+
+      @Override
+      public void down(UUID who) {
+         Comms.this.js("pp.relayDown", id(who));
+      }
+
+      @Override
+      public void gone(UUID who) {
+         Comms.this.js("pp.relayGone", id(who));
+      }
+
+      @Override
+      public void data(UUID who, String json) {
+         Comms.this.js("pp.relayed", id(who), json);
+      }
+
+      @Override
+      public void moved(UUID shown, String note) {
+         try {
+            Comms.this.onMoved(shown, JsonParser.parseString(note).getAsJsonObject());
+         } catch (RuntimeException e) {
+            LOGGER.warn("OSS Phone: the server has a bad note about {}", shown);
+         }
+
+         // Not true, or not to be read: perhaps the old way finds them.
+         Comms.this.js("pp.relayGone", id(shown));
+      }
    }
 
    // ------------------------------------------------------------ the page
@@ -938,8 +1024,14 @@ public final class Comms {
             case "status" -> this.onStatus(o.get("s").getAsString(), o.has("host") ? o.get("host").getAsString() : "");
             case "open" -> {
                if (peer != null) {
-                  this.onOpen(peer);
+                  this.onOpen(peer, o.has("relay") && o.get("relay").getAsBoolean());
                }
+            }
+            case "relayopen" -> this.line.open(uuid(o.get("to").getAsString()));
+            case "relayclose" -> this.line.close(uuid(o.get("to").getAsString()));
+            case "relay" -> {
+               JsonObject d = o.getAsJsonObject("d");
+               this.line.send(uuid(o.get("to").getAsString()), d.toString(), d.has("k") && d.get("k").getAsString().equals("piece"));
             }
             case "unavailable" -> {
                if (peer != null) {
@@ -1013,8 +1105,8 @@ public final class Comms {
       }
    }
 
-   private void onOpen(UUID peer) {
-      Session s = new Session();
+   private void onOpen(UUID peer, boolean relay) {
+      Session s = new Session(relay ? this.line.binding(peer) : "");
       this.sessions.put(peer, s);
       JsonObject hello = new JsonObject();
       hello.addProperty("k", "hello");
@@ -1053,7 +1145,7 @@ public final class Comms {
             }
          }
          case "proof" -> {
-            if (s.theirKey != null && Identity.verify(s.theirKey, d.get("sig").getAsString(), s.nonce, id(peer), this.myId)) {
+            if (s.theirKey != null && Identity.verify(s.theirKey, d.get("sig").getAsString(), s.nonce + s.binding, id(peer), this.myId)) {
                s.proofOk = true;
                this.checkVerified(peer, s);
             } else {
@@ -1166,7 +1258,7 @@ public final class Comms {
       try {
          JsonObject proof = new JsonObject();
          proof.addProperty("k", "proof");
-         proof.addProperty("sig", this.identity.sign(d.get("nonce").getAsString(), this.myId, id(peer)));
+         proof.addProperty("sig", this.identity.sign(d.get("nonce").getAsString() + s.binding, this.myId, id(peer)));
          this.sendData(peer, proof);
       } catch (Exception e) {
          LOGGER.warn("OSS Phone: could not sign", e);
@@ -1648,6 +1740,18 @@ public final class Comms {
    private final class AirHost implements Air.Host {
       @Override
       public void page(String function, Object... args) {
+         switch (function) {
+            case "pp.airStart" -> Comms.this.line.near((String)args[0]);
+            case "pp.airStop" -> Comms.this.line.near(null);
+            case "pp.airSay" -> {
+               if (Comms.this.line.note((String)args[0], (String)args[1])) {
+                  return;
+               }
+            }
+            default -> {
+            }
+         }
+
          Comms.this.js(function, args);
       }
 

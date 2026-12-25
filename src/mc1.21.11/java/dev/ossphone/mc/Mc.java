@@ -38,6 +38,14 @@ public final class Mc {
    private Mc() {
    }
 
+   public static net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry<net.minecraft.network.RegistryFriendlyByteBuf> packetsToServer() {
+      return net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playC2S();
+   }
+
+   public static net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry<net.minecraft.network.RegistryFriendlyByteBuf> packetsToClient() {
+      return net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playS2C();
+   }
+
    public static InputConstants.Type keyboard() {
       return InputConstants.Type.KEYSYM;
    }

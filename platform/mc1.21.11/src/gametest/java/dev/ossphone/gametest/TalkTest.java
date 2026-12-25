@@ -21,10 +21,10 @@ import net.minecraft.world.level.biome.BiomeManager;
  * One half of two games that run at the same time on one computer, of different Minecraft versions (talk.sh starts
  * both): the players write, call and befriend each other, knowing only the ids a server without account checks gave.
  */
-public final class TalkTest extends CallTest {
-   private final String mine = System.getProperty("ossphone.talk", "");
-   private final boolean first = this.mine.equals("PhoneA");
-   private final String theirs = this.first ? "PhoneB" : "PhoneA";
+public class TalkTest extends CallTest {
+   protected final String mine = System.getProperty("ossphone.talk", "");
+   protected final boolean first = this.mine.equals("PhoneA");
+   protected final String theirs = this.first ? "PhoneB" : "PhoneA";
 
    private Identity common;
    private java.nio.file.Path folder;
@@ -69,7 +69,7 @@ public final class TalkTest extends CallTest {
       return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
    }
 
-   private static Field open(String name) {
+   protected static Field open(String name) {
       try {
          Field f = Comms.class.getDeclaredField(name);
          f.setAccessible(true);
@@ -79,7 +79,7 @@ public final class TalkTest extends CallTest {
       }
    }
 
-   private boolean until(int seconds, BooleanSupplier what) {
+   protected boolean until(int seconds, BooleanSupplier what) {
       return this.wait(seconds * 20, () -> this.ctx.computeOnClient(mc -> what.getAsBoolean()));
    }
 
@@ -320,7 +320,7 @@ public final class TalkTest extends CallTest {
    }
 
    /** Tennis is played live: the phones know how far apart they are, and see the other one run. */
-   private void tennis(Comms c, UUID other) {
+   protected void tennis(Comms c, UUID other) {
       dev.ossphone.sport.Sports sports = c.sports();
       this.ctx.runOnClient(mc -> {
          PhoneRenderer.os().setInstalled("sports", true);
@@ -384,7 +384,7 @@ public final class TalkTest extends CallTest {
    }
 
    /** A few shots of pool: each phone works out the other's shots by itself and must come to the very same table. */
-   private void pool(Comms c, UUID other) {
+   protected void pool(Comms c, UUID other) {
       dev.ossphone.pool.Pool pool = c.pool();
       if (this.first) {
          this.ctx.runOnClient(mc -> pool.ask(other));

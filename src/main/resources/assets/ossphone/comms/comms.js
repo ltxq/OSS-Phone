@@ -20,6 +20,10 @@
   let retryTimer = null;
   /** peerId -> { conn, outgoing, verified } */
   const links = new Map();
+  /** The server the game is on carries for us (OSS Link): links go through the game, not from computer to computer. */
+  let relayOn = false;
+  const relayed = new Map(); // peerId -> what stands in for PeerJS's DataConnection
+  let net = { s: 'connecting', host: '' };
   let call = null;          // the MediaConnection in progress
   let answering = null;     // the one that was answered, until the microphone is open
   let placed = 0;           // counts the calls that were placed or ended, to tell a call from the one before it
@@ -42,6 +46,12 @@
   let pattern = null;
   let frameBusy = false;
 
+  /** What the game shows: with the server's help everything but calls works without the signaling server too. */
+  function status(s, host, detail) {
+    if (s) net = { s, host, detail };
+    toGame(relayOn && net.s !== 'online' ? { t: 'status', s: 'online', host: 'this server' } : { t: 'status', ...net });
+  }
+
   // ------------------------------------------------------------ signaling server
 
   function connect() {
@@ -49,20 +59,20 @@
     if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
     const hosts = cfg.hosts && cfg.hosts.length ? cfg.hosts : [{ host: '0.peerjs.com', port: 443, secure: true, path: '/' }];
     const h = hosts[hostIndex % hosts.length];
-    toGame({ t: 'status', s: 'connecting', host: h.host });
+    status('connecting', h.host);
     const p = new Peer(cfg.id, {
       host: h.host, port: h.port, secure: h.secure, path: h.path || '/', key: h.key || 'peerjs',
       config: { iceServers: cfg.iceServers }, debug: 1,
     });
     peer = p;
     let wasOpen = false;
-    p.on('open', () => { if (p !== peer) return; wasOpen = true; backoff = 2000; toGame({ t: 'status', s: 'online', host: h.host }); });
+    p.on('open', () => { if (p !== peer) return; wasOpen = true; backoff = 2000; status('online', h.host); });
     p.on('connection', (conn) => { if (p === peer) adopt(conn, false); });
     p.on('call', (mc) => { if (p === peer) ring(mc); });
     p.on('disconnected', () => {
       // Only a link that worked drops this way; a failed first connect comes as an error.
       if (p !== peer || p.destroyed || !wasOpen) return;
-      toGame({ t: 'status', s: 'connecting', host: h.host });
+      status('connecting', h.host);
       later(() => { if (p === peer && !p.destroyed) p.reconnect(); });
     });
     p.on('error', (err) => {
@@ -82,9 +92,9 @@
         return;
       }
       if (type === 'unavailable-id') {
-        toGame({ t: 'status', s: 'idtaken', host: h.host });
+        status('idtaken', h.host);
       } else {
-        toGame({ t: 'status', s: 'offline', host: h.host, detail: String(type || err) });
+        status('offline', h.host, String(type || err));
         hostIndex++;
       }
       later(connect);
@@ -101,11 +111,37 @@
   // ------------------------------------------------------------ data links
 
   function open(id) {
-    if (!peer || peer.destroyed || !peer.open) return;
     const l = links.get(id);
     if (l && (l.conn.open || l.pending)) return;
+    if (!relayOn) { direct(id); return; }
+    adopt(relayConn(id), true);
+    toGame({ t: 'relayopen', to: id });
+  }
+
+  /** From computer to computer. */
+  function direct(id) {
+    if (!peer || peer.destroyed || !peer.open) return;
     const conn = peer.connect(id, { reliable: true, serialization: 'json' });
     adopt(conn, true);
+  }
+
+  /** A link through the server, for the rest of this page like any other. The game does the encryption. */
+  function relayConn(id) {
+    const on = { open: [], data: [], close: [], error: [] };
+    const conn = {
+      peer: id, open: false, relay: true,
+      on(what, f) { on[what].push(f); },
+      fire(what, x) { on[what].forEach((f) => f(x)); },
+      send(d) { if (conn.open) toGame({ t: 'relay', to: id, d }); },
+      up() { conn.open = true; conn.fire('open'); },
+      close() {
+        if (relayed.get(id) === conn) { relayed.delete(id); toGame({ t: 'relayclose', to: id }); }
+        conn.lost();
+      },
+      lost() { if (conn.open) { conn.open = false; conn.fire('close'); } },
+    };
+    relayed.set(id, conn);
+    return conn;
   }
 
   function adopt(conn, outgoing) {
@@ -127,8 +163,8 @@
       if (links.get(id) !== link) return;
       clearTimeout(link.timer);
       link.pending = false;
-      quicken(id, link);
-      toGame({ t: 'open', peer: id });
+      if (!conn.relay) quicken(id, link);
+      toGame({ t: 'open', peer: id, relay: !!conn.relay });
     });
     conn.on('data', (d) => {
       if (links.get(id) !== link || !d || typeof d !== 'object') return;
@@ -988,6 +1024,7 @@
     airStop();
     airId = id;
     airWait = 2000;
+    if (relayOn) toGame({ t: 'air', s: 'on', id });
     airConnect();
   }
 
@@ -1031,7 +1068,7 @@
     airPeer = p;
     const again = () => {
       if (p !== airPeer) return;
-      toGame({ t: 'air', s: 'off' });
+      if (!relayOn) toGame({ t: 'air', s: 'off' });
       airPeer = null;
       try { p.destroy(); } catch (e) {}
       clearTimeout(airTimer);
@@ -1058,7 +1095,7 @@
 
   function airSay(to, note) {
     const p = airPeer;
-    if (!p || !p.open) return;
+    if (!p || !p.open) { toGame({ t: 'air', s: 'nobody', from: to }); return; }
     const conn = p.connect(to, { metadata: { air: note }, serialization: 'json' });
     if (!conn) return;
     conn.on('error', () => {});
@@ -1173,8 +1210,55 @@
       if (callTo === to && l && l.verified && l.conn.open) startCall(to, callVideo);
       else open(to);
     },
+    /** The server carries for us from now on, or no longer does. */
+    relay(on) {
+      relayOn = on;
+      status();
+      if (airId) toGame({ t: 'air', s: on || (airPeer && airPeer.open) ? 'on' : 'off', id: airId });
+      if (!on) return;
+      // Who is here as well is moved over; the old link stays until the new one is there.
+      for (const [id, l] of links) if (l.conn.open && !l.conn.relay && id !== callPeer) toGame({ t: 'relayopen', to: id });
+    },
+    relayUp(id) {
+      const l = links.get(id);
+      if (l && l.conn.relay && relayed.get(id) === l.conn) { if (!l.conn.open) l.conn.up(); return; }
+      const conn = relayConn(id);
+      adopt(conn, false);
+      const now = links.get(id);
+      if (now && now.conn === conn) conn.up();
+    },
+    relayDown(id) {
+      const conn = relayed.get(id);
+      relayed.delete(id);
+      if (conn) conn.lost();
+    },
+    /** They are not on this server, or have no phone there. */
+    relayGone(id) {
+      const conn = relayed.get(id);
+      relayed.delete(id);
+      const l = links.get(id);
+      if (!conn || !l || l.conn !== conn) return;
+      clearTimeout(l.timer);
+      links.delete(id);
+      conn.open = false;
+      direct(id);
+      if (!links.has(id)) {
+        toGame({ t: 'unavailable', peer: id });
+        if (callTo === id) { callTo = null; ended(id, 'offline'); }
+      }
+    },
+    relayed(id, s) {
+      const conn = relayed.get(id);
+      let d;
+      try { d = JSON.parse(s); } catch (e) { return; }
+      if (conn && conn.open) conn.fire('data', d);
+    },
     start(c) {
       aliasStop();
+      // The game has said goodbye on the server already.
+      const old = [...relayed.values()];
+      relayed.clear();
+      old.forEach((conn) => { clearTimeout((links.get(conn.peer) || {}).timer); links.delete(conn.peer); });
       cfg = c;
       hostIndex = 0;
       backoff = 2000;

@@ -42,6 +42,14 @@ public final class Mc {
    private Mc() {
    }
 
+   public static net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry<net.minecraft.network.RegistryFriendlyByteBuf> packetsToServer() {
+      return net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.serverboundPlay();
+   }
+
+   public static net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry<net.minecraft.network.RegistryFriendlyByteBuf> packetsToClient() {
+      return net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundPlay();
+   }
+
    public static InputConstants.Type keyboard() {
       return InputConstants.Type.KEYSYM;
    }

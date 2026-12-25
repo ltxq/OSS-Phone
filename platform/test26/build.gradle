@@ -26,6 +26,8 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric}"
     implementation files(new File(root, "build/ossphone-${baseVersion}+mc${mc}.jar"))
+    // OSS Link, for a world that carries for the phones (talk-server.sh).
+    if (System.getenv('LINK')) runtimeOnly files(System.getenv('LINK'))
 }
 
 // A few names differ from 1.21.11.

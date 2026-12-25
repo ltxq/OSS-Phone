@@ -1,0 +1,80 @@
+package dev.ossphone.game;
+
+import dev.ossphone.comms.ServerLine;
+import dev.ossphone.mc.Mc;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+
+/** The channel of OSS Link, a mod or plugin that a server may have. Without it none of this does anything. */
+public final class ServerWire {
+   private static final CustomPacketPayload.Type<CustomPacketPayload> TYPE = new CustomPacketPayload.Type<>(Identifier.parse(ServerLine.CHANNEL));
+
+   /** OSS Link in the same game (a world opened to friends) has a class like this one: both take whatever gives bytes. */
+   private record Bytes(byte[] data) implements CustomPacketPayload, Supplier<byte[]> {
+      @Override
+      public byte[] get() {
+         return this.data;
+      }
+
+      @Override
+      public Type<CustomPacketPayload> type() {
+         return TYPE;
+      }
+   }
+
+   private static final StreamCodec<FriendlyByteBuf, CustomPacketPayload> CODEC = new StreamCodec<>() {
+      @Override
+      public CustomPacketPayload decode(FriendlyByteBuf buf) {
+         byte[] b = new byte[buf.readableBytes()];
+         buf.readBytes(b);
+         return new Bytes(b);
+      }
+
+      @Override
+      public void encode(FriendlyByteBuf buf, CustomPacketPayload p) {
+         buf.writeBytes((byte[])((Supplier<?>)p).get());
+      }
+   };
+
+   private ServerWire() {
+   }
+
+   /** Once, when the game starts. */
+   public static void register(Consumer<byte[]> came, Runnable joined) {
+      register(Mc.packetsToServer());
+      register(Mc.packetsToClient());
+      ClientPlayNetworking.registerGlobalReceiver(TYPE, (p, context) -> came.accept((byte[])((Supplier<?>)p).get()));
+      ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> joined.run());
+   }
+
+   private static void register(PayloadTypeRegistry<RegistryFriendlyByteBuf> kind) {
+      try {
+         kind.register(TYPE, CODEC);
+      } catch (IllegalArgumentException e) {
+         // OSS Link is in this game too and was first.
+      }
+   }
+
+   /** The server we are on has it. */
+   public static boolean here(Minecraft mc) {
+      return mc.player != null && mc.getConnection() != null && ClientPlayNetworking.canSend(TYPE);
+   }
+
+   /** From any thread. */
+   public static void send(byte[] frame) {
+      try {
+         ClientPlayNetworking.send(new Bytes(frame));
+      } catch (IllegalStateException e) {
+         // Just left the server.
+      }
+   }
+}

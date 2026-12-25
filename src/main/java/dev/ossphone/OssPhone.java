@@ -58,6 +58,7 @@ public final class OssPhone implements ClientModInitializer {
       Device.set(DEVICE);
       dev.ossphone.os.icons.AppIcons.warm();
       ClientTickEvents.END_CLIENT_TICK.register(OssPhone::tick);
+      dev.ossphone.game.ServerWire.register(b -> dev.ossphone.comms.Comms.get().fromServer(b), () -> dev.ossphone.comms.Comms.get().joinedServer());
       Runtime.getRuntime().addShutdownHook(new Thread(() -> TikTokApp.get().shutdown(), "ossphone-shutdown"));
       Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.youtube.MeTube.get().shutdown(), "ossphone-metube-shutdown"));
       Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.music.MusicPlayer.get().close(), "ossphone-music-shutdown"));
