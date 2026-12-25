@@ -21,6 +21,8 @@
   /** peerId -> { conn, outgoing, verified } */
   const links = new Map();
   let call = null;          // the MediaConnection in progress
+  let answering = null;     // the one that was answered, until the microphone is open
+  let placed = 0;           // counts the calls that were placed or ended, to tell a call from the one before it
   let callPeer = null;
   let incoming = null;      // a ringing MediaConnection not answered yet
   let callTo = null;        // a call waiting for the link to be verified
@@ -824,17 +826,23 @@
 
   async function startCall(id, video) {
     callTo = null;
+    const mine = ++placed;
     try {
       camOn = !!video;
       const stream = await media();
-      if (callPeer !== id) return; // hung up meanwhile
+      if (placed !== mine || callPeer !== id) { unused(); return; } // hung up meanwhile
       const mc = peer.call(id, stream, { metadata: { video: !!video }, sdpTransform: clearVoice });
       if (!mc) throw new Error('not online');
       watch(mc, id);
     } catch (e) {
       log('call: ' + e);
-      if (callPeer === id) ended(id, 'error');
+      if (placed === mine && callPeer === id) ended(id, 'error');
     }
+  }
+
+  /** The microphone opened too late, for a call that is over: let go of it, unless the next one has it already. */
+  function unused() {
+    if (!callPeer && !call) stopMic();
   }
 
   function dropEarly() {
@@ -863,7 +871,10 @@
     callPeer = id;
     // The game rings: with one of its own sounds, which the player picks in Settings.
     toGame({ t: 'incoming', peer: id, video: !!(mc.metadata && mc.metadata.video) });
-    mc.on('close', () => { if (incoming === mc) { incoming = null; ended(id, 'missed'); } });
+    mc.on('close', () => {
+      if (incoming === mc) { incoming = null; ended(id, 'missed'); }
+      else if (answering === mc) ended(id, 'hangup');
+    });
   }
 
   /**
@@ -910,11 +921,13 @@
   }
 
   function ended(id, reason) {
-    const mc = call;
+    const old = [call, answering];
     call = null;
+    answering = null;
     callPeer = null;
     callTo = null;
-    if (mc) { try { mc.close(); } catch (e) {} }
+    placed++;
+    for (const mc of old) if (mc) { try { mc.close(); } catch (e) {} }
     const el = document.getElementById('remote');
     if (el) el.srcObject = null;
     voice().srcObject = null;
@@ -1193,21 +1206,25 @@
       const mc = incoming;
       if (!mc) return;
       incoming = null;
+      answering = mc;
       sound(null);
       try {
         camOn = !!video;
         const stream = await media();
+        if (answering !== mc) { unused(); return; } // hung up meanwhile
+        answering = null;
         watch(mc, mc.peer);
         mc.answer(stream, { sdpTransform: clearVoice });
       } catch (e) {
         log('answer: ' + e);
+        if (answering !== mc && call !== mc) return;
         // They would go on ringing.
         sendTo(mc.peer, { k: 'hangup' });
         ended(mc.peer, 'error');
       }
     },
     hangup() {
-      const id = callPeer;
+      const id = callPeer || (call && call.peer);
       if (!id) return;
       if (incoming) { sendTo(id, { k: 'decline' }); try { incoming.close(); } catch (e) {} incoming = null; }
       else sendTo(id, { k: 'hangup' });

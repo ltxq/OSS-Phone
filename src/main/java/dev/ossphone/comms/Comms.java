@@ -236,7 +236,14 @@ public final class Comms {
       this.pumpVideo();
       if (this.call == CallState.OUTGOING && now - this.callBegan > NO_ANSWER_MS) {
          this.say("No answer");
-         this.js("pp.hangup");
+         this.hangUp();
+      }
+
+      long hung = this.hungUpAt;
+      if (hung != 0L && now - hung > HANG_UP_MS) {
+         // The page does not answer: hanging up works all the same.
+         LOGGER.warn("OSS Phone: the call page did not end the call");
+         this.endCall("local");
       }
    }
 
@@ -922,6 +929,8 @@ public final class Comms {
          UUID peer = o.has("peer") ? uuid(o.get("peer").getAsString()) : null;
          switch (t) {
             case "ready" -> {
+               // A page that starts anew knows nothing of a call the old one had.
+               this.endCall("hangup");
                this.sendStart();
                this.air.pageReady();
             }
@@ -1459,6 +1468,7 @@ public final class Comms {
    private void onIncoming(UUID peer) {
       // First of all: from RINGING on the game thread rings.
       this.hushed = dev.ossphone.game.Quiet.hushes(peer);
+      this.hungUpAt = 0L;
       this.call = CallState.RINGING;
       this.callPeer = peer;
       this.callOut = false;
@@ -1481,9 +1491,19 @@ public final class Comms {
 
    private void onCallState(UUID peer, String state, String reason) {
       switch (state) {
-         case "outgoing" -> this.call = CallState.OUTGOING;
+         case "outgoing" -> {
+         }
          case "active" -> {
-            this.call = CallState.ACTIVE;
+            synchronized (this.callLock) {
+               if (this.call == CallState.IDLE) {
+                  // It is over for the player already.
+                  this.js("pp.hangup");
+                  return;
+               }
+
+               this.call = CallState.ACTIVE;
+            }
+
             this.callStart = System.currentTimeMillis();
             // Connected: give the mouse and keys back to the game. The phone stays up showing the call.
             Minecraft mc = Minecraft.getInstance();
@@ -1493,55 +1513,68 @@ public final class Comms {
                }
             });
          }
-         case "ended" -> {
-            CallState was = this.call;
-            if (was == CallState.IDLE) {
-               return;
-            }
-
-            if (this.raisedForCall) {
-               this.raisedForCall = false;
-               Minecraft game = Minecraft.getInstance();
-               game.execute(() -> {
-                  // It only came up for this call: down again, unless it is being used by now.
-                  if (!(Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen)) {
-                     PhoneRenderer.state().putAway();
-                  }
-               });
-            }
-
-            int secs = was == CallState.ACTIVE ? (int)((System.currentTimeMillis() - this.callStart) / 1000L) : 0;
-            boolean missed = !this.callOut && was == CallState.RINGING && !reason.equals("local");
-            this.store.logCall(peer, this.callOut, secs, missed, this.callVideo);
-            this.call = CallState.IDLE;
-            this.callPeer = null;
-            this.muted = false;
-            this.camOn = false;
-            this.remoteCam = false;
-            this.frontCam = true;
-            this.lastSent = null;
-            this.localPreview = null;
-            if (missed) {
-               this.notifyPhone("phone", this.store.name(peer), "Missed call");
-            }
-
-            String why = switch (reason) {
-               case "offline" -> "Not available right now";
-               case "busy" -> "Busy";
-               case "decline" -> "Declined";
-               case "ice" -> this.config.turnUrl.isBlank()
-                  ? "This network can't connect directly — add a TURN server in Phone ▸ Network"
-                  : "Couldn't connect (check the TURN server)";
-               case "mic" -> "Microphone unavailable";
-               case "error" -> "Call failed";
-               case "missed" -> "Missed call";
-               default -> "Call ended";
-            };
-            if (this.notice == null || System.currentTimeMillis() - this.noticeAt > 1000L) {
-               this.say(why);
-            }
-         }
+         case "ended" -> this.endCall(reason);
          default -> {
+         }
+      }
+   }
+
+   private final Object callLock = new Object();
+   /** When the player hung up, while the page has not said yet that it is over; else 0. */
+   private volatile long hungUpAt;
+   /** How long the page may take to end a call. */
+   private static final long HANG_UP_MS = 1500L;
+
+   /** Whatever call there is, is over. */
+   private void endCall(String reason) {
+      synchronized (this.callLock) {
+         CallState was = this.call;
+         UUID peer = this.callPeer;
+         this.hungUpAt = 0L;
+         if (was == CallState.IDLE) {
+            return;
+         }
+
+         if (this.raisedForCall) {
+            this.raisedForCall = false;
+            Minecraft game = Minecraft.getInstance();
+            game.execute(() -> {
+               // It only came up for this call: down again, unless it is being used by now.
+               if (!(Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen)) {
+                  PhoneRenderer.state().putAway();
+               }
+            });
+         }
+
+         int secs = was == CallState.ACTIVE ? (int)((System.currentTimeMillis() - this.callStart) / 1000L) : 0;
+         boolean missed = !this.callOut && was == CallState.RINGING && !reason.equals("local");
+         this.store.logCall(peer, this.callOut, secs, missed, this.callVideo);
+         this.call = CallState.IDLE;
+         this.callPeer = null;
+         this.muted = false;
+         this.camOn = false;
+         this.remoteCam = false;
+         this.frontCam = true;
+         this.lastSent = null;
+         this.localPreview = null;
+         if (missed) {
+            this.notifyPhone("phone", this.store.name(peer), "Missed call");
+         }
+
+         String why = switch (reason) {
+            case "offline" -> "Not available right now";
+            case "busy" -> "Busy";
+            case "decline" -> "Declined";
+            case "ice" -> this.config.turnUrl.isBlank()
+               ? "This network can't connect directly — add a TURN server in Phone ▸ Network"
+               : "Couldn't connect (check the TURN server)";
+            case "mic" -> "Microphone unavailable";
+            case "error" -> "Call failed";
+            case "missed" -> "Missed call";
+            default -> "Call ended";
+         };
+         if (this.notice == null || System.currentTimeMillis() - this.noticeAt > 1000L) {
+            this.say(why);
          }
       }
    }
@@ -1890,6 +1923,7 @@ public final class Comms {
       this.callVideo = video;
       this.remoteCam = false;
       this.frontCam = true;
+      this.hungUpAt = 0L;
       this.call = CallState.OUTGOING;
       this.revision.incrementAndGet();
       this.js("pp.call", this.at(id), video);
@@ -1903,9 +1937,17 @@ public final class Comms {
    }
 
    public void hangUp() {
-      if (this.call != CallState.IDLE) {
-         this.js("pp.hangup");
+      synchronized (this.callLock) {
+         if (this.call == CallState.IDLE) {
+            return;
+         }
+
+         if (this.hungUpAt == 0L) {
+            this.hungUpAt = System.currentTimeMillis();
+         }
       }
+
+      this.js("pp.hangup");
    }
 
    // ------------------------------------------------------------ video
