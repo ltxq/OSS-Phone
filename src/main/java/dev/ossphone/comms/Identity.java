@@ -28,7 +28,7 @@ import java.util.UUID;
 
 /**
  * This player's Ed25519 key, made on first use and kept in identity.json. Each link is checked both ways: the other
- * side signs our random nonce (with both ids, so a proof can't be replayed elsewhere) and we check it against the key
+ * side signs our random nonce (with both ids, so a proof can't be replayed elsewhere, and with the link's certificates, so it can't be passed on) and we check it against the key
  * we saved for that contact the first time (trust on first use, like SSH).
  */
 public final class Identity {
@@ -165,6 +165,41 @@ public final class Identity {
       return HexFormat.of().formatHex(b);
    }
 
+   private static final String LINK = "link-";
+
+   /**
+    * The question of a phone that wants the proof made for this very link (see {@link #signLink}). A phone that knows
+    * such questions never answers one in the old way, so nobody in between can have it fall back to that.
+    */
+   static String linkNonce() {
+      return LINK + nonce();
+   }
+
+   static boolean linked(String nonce) {
+      return nonce.startsWith(LINK);
+   }
+
+   /** With the certificates both ends of the encrypted link see: passed on over another link it is worth nothing. */
+   private static String linkText(String nonce, String signer, String verifier, String signerPrint, String verifierPrint) {
+      return "ossphone-link|" + nonce + "|" + signer + "|" + verifier + "|" + signerPrint + "|" + verifierPrint;
+   }
+
+   String signLink(String nonce, String me, String them, String myPrint, String theirPrint) throws Exception {
+      if (!known(myPrint) || !known(theirPrint)) {
+         throw new java.security.GeneralSecurityException("the link's certificates are not known");
+      }
+
+      return this.signText(linkText(nonce, me, them, myPrint, theirPrint));
+   }
+
+   static boolean verifyLink(String publicKey, String signature, String nonce, String signer, String verifier, String signerPrint, String verifierPrint) {
+      return known(signerPrint) && known(verifierPrint) && verifyText(publicKey, signature, linkText(nonce, signer, verifier, signerPrint, verifierPrint));
+   }
+
+   private static boolean known(String print) {
+      return print != null && !print.isEmpty();
+   }
+
    /** What is signed to prove a key. The "pocketphone" tag is from the mod's old name; changing it would break calls with older versions. */
    private static byte[] proofText(String nonce, String signer, String verifier) {
       return ("pocketphone-proof|" + nonce + "|" + signer + "|" + verifier).getBytes(StandardCharsets.UTF_8);
@@ -172,6 +207,10 @@ public final class Identity {
 
    /** Signs a nonce the other side sent: proves we hold the key for {@code me}. */
    String sign(String nonce, String me, String them) throws Exception {
+      if (linked(nonce)) {
+         throw new java.security.GeneralSecurityException("asks for the proof of a link");
+      }
+
       Signature s = Signature.getInstance("Ed25519");
       s.initSign(this.secret);
       s.update(proofText(nonce, me, them));

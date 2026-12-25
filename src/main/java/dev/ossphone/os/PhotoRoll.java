@@ -185,9 +185,7 @@ public final class PhotoRoll {
    public static synchronized void favourite(Path p, boolean on) {
       if (on ? loved().add(p.getFileName().toString()) : loved().remove(p.getFileName().toString())) {
          try {
-            Path f = Device.get().dataDir().resolve("favourite_photos.txt");
-            Files.createDirectories(f.getParent());
-            Files.write(f, loved());
+            dev.ossphone.SafeFile.write(Device.get().dataDir().resolve("favourite_photos.txt"), String.join("\n", loved()));
          } catch (IOException e) {
             Comms.LOGGER.warn("OSS Phone: could not save the favourites", e);
          }

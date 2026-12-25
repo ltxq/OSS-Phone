@@ -2,8 +2,8 @@ package dev.ossphone.os;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.ossphone.SafeFile;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -84,6 +84,25 @@ public final class Reminders {
          };
       }
 
+      /** The day of the one it is time to tell of now, or null: from so long before until half an hour after it began. */
+      public LocalDate due(LocalDateTime now) {
+         if (this.before < 0) {
+            return null;
+         }
+
+         LocalDate last = now.plusMinutes(this.before).toLocalDate();
+         // Today's too, if the game was not open when it was to be told.
+         for (LocalDate d = now.toLocalDate(); !d.isAfter(last); d = d.plusDays(1)) {
+            LocalDateTime when = d.atTime(this.at < 0 ? LocalTime.of(9, 0) : LocalTime.of(this.at / 60, this.at % 60));
+            LocalDateTime over = this.at < 0 ? d.plusDays(1).atStartOfDay() : when.plusMinutes(30);
+            if (this.on(d) && !now.isBefore(when.minusMinutes(this.before)) && now.isBefore(over)) {
+               return d;
+            }
+         }
+
+         return null;
+      }
+
       public String time() {
          return this.at < 0 ? "All day" : String.format(Locale.ROOT, "%02d:%02d", this.at / 60, this.at % 60);
       }
@@ -118,13 +137,7 @@ public final class Reminders {
 
    private static synchronized Book book() {
       if (book == null) {
-         try {
-            Path f = file();
-            book = Files.exists(f) ? GSON.fromJson(Files.readString(f), Book.class) : null;
-         } catch (IOException | RuntimeException e) {
-            book = null;
-         }
-
+         book = SafeFile.read(file(), s -> GSON.fromJson(s, Book.class));
          if (book == null) {
             book = new Book();
          }
@@ -159,9 +172,7 @@ public final class Reminders {
    public static synchronized void save() {
       revision++;
       try {
-         Path f = file();
-         Files.createDirectories(f.getParent());
-         Files.writeString(f, GSON.toJson(book()));
+         SafeFile.write(file(), GSON.toJson(book()));
       } catch (IOException | RuntimeException e) {
          // Kept until the game ends, then.
       }
@@ -234,18 +245,8 @@ public final class Reminders {
       before = world;
       beforeIn = in;
       for (Event e : b.events) {
-         if (e.before < 0) {
-            continue;
-         }
-
-         // The one of today, or of tomorrow if it is told that early.
-         LocalDate day = at.plusMinutes(e.before).toLocalDate();
-         if (!e.on(day) || e.told == day.toEpochDay()) {
-            continue;
-         }
-
-         LocalDateTime when = day.atTime(e.at < 0 ? LocalTime.of(9, 0) : LocalTime.of(e.at / 60, e.at % 60));
-         if (!at.isBefore(when.minusMinutes(e.before)) && at.isBefore(e.at < 0 ? day.plusDays(1).atStartOfDay() : when.plusMinutes(30))) {
+         LocalDate day = e.due(at);
+         if (day != null && e.told != day.toEpochDay()) {
             e.told = day.toEpochDay();
             changed = true;
             String said = day.equals(at.toLocalDate()) ? "Today" : "Tomorrow";

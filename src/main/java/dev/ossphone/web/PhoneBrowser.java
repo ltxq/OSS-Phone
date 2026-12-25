@@ -152,13 +152,7 @@ public final class PhoneBrowser {
          return;
       }
 
-      Kept k = null;
-      try {
-         k = Files.exists(keptFile()) ? GSON.fromJson(Files.readString(keptFile()), Kept.class) : null;
-      } catch (IOException | RuntimeException e) {
-         LOGGER.warn("Could not read the tabs");
-      }
-
+      Kept k = dev.ossphone.SafeFile.read(keptFile(), s -> GSON.fromJson(s, Kept.class));
       this.tabs = new ArrayList<>();
       this.visits = new ArrayList<>();
       if (k != null && k.tabs != null) {
@@ -186,8 +180,7 @@ public final class PhoneBrowser {
 
       k.visits = this.visits;
       try {
-         Files.createDirectories(keptFile().getParent());
-         Files.writeString(keptFile(), GSON.toJson(k));
+         dev.ossphone.SafeFile.write(keptFile(), GSON.toJson(k));
       } catch (IOException | RuntimeException e) {
          LOGGER.warn("Could not save the tabs");
       }
@@ -437,16 +430,9 @@ public final class PhoneBrowser {
    public synchronized List<Bookmark> bookmarks() {
       if (this.bookmarks == null) {
          this.bookmarks = new ArrayList<>();
-         try {
-            if (Files.exists(file())) {
-               List<Bookmark> saved = GSON.fromJson(Files.readString(file()), new TypeToken<List<Bookmark>>() {
-               }.getType());
-               if (saved != null) {
-                  saved.stream().filter(b -> b != null && b.url() != null && b.title() != null && Schemes.allowed(b.url())).forEach(this.bookmarks::add);
-               }
-            }
-         } catch (IOException | RuntimeException e) {
-            LOGGER.warn("Could not read the bookmarks");
+         List<Bookmark> saved = dev.ossphone.SafeFile.read(file(), s -> GSON.fromJson(s, new TypeToken<List<Bookmark>>() {}));
+         if (saved != null) {
+            saved.stream().filter(b -> b != null && b.url() != null && b.title() != null && Schemes.allowed(b.url())).forEach(this.bookmarks::add);
          }
       }
 
@@ -464,8 +450,7 @@ public final class PhoneBrowser {
       }
 
       try {
-         Files.createDirectories(file().getParent());
-         Files.writeString(file(), GSON.toJson(this.bookmarks));
+         dev.ossphone.SafeFile.write(file(), GSON.toJson(this.bookmarks));
       } catch (IOException | RuntimeException e) {
          LOGGER.warn("Could not save the bookmarks");
       }
