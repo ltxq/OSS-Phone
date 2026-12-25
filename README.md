@@ -112,6 +112,9 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 ### Calls and chat
 - Peer-to-peer WebRTC through a hidden headless Chrome/Edge page, using the free public PeerJS server
   (`0.peerjs.com`) only to find each other, plus Google STUN. No account and no paid server.
+- On a Minecraft server that has [OSS Link](https://github.com/ltxq/OSS-Link), messages, pictures, friends, Air's list
+  and games with friends go through that server instead, encrypted between the two phones (Air's short notes are only
+  signed). The voice and picture of calls, and files sent with Air, still go peer to peer.
 - Each player has an Ed25519 key, the same in every game folder of the computer (`OssPhone/Keys` beside the browser data,
   copied to `<minecraft>/ossphone/comms/identity.json`), so playing another Minecraft version is not a new phone to friends. Contacts are trusted on first
   use; if a contact's key changes, the phone warns you and stops talking to them until you trust the new key.
