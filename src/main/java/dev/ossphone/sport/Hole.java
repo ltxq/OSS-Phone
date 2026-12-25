@@ -579,6 +579,17 @@ public final class Hole implements Land.Shape {
       }
    }
 
+   /** Nobody plays: lets go of all of them. */
+   public static void rest() {
+      List<Hole> all;
+      synchronized (PAINTED) {
+         all = List.copyOf(PAINTED);
+         PAINTED.clear();
+      }
+
+      all.forEach(Hole::forget);
+   }
+
    private synchronized void forget() {
       this.land = null;
       this.making = null;

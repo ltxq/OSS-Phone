@@ -136,6 +136,7 @@ public final class PhotoTest extends CallTest {
          this.check("Air makes " + Files.size(big) / 1024 + " KB into " + air.length / 1024 + " KB", air.length < Files.size(big) / 2);
          this.check("and it is a picture for the other phone", this.ctx.computeOnClient(mc -> AirInbox.keep(null, null, AirItem.Kind.PHOTO, air, "Alex")));
 
+         dev.ossphone.comms.Comms.get().wake();
          this.check("the phone is online", this.wait(400, () -> Comms.get().net() == Comms.Net.ONLINE));
          this.ctx.runOnClient(mc -> {
             WebEngine engine = (WebEngine)field(Comms.class, Comms.get(), "engine");

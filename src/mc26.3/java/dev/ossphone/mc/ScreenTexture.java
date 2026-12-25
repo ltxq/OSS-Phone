@@ -18,9 +18,11 @@ public final class ScreenTexture extends AbstractTexture {
       this.mips = mips;
    }
 
-   public void upload(int width, int height, NativeImage[] levels) {
+   /** {@code runs}: the rows that changed (first, after the last, and so on). A new texture gets all of them. */
+   public void upload(int width, int height, NativeImage[] levels, int[] runs) {
       GpuDevice device = RenderSystem.getDevice();
-      if (this.texture == null || this.w != width || this.h != height) {
+      boolean fresh = this.texture == null || this.w != width || this.h != height;
+      if (fresh) {
          this.releaseTextures();
          this.w = width;
          this.h = height;
@@ -31,8 +33,20 @@ public final class ScreenTexture extends AbstractTexture {
          this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true);
       }
 
+      if (fresh) {
+         runs = new int[]{0, height};
+      }
+
       for (int i = 0; i < this.mips; i++) {
-         device.createCommandEncoder().writeToTexture(this.texture, levels[i], i, 0, 0, 0);
+         NativeImage img = levels[i];
+         for (int r = 0; r < runs.length; r += 2) {
+            int from = runs[r] >> i;
+            int to = dev.ossphone.render.ScreenCanvas.levelEnd(runs[r + 1], height, img.getHeight(), i);
+            if (to > from) {
+               java.nio.ByteBuffer rows = org.lwjgl.system.MemoryUtil.memByteBuffer(img.getPointer() + (long)from * img.getWidth() * 4L, (to - from) * img.getWidth() * 4);
+               device.createCommandEncoder().writeToTexture(this.texture, rows, i, 0, 0, from, img.getWidth(), to - from);
+            }
+         }
       }
    }
 }

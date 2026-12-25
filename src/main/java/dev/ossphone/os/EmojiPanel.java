@@ -42,6 +42,15 @@ public final class EmojiPanel {
       this.scroll -= (float)amount * 60.0F;
    }
 
+   private float listTop;
+
+   /** Which of them is under the mouse. */
+   public int hover(float mx, float my) {
+      float cell = (PhoneOS.W - 20.0F) / COLS;
+      int column = (int)Math.floor((mx - 10.0F) / cell);
+      return my < this.listTop || column < 0 || column >= COLS ? 0 : 1 + (int)Math.floor((my - this.listTop + this.scroll) / cell) * COLS + column;
+   }
+
    public void render(Graphics2D g, PhoneOS os, Hits hits, float mx, float my, float top, Consumer<String> pick) {
       g.setColor(Ui.shade(0xFFEEEFF3, 0xFF1C1C1E));
       g.fillRect(0, (int)top, PhoneOS.W, PhoneOS.H - (int)top);
@@ -65,6 +74,7 @@ public final class EmojiPanel {
       }
 
       float listTop = top + 58.0F;
+      this.listTop = listTop;
       float listEnd = PhoneOS.HOME_BAR_ZONE - 4.0F;
       float cell = (PhoneOS.W - 20.0F) / COLS;
       List<String> all = this.shown();

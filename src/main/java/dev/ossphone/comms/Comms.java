@@ -167,9 +167,19 @@ public final class Comms {
 
    /** Client tick: starts once a world is open, then keeps going (calls and messages arrive in menus too). */
    public void tick(Minecraft mc) {
-      if (this.engine == null) {
+      if (this.store == null) {
          if (mc.player != null && this.net == Net.OFF) {
             this.start(mc);
+         }
+
+         return;
+      }
+
+      dev.ossphone.game.Quiet.tick(mc);
+      dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body(), n.with()));
+      if (this.engine == null) {
+         if (this.net == Net.OFF && mc.player != null && this.needed(mc)) {
+            this.connect();
          }
 
          return;
@@ -202,8 +212,6 @@ public final class Comms {
       }
 
       this.tickGames();
-      dev.ossphone.game.Quiet.tick(mc);
-      dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body(), n.with()));
 
       if (this.airTicks % 100 == 0) {
          this.sessions.forEach(this::checkAccount);
@@ -250,6 +258,34 @@ public final class Comms {
             }
          });
       }
+   }
+
+   private volatile boolean woken;
+
+   /** Asks for the connection now. */
+   public void wake() {
+      this.woken = true;
+   }
+
+   /**
+    * The hidden browser takes some 180 MB, so it waits until somebody could need it: the phone was taken out, there are
+    * friends who may call, or somebody is near (to see each other's phones).
+    */
+   private boolean needed(Minecraft mc) {
+      if (this.woken || PhoneRenderer.state().held()) {
+         return true;
+      }
+
+      if (++this.airTicks % 20 != 0) {
+         return false;
+      }
+
+      if (!this.store.contacts().isEmpty() || !this.store.waiting().isEmpty()) {
+         return true;
+      }
+
+      dev.ossphone.air.Air.Scene around = dev.ossphone.game.AirScout.look(mc);
+      return around != null && !around.near().isEmpty();
    }
 
    private void prove() {
@@ -525,6 +561,16 @@ public final class Comms {
             this.revision.incrementAndGet();
          });
          this.config = this.loadConfig();
+      } catch (Exception e) {
+         LOGGER.error("OSS Phone calls could not start", e);
+         this.net = Net.OFFLINE;
+      }
+
+      this.revision.incrementAndGet();
+   }
+
+   private synchronized void connect() {
+      try {
          this.http = new LocalHttp();
          Path data = freeBrowser(WebEngineOptions.defaultDataDir().resolveSibling("OssPhone"));
          // The page asks for the mic; this flag answers yes without a prompt (the browser has no window to show one).

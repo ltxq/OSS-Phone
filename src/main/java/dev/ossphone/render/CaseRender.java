@@ -53,7 +53,7 @@ public final class CaseRender {
             this.texture = new ScreenTexture(this.images.length);
          }
 
-         this.texture.upload(w, h, this.images);
+         this.texture.upload(w, h, this.images, new int[]{0, h});
          if (first) {
             Minecraft.getInstance().getTextureManager().register(this.id, this.texture);
          }

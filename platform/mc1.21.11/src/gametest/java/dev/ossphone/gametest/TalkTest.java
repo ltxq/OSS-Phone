@@ -92,6 +92,7 @@ public final class TalkTest extends CallTest {
          context.runOnClient(mc -> PhoneRenderer.os().goHome());
          this.unlock();
          Comms c = Comms.get();
+         dev.ossphone.comms.Comms.get().wake();
          this.check("the phone is online", this.until(40, () -> c.net() == Comms.Net.ONLINE));
          this.check("the same world is the same place in every version: " + Long.toHexString(BiomeManager.obfuscateSeed(1234L)), true);
          context.runOnClient(mc -> {

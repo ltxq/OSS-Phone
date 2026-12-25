@@ -35,6 +35,7 @@ public final class ReplyTest extends CallTest {
          context.runOnClient(mc -> PhoneRenderer.os().goHome());
          this.unlock();
          this.key(InputConstants.KEY_Y, 30);
+         dev.ossphone.comms.Comms.get().wake();
          this.check("the phone is online", this.wait(400, () -> Comms.get().net() == Comms.Net.ONLINE));
          this.replies();
          context.runOnClient(mc -> OssConfig.get().setAlerts(0));

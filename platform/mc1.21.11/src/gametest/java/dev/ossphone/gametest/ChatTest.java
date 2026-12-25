@@ -45,6 +45,7 @@ public final class ChatTest extends CallTest {
          this.key(InputConstants.KEY_Y, 40);
          context.runOnClient(mc -> PhoneRenderer.os().goHome());
          this.unlock();
+         dev.ossphone.comms.Comms.get().wake();
          this.check("the phone is online", this.wait(400, () -> Comms.get().net() == Comms.Net.ONLINE));
          context.runOnClient(mc -> {
             WebEngine engine = (WebEngine)field(Comms.class, Comms.get(), "engine");

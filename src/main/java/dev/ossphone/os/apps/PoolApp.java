@@ -67,7 +67,7 @@ public final class PoolApp implements PhoneApp {
    private long flightAt;
    private boolean sharp;
    private long sceneAt;
-   private final Loading loading = new Loading();
+   private Loading loading = new Loading();
    private long scrolledAt;
    // The coach.
    private Lesson lessonWas;
@@ -274,6 +274,15 @@ public final class PoolApp implements PhoneApp {
       this.music();
       return 31 * (31 * pool().stateHash() + this.hits.revision()) + this.page.ordinal() * 7 + (this.spinOpen ? 1 : 0) + (this.leaving ? 2 : 0) + Math.round(this.scroll) * 131 + this.at * 37 + OssConfig.get().poolMusic() * 1009 + this.lounge.now().hashCode()
          + (this.fx.busy() || this.under.busy() || System.nanoTime() < this.awakeUntil ? (int)(System.nanoTime() / 8_000_000L) : 0);
+   }
+
+   @Override
+   public void rest() {
+      if (pool().game() == null) {
+         this.look = null;
+         this.hall = null;
+         this.loading = new Loading();
+      }
    }
 
    /** A puff where the cue hits. */

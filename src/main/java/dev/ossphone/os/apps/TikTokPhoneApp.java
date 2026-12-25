@@ -242,6 +242,11 @@ public final class TikTokPhoneApp implements PhoneApp {
    }
 
    @Override
+   public int hover(float mx, float my) {
+      return inboxOpen ? this.inbox.hover(mx, my) : this.land || this.renderer == null ? 0 : this.renderer.hover(mx, my);
+   }
+
+   @Override
    public int stateHash() {
       if (inboxOpen) {
          return this.inbox.stateHash() + (toClips ? 1 : 0);

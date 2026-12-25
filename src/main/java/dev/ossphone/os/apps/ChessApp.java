@@ -49,7 +49,7 @@ public final class ChessApp implements PhoneApp {
    private enum Page { HOME, FRIENDS, GAME }
 
    private final Hits hits = new Hits();
-   private final Pieces pieces = new Pieces();
+   private Pieces pieces = new Pieces();
    private Page page = Page.HOME;
    private int level = 1;
    private int side;
@@ -224,6 +224,21 @@ public final class ChessApp implements PhoneApp {
       h = 31 * h + (calm ? (int)(System.nanoTime() / 40_000_000L) : 0);
       slides |= this.fx.busy() || System.nanoTime() < this.awakeUntil;
       return 31 * h + (slides ? (int)(System.nanoTime() / 8_000_000L) : 0) + (Comms.get().net() == Comms.Net.ONLINE ? 1 : 0);
+   }
+
+   @Override
+   public void rest() {
+      if (chess().match() == null) {
+         this.pieces = new Pieces();
+         Pieces.rest();
+         synchronized (this.boards) {
+            if (!this.carving) {
+               this.boards[0] = this.boards[1] = null;
+            }
+         }
+
+         this.loading = new Loading();
+      }
    }
 
    private static void hear(Chess.Sound s) {
@@ -444,7 +459,7 @@ public final class ChessApp implements PhoneApp {
    /** The empty board as White sees it, and as Black. */
    private final BufferedImage[] boards = new BufferedImage[2];
    private boolean carving;
-   private final Loading loading = new Loading();
+   private Loading loading = new Loading();
 
    /** The empty board: squares of maple and walnut in a frame that carries the letters and numbers. */
    private void wood(Graphics2D g, PhoneOS os, Match m) {

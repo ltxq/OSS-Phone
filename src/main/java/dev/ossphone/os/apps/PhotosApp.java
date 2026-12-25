@@ -880,6 +880,12 @@ public final class PhotosApp implements PhoneApp {
    }
 
    @Override
+   public int hover(float mx, float my) {
+      PhotoEditor e = this.editor;
+      return e == null ? 0 : e.hover(mx, my);
+   }
+
+   @Override
    public int stateHash() {
       WallpaperCrop crop = this.crop;
       return (crop == null ? 0 : crop.revision() * 509 + 1) + ((this.hits.revision() * 31 + this.loaded) * 31 + this.files.size() + this.viewing) * 31 + (this.chosen == null ? 0 : this.chosen.size() + 71) + this.by * 7 + this.album.ordinal() * 13 + java.util.Objects.hashCode(this.wallpaperNote) + ClipPlayer.get().revision() * 8191 + (this.editor == null ? 0 : this.editor.revision() * 127 + 1);

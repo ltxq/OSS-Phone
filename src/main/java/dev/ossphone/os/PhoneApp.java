@@ -92,6 +92,15 @@ public interface PhoneApp {
    default void hidden() {
    }
 
+   /** Nobody used the app for minutes: lets go of the large pictures that it can make again. */
+   default void rest() {
+   }
+
+   /** A number for what lights up under the mouse: another one only if the app looks different with the mouse there. */
+   default int hover(float mx, float my) {
+      return 0;
+   }
+
    /** Changes whenever the app looks different. */
    default int stateHash() {
       return 0;

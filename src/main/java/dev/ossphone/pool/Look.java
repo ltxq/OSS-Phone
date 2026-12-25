@@ -106,7 +106,11 @@ public final class Look {
       double lz = lamp[2];
       int d = (int)Math.ceil(2 * r) + 2;
       BufferedImage img = into != null && into.getWidth() == d ? into : new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
-      int[] px = new int[d * d];
+      int[] px = ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
+      if (img == into) {
+         java.util.Arrays.fill(px, 0);
+      }
+
       int z = r > 60 ? 320 : 48;
       boolean plain = n >= RED;
       boolean dots = n == 0 || n >= SECOND;
@@ -181,7 +185,6 @@ public final class Look {
             row.accept(j);
          }
       }
-      img.setRGB(0, 0, d, d, px, 0, d);
       return img;
    }
 
@@ -255,15 +258,14 @@ public final class Look {
       int d = img.getWidth();
       boolean left = t.getShearX() > 0;
       BufferedImage to = new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
-      int[] from = img.getRGB(0, 0, d, d, null, 0, d);
-      int[] px = new int[d * d];
+      int[] from = ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
+      int[] px = ((java.awt.image.DataBufferInt)to.getRaster().getDataBuffer()).getData();
       for (int j = 0; j < d; j++) {
          for (int i = 0; i < d; i++) {
             px[(left ? d - 1 - i : i) * d + (left ? j : d - 1 - j)] = from[j * d + i];
          }
       }
 
-      to.setRGB(0, 0, d, d, px, 0, d);
       return to;
    }
 

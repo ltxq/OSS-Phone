@@ -65,23 +65,50 @@ public final class PhoneModel {
       }
    }
 
-   /** Loads assets/ossphone/models/phone.bin (made by tools/glb2phone.py and tools/clean_back.py). */
+   /** Loads assets/ossphone/models/phone.bin (made by tools/glb2phone.py, tools/clean_back.py and tools/pack_phone.py). */
    private boolean load() {
       try (java.io.InputStream raw = PhoneModel.class.getResourceAsStream("/assets/ossphone/models/phone.bin")) {
          if (raw == null) {
             return false;
          }
 
-         java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(raw));
-         int parts = in.readInt();
+         java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(raw.readAllBytes());
+         if (in.getInt() != PACKED) {
+            return false;
+         }
 
+         int parts = in.getInt();
+         float unit = 1.0F / in.getFloat();
          for (int p = 0; p < parts; p++) {
-            int id = in.readInt();
-            int tris = in.readInt();
-            float[] v = new float[tris * 18];
+            int id = in.getInt();
+            int tris = in.getInt();
+            int points = in.getInt();
+            int against = in.getInt();
+            float[][] at = new float[3][points];
+            for (float[] axis : at) {
+               int[] steps = halves(in, points);
+               short now = 0;
+               for (int i = 0; i < points; i++) {
+                  now += (short)(steps[i] >>> 1 ^ -(steps[i] & 1));
+                  axis[i] = now * unit;
+               }
+            }
 
-            for (int i = 0; i < v.length; i++) {
-               v[i] = in.readFloat();
+            int[] corners = halves(in, tris * 3);
+            float[] v = new float[tris * 18];
+            for (int i = 0, seen = 0; i < corners.length; i++) {
+               int q = corners[i] == 0 ? seen++ : seen - corners[i];
+               for (int a = 0; a < 3; a++) {
+                  v[i * 6 + a] = at[a][q];
+               }
+            }
+
+            for (int t = 0; t < v.length; t += 18) {
+               outward(v, t, 1.0F);
+            }
+
+            for (int i = 0; i < against; i++) {
+               outward(v, in.getInt() * 18, -1.0F);
             }
 
             if (id == SCREEN_PART) {
@@ -98,6 +125,35 @@ public final class PhoneModel {
       }
    }
 
+   /** 16-bit numbers: all the high bytes, then all the low ones. */
+   private static int[] halves(java.nio.ByteBuffer in, int n) {
+      int[] out = new int[n];
+      for (int i = 0; i < n; i++) {
+         out[i] = (in.get() & 0xFF) << 8;
+      }
+
+      for (int i = 0; i < n; i++) {
+         out[i] |= in.get() & 0xFF;
+      }
+
+      return out;
+   }
+
+   /** The normal of a triangle by its winding, or against it, for {@link #smoothNormals}. */
+   private static void outward(float[] m, int t, float sign) {
+      float ax = m[t + 6] - m[t], ay = m[t + 7] - m[t + 1], az = m[t + 8] - m[t + 2];
+      float bx = m[t + 12] - m[t], by = m[t + 13] - m[t + 1], bz = m[t + 14] - m[t + 2];
+      float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+      float len = Math.max(1.0E-9F, (float)Math.sqrt(nx * nx + ny * ny + nz * nz)) * sign;
+      for (int o = t; o < t + 18; o += 6) {
+         m[o + 3] = nx / len;
+         m[o + 4] = ny / len;
+         m[o + 5] = nz / len;
+      }
+   }
+
+   /** "OPH2" */
+   private static final int PACKED = 0x4F504832;
    private static final int SCREEN_PART = 8;
    /** Faces meeting at less than this angle share a smooth normal; sharper edges stay crisp. */
    private static final float SMOOTH_COS = (float)Math.cos(Math.toRadians(48.0));

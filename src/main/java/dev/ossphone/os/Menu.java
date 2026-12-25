@@ -85,6 +85,15 @@ public final class Menu {
       }
    }
 
+   /** Which line, or which of the faces, is under the mouse. */
+   int hover(float mx, float my) {
+      if (this.faces != null && my >= this.y && my < this.y + FACES - 8.0F) {
+         return 100 + (int)Math.floor((mx - this.x - 8.0F) / 52.0F);
+      }
+
+      return mx >= this.x && mx <= this.x + this.w ? 1000 + (int)Math.floor((my - this.y - this.top()) / ROW) : 0;
+   }
+
    void draw(Graphics2D g, PhoneOS os, float areaW, float areaH, float mx, float my) {
       Font f = os.fonts.thai(20.0F);
       if (!this.measured) {

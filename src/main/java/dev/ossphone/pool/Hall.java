@@ -37,6 +37,9 @@ public final class Hall {
    private static final double F = 640.0;
    private static final Color GOLD = new Color(0xF2CF8D);
 
+   /** Asked for with every point of the picture: values() makes a new list each time. */
+   private static final Mode[] MODES = Mode.values();
+
    /** Around which point the camera is, from which side (degrees), how high, how far, and how tilted. */
    private record View(double x, double y, double z, double yaw, double up, double far, double tilt) {
       View to(View o, double p) {
@@ -229,6 +232,9 @@ public final class Hall {
       return new double[]{c.getRed() * k, c.getGreen() * k, c.getBlue() * k};
    }
 
+   /** The picture while the camera moves, before it is made bigger. */
+   private int[] rough;
+
    private void room(Graphics2D g, AffineTransform up, Eye eye, Scene[] scenes, double flight) {
       double s = Math.sqrt(Math.abs(up.getDeterminant()));
       // While it moves half as fine is enough; it gets sharp when the camera stands.
@@ -244,12 +250,32 @@ public final class Hall {
       int tables = SHOTS.length;
       double[][][] cloth = new double[tables][][];
       for (int i = 0; i < tables; i++) {
-         Mode m = Mode.values()[i];
+         Mode m = MODES[i];
          cloth[i] = new double[][]{rgb(m.light, 1), rgb(m.cloth, 1), rgb(m.dark, 0.8)};
       }
 
       int[] all = ((DataBufferInt)this.picture.getRaster().getDataBuffer()).getData();
-      int[] px = w == fw ? all : new int[w * h];
+      if (w != fw && (this.rough == null || this.rough.length != w * h)) {
+         this.rough = new int[w * h];
+      }
+
+      int[] px = w == fw ? all : this.rough;
+      // Where the balls' shadows lie: middle, one over the width squared, how dark.
+      double[][] shadows = new double[tables][];
+      for (int i = 0; i < tables; i++) {
+         List<Lying> balls = scenes[i] == null ? List.of() : scenes[i].balls;
+         shadows[i] = new double[balls.size() * 4];
+         for (int e = 0; e < balls.size(); e++) {
+            Lying l = balls.get(e);
+            double high = Math.max(0, l.z - 1);
+            double wide = 1.45 + high * 0.25;
+            shadows[i][e * 4] = l.x + 0.35 + high * 0.3;
+            shadows[i][e * 4 + 1] = l.y - 0.2 - high * 0.1;
+            shadows[i][e * 4 + 2] = 1 / (wide * wide);
+            shadows[i][e * 4 + 3] = 0.78 / (1 + high * 0.5);
+         }
+      }
+
       double[] c = eye.c;
       double[] o = eye.at;
       Aside.rows(h, j -> {
@@ -260,7 +286,7 @@ public final class Hall {
             double dx = a * c[0] + b * c[3] - c[6];
             double dy = a * c[1] + b * c[4] - c[7];
             double dz = a * c[2] + b * c[5] - c[8];
-            shine(o, dx, dy, dz, cloth, scenes, out);
+            shine(o, dx, dy, dz, cloth, scenes, shadows, out);
             // Darker towards the edges, and under the words at the left.
             double sx = a * F + CX;
             double sy = b * F + CY;
@@ -324,7 +350,7 @@ public final class Hall {
    }
 
    /** What a ray meets, and how bright that is. */
-   private static void shine(double[] o, double dx, double dy, double dz, double[][][] cloth, Scene[] scenes, double[] out) {
+   private static void shine(double[] o, double dx, double dy, double dz, double[][][] cloth, Scene[] scenes, double[][] shadows, double[] out) {
       if (dz > -0.004) {
          set(out, 9, 8, 11);
          return;
@@ -339,7 +365,7 @@ public final class Hall {
       double ax = Math.abs(lx);
       double ay = Math.abs(y);
       if (ax < W + RAIL && ay < H + RAIL) {
-         boolean pockets = Mode.values()[i].pockets;
+         boolean pockets = MODES[i].pockets;
          double light = 1.15 / (1 + (lx * lx + y * y * 0.6) / 700);
          if (pockets) {
             double r = pocket(ax, ay);
@@ -408,15 +434,13 @@ public final class Hall {
          Scene s = scenes[i];
          if (s != null) {
             double dark = 1;
-            for (int e = 0; e < s.balls.size(); e++) {
-               Lying l = s.balls.get(e);
-               double high = Math.max(0, l.z - 1);
-               double ex = x - l.x - 0.35 - high * 0.3;
-               double ey = y - l.y + 0.2 + high * 0.1;
-               double wide = 1.45 + high * 0.25;
-               double d = (ex * ex + ey * ey) / (wide * wide);
+            double[] l = shadows[i];
+            for (int e = 0; e < l.length; e += 4) {
+               double ex = x - l[e];
+               double ey = y - l[e + 1];
+               double d = (ex * ex + ey * ey) * l[e + 2];
                if (d < 1) {
-                  dark *= 1 - 0.78 * (1 - d) * (1 - d * 0.4) / (1 + high * 0.5);
+                  dark *= 1 - l[e + 3] * (1 - d) * (1 - d * 0.4);
                }
             }
 
@@ -505,7 +529,7 @@ public final class Hall {
       double lz = c[6] * -0.3 + c[7] * -0.12 + c[8] * 0.95;
       double hl = Math.sqrt(lx * lx + ly * ly + (lz + 1) * (lz + 1));
       double[] light = {lx, ly, lz, lx / hl, ly / hl, (lz + 1) / hl};
-      Color back = Mode.values()[table].light;
+      Color back = MODES[table].light;
       for (Lying b : all) {
          double[] p = eye.see(b.x + ox, b.y, b.z);
          double r = F / p[2];
@@ -581,7 +605,7 @@ public final class Hall {
 
    private static Scene scene(int table, double t) {
       Scene s = new Scene();
-      switch (Mode.values()[table]) {
+      switch (MODES[table]) {
          case EIGHT -> eight(s, t);
          case NINE -> nine(s, t);
          case SPEED -> speed(s, t);
@@ -816,7 +840,7 @@ public final class Hall {
    }
 
    private void signs(Graphics2D g, Eye eye, int table, double t) {
-      switch (Mode.values()[table]) {
+      switch (MODES[table]) {
          case SPEED -> {
             double p = part(t, 0.1, 2.5);
             this.pop(g, String.format(java.util.Locale.ROOT, "0:%04.1f", 23.7 * p), 606, 306, part(t, 0.05, 0.3), p >= 1 ? 66 : 58, p >= 1 ? GOLD : Color.WHITE);

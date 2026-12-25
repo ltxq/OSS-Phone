@@ -154,6 +154,8 @@ public final class MessagesApp implements PhoneApp {
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       this.hits.clear();
+      this.marks.clear();
+      this.panelShown = false;
       this.mouseX = mx;
       this.mouseY = my;
       reading = this.thread;
@@ -558,6 +560,24 @@ public final class MessagesApp implements PhoneApp {
       return this.viewing != null || this.choosing != null ? null : this.hits.menu(x, y);
    }
 
+   /** Where the mouse makes a face show beside a message: left, top, right, bottom. */
+   private final List<float[]> marks = new java.util.ArrayList<>();
+
+   @Override
+   public int hover(float mx, float my) {
+      int h = this.choosing != null ? this.emoji.hover(mx, my) : 0;
+      for (int i = 0; i < this.marks.size(); i++) {
+         float[] m = this.marks.get(i);
+         if (mx >= m[0] && my >= m[1] && mx <= m[2] && my <= m[3]) {
+            h = h * 31 + i + 1;
+         }
+      }
+
+      return h * 8191 + (this.panelShown ? this.emoji.hover(mx, my) : 0);
+   }
+
+   private boolean panelShown;
+
    /** A small face beside the message under the mouse. */
    private void offerMark(Graphics2D g, PhoneOS os, CommsStore.Message m, float bx, float by, float bw, float bh) {
       float end = Math.min(by + bh, this.bar);
@@ -566,11 +586,16 @@ public final class MessagesApp implements PhoneApp {
          this.hits.hold(bx, menuTop, bw, end - menuTop, () -> this.messageMenu(os, m));
       }
 
-      if (this.choosing != null || this.mouseY < Math.max(by, 151) || this.mouseY > end) {
+      if (this.choosing != null) {
          return;
       }
 
       float cx = m.mine ? bx - 24 : bx + bw + 24;
+      this.marks.add(new float[]{Math.min(bx, cx - 20), Math.max(by, 151), Math.max(bx + bw, cx + 20), end});
+      if (this.mouseY < Math.max(by, 151) || this.mouseY > end) {
+         return;
+      }
+
       if (this.mouseX < Math.min(bx, cx - 20) || this.mouseX > Math.max(bx + bw, cx + 20)) {
          return;
       }
@@ -818,6 +843,7 @@ public final class MessagesApp implements PhoneApp {
       }
 
       if (this.emojiOpen) {
+         this.panelShown = true;
          this.emoji.render(g, os, this.hits, this.mouseX, this.mouseY, this.bar + 72, e -> {
             this.draft.insert(e);
          });

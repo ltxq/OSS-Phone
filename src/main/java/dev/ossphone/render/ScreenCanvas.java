@@ -41,8 +41,21 @@ public final class ScreenCanvas {
    private final AtomicReference<Frame> spare = new AtomicReference<>();
    private Thread worker;
 
+   /** Rows that are sent to the graphics card together. Every smaller level has whole rows for them. */
+   static final int BAND = 16;
+   /** The worker's: the last picture, to find what changed, and the frames there are. */
+   private int[] before;
+   private int beforeW;
+   private final java.util.List<Frame> frames = new java.util.ArrayList<>();
+   private final java.util.BitSet changed = new java.util.BitSet();
+
    /** A finished picture: RGBA mip levels. */
    private static final class Frame {
+      /** Bands in which this one is older than {@link ScreenCanvas#before} (only the worker's). */
+      final java.util.BitSet stale = new java.util.BitSet();
+      /** Bands that differ from what the graphics card has. */
+      final java.util.BitSet news = new java.util.BitSet();
+      volatile boolean closed;
       final float scale;
       final int w;
       final int h;
@@ -53,6 +66,7 @@ public final class ScreenCanvas {
          this.w = Math.round(PhoneOS.W * scale);
          this.h = Math.round(PhoneOS.H * scale);
          this.levels = new NativeImage[MIP_LEVELS];
+         this.stale.set(0, bands(this.h));
 
          for (int i = 0; i < MIP_LEVELS; i++) {
             this.levels[i] = new NativeImage(Math.max(1, this.w >> i), Math.max(1, this.h >> i), false);
@@ -60,6 +74,7 @@ public final class ScreenCanvas {
       }
 
       void close() {
+         this.closed = true;
          for (NativeImage level : this.levels) {
             level.close();
          }
@@ -84,7 +99,7 @@ public final class ScreenCanvas {
       this.startWorker();
       Frame frame = this.ready.getAndSet(null);
       if (frame != null) {
-         this.texture.upload(frame.w, frame.h, frame.levels);
+         this.texture.upload(frame.w, frame.h, frame.levels, runs(frame.news, frame.h));
          Frame old = this.spare.getAndSet(frame);
          if (old != null && old != frame) {
             old.close();
@@ -133,7 +148,17 @@ public final class ScreenCanvas {
             }
 
             // Sleep while the phone is away (no frames wanted for a while).
-            if (os == null || start - this.lastWanted > 250_000_000L) {
+            long away = start - this.lastWanted;
+            if (os != null) {
+               os.tidy(away);
+            }
+
+            if (os == null || away > 250_000_000L) {
+               if (image != null && away > 60_000_000_000L) {
+                  image = null;
+                  this.letGo();
+               }
+
                Thread.sleep(50L);
                continue;
             }
@@ -141,7 +166,7 @@ public final class ScreenCanvas {
             float scale = this.wantedScale;
             float mx = this.mouseX;
             float my = this.mouseY;
-            int hash = os.stateHash() * 31 + Math.round(mx) * 7 + Math.round(my);
+            int hash = os.point(mx, my) * 1000003 + os.stateHash();
             if (this.forced || hash != lastHash || scale != lastScale) {
                this.forced = false;
                lastHash = hash;
@@ -166,35 +191,105 @@ public final class ScreenCanvas {
                   g.dispose();
                }
 
-               Frame frame = this.spare.getAndSet(null);
-               if (frame == null || frame.scale != scale) {
-                  if (frame != null) {
-                     frame.close();
-                  }
-
-                  frame = new Frame(scale);
-               }
-
-               fill(frame, ((DataBufferInt)image.getRaster().getDataBuffer()).getData());
-               Frame old = this.ready.getAndSet(frame);
-               if (old != null) {
-                  Frame keep = this.spare.getAndSet(old);
-                  if (keep != null) {
-                     keep.close();
-                  }
-               }
+               this.finish(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), w, h, scale);
             }
          } catch (InterruptedException var14) {
             return;
          } catch (Throwable var15) {
             // Whatever it was: without this thread the phone could not even be put away.
             OssPhone.LOGGER.error("Phone screen failed to draw", var15);
+            // Not known what of it was handed over: all of it next time.
+            this.before = null;
             this.sleepQuietly(200L);
          }
 
          long left = FRAME_NANOS - (System.nanoTime() - start);
          if (left > 1_000_000L) {
             this.sleepQuietly(left / 1_000_000L);
+         }
+      }
+   }
+
+   private static int bands(int h) {
+      return (h + BAND - 1) / BAND;
+   }
+
+   /** Hands the picture over: only what differs from the last one is copied and sent on, often a few rows. */
+   private void finish(int[] src, int w, int h, float scale) {
+      this.changed.clear();
+      if (this.before == null || this.before.length != src.length || this.beforeW != w) {
+         this.before = src.clone();
+         this.beforeW = w;
+         this.changed.set(0, bands(h));
+      } else {
+         for (int b = 0; b < bands(h); b++) {
+            int from = b * BAND * w;
+            int to = Math.min(h, (b + 1) * BAND) * w;
+            int at = java.util.Arrays.mismatch(this.before, from, to, src, from, to);
+            if (at >= 0) {
+               System.arraycopy(src, from + at, this.before, from + at, to - from - at);
+               this.changed.set(b);
+            }
+         }
+      }
+
+      if (this.changed.isEmpty()) {
+         return;
+      }
+
+      this.frames.removeIf(f -> f.closed);
+      this.frames.forEach(f -> f.stale.or(this.changed));
+      Frame frame = this.spare.getAndSet(null);
+      if (frame == null || frame.w != w || frame.h != h) {
+         if (frame != null) {
+            frame.close();
+         }
+
+         frame = new Frame(scale);
+         this.frames.add(frame);
+      }
+
+      fill(frame, src, runs(frame.stale, h));
+      frame.stale.clear();
+      frame.news.clear();
+      frame.news.or(this.changed);
+      // One that the game never fetched: what was new in it still is.
+      Frame old = this.ready.getAndSet(null);
+      if (old != null) {
+         frame.news.or(old.news);
+      }
+
+      this.ready.set(frame);
+      if (old != null) {
+         Frame keep = this.spare.getAndSet(old);
+         if (keep != null) {
+            keep.close();
+         }
+      }
+   }
+
+   /** Bands that lie together: first row, row after the last one, and so on. */
+   private static int[] runs(java.util.BitSet bands, int h) {
+      int[] out = new int[bands.cardinality() * 2];
+      int n = 0;
+      for (int b = bands.nextSetBit(0); b >= 0 && b * BAND < h; ) {
+         int end = bands.nextClearBit(b);
+         out[n++] = b * BAND;
+         out[n++] = Math.min(h, end * BAND);
+         b = bands.nextSetBit(end);
+      }
+
+      return java.util.Arrays.copyOf(out, n);
+   }
+
+   /** The phone is away for a while: some ten megabytes less. */
+   private void letGo() {
+      this.forced = true;
+      this.before = null;
+      for (AtomicReference<Frame> r : java.util.List.of(this.ready, this.spare)) {
+         Frame f = r.getAndSet(null);
+         if (f != null) {
+            f.close();
          }
       }
    }
@@ -207,17 +302,19 @@ public final class ScreenCanvas {
       }
    }
 
-   /** Copies ARGB pixels into the RGBA level 0 and box-filters the smaller levels. */
-   private static void fill(Frame frame, int[] src) {
+   /** Copies ARGB pixels of these rows into the RGBA level 0 and box-filters the smaller levels. */
+   private static void fill(Frame frame, int[] src, int[] runs) {
       NativeImage top = frame.levels[0];
       int w = frame.w;
       int h = frame.h;
       IntBuffer out = MemoryUtil.memIntBuffer(top.getPointer(), w * h);
 
-      for (int i = 0; i < w * h; i++) {
-         int v = src[i];
-         // NativeImage is RGBA in memory: as a little-endian int that is ABGR, so swap red and blue.
-         out.put(i, v & 0xFF00FF00 | (v & 0xFF) << 16 | v >>> 16 & 0xFF);
+      for (int r = 0; r < runs.length; r += 2) {
+         for (int i = runs[r] * w, end = runs[r + 1] * w; i < end; i++) {
+            int v = src[i];
+            // NativeImage is RGBA in memory: as a little-endian int that is ABGR, so swap red and blue.
+            out.put(i, v & 0xFF00FF00 | (v & 0xFF) << 16 | v >>> 16 & 0xFF);
+         }
       }
 
       for (int l = 1; l < MIP_LEVELS; l++) {
@@ -230,17 +327,24 @@ public final class ScreenCanvas {
          IntBuffer ia = MemoryUtil.memIntBuffer(a.getPointer(), aw * ah);
          IntBuffer ib = MemoryUtil.memIntBuffer(b.getPointer(), bw * bh);
 
-         for (int y = 0; y < bh; y++) {
-            int y0 = Math.min(ah - 1, y * 2) * aw;
-            int y1 = Math.min(ah - 1, y * 2 + 1) * aw;
+         for (int r = 0; r < runs.length; r += 2) {
+            for (int y = runs[r] >> l, end = levelEnd(runs[r + 1], h, bh, l); y < end; y++) {
+               int y0 = Math.min(ah - 1, y * 2) * aw;
+               int y1 = Math.min(ah - 1, y * 2 + 1) * aw;
 
-            for (int x = 0; x < bw; x++) {
-               int x0 = Math.min(aw - 1, x * 2);
-               int x1 = Math.min(aw - 1, x * 2 + 1);
-               ib.put(y * bw + x, avg(ia.get(y0 + x0), ia.get(y0 + x1), ia.get(y1 + x0), ia.get(y1 + x1)));
+               for (int x = 0; x < bw; x++) {
+                  int x0 = Math.min(aw - 1, x * 2);
+                  int x1 = Math.min(aw - 1, x * 2 + 1);
+                  ib.put(y * bw + x, avg(ia.get(y0 + x0), ia.get(y0 + x1), ia.get(y1 + x0), ia.get(y1 + x1)));
+               }
             }
          }
       }
+   }
+
+   /** The row after the last one, in a smaller level. */
+   public static int levelEnd(int to, int h, int levelH, int level) {
+      return to >= h ? levelH : Math.min(levelH, to >> level);
    }
 
    private static int avg(int a, int b, int c, int d) {
@@ -280,8 +384,9 @@ public final class ScreenCanvas {
       Frame blank = new Frame(0.75F);
       int[] black = new int[blank.w * blank.h];
       java.util.Arrays.fill(black, 0xFF000000);
-      fill(blank, black);
-      this.texture.upload(blank.w, blank.h, blank.levels);
+      int[] all = {0, blank.h};
+      fill(blank, black, all);
+      this.texture.upload(blank.w, blank.h, blank.levels, all);
       blank.close();
       this.registered = true;
    }

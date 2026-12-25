@@ -435,8 +435,17 @@ public final class CameraApp implements PhoneApp {
       }
    }
 
+   @Override
+   public int hover(float mx, float my) {
+      return overShutter(mx, my, PhoneOS.W * 0.5F, SHUTTER_Y) || overShutter(mx, my, 100.0F, PhoneOS.LH * 0.5F) ? 1 : 0;
+   }
+
+   private static boolean overShutter(float mx, float my, float cx, float cy) {
+      return mx > cx - 46.0F && mx < cx + 46.0F && my > cy - 46.0F && my < cy + 46.0F;
+   }
+
    private void shutter(Graphics2D g, float cx, float cy, float mx, float my) {
-      boolean over = mx > cx - 46.0F && mx < cx + 46.0F && my > cy - 46.0F && my < cy + 46.0F;
+      boolean over = overShutter(mx, my, cx, cy);
       boolean down = this.busy || this.holdSince > 0L || over;
       g.setColor(this.saving() ? Ui.GRAY : Color.WHITE);
       g.setStroke(new BasicStroke(5.0F));

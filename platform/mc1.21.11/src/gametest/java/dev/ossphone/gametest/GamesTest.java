@@ -36,7 +36,8 @@ public final class GamesTest extends CallTest {
             PhoneRenderer.os().setInstalled("rush", true);
          });
          this.app("chess");
-         context.waitTicks(30);
+         // The first time the pieces are carved behind a loading page.
+         context.waitTicks(200);
          this.key(InputConstants.KEY_Z, 40);
          this.shot("chess_home");
          this.tap(150.0F, 280.0F);

@@ -134,6 +134,7 @@ public class CallTest extends PhoneTest {
    }
 
    private void calls() {
+      dev.ossphone.comms.Comms.get().wake();
       this.check("the phone is online", this.wait(400, () -> Comms.get().net() == Comms.Net.ONLINE));
       this.microphone();
       this.ctx.runOnClient(mc -> {

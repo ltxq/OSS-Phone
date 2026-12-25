@@ -64,7 +64,7 @@ public final class SportsApp implements PhoneApp {
    /** Dots of the picture to one of its measure, for each quality. */
    private static final double[] FINE = {1.0, 1.5, 2.0};
    private static final String[] QUALITY = {"Low", "Medium", "High"};
-   private final dev.ossphone.rush.Enlarger enlarger = new dev.ossphone.rush.Enlarger();
+   private dev.ossphone.rush.Enlarger enlarger = new dev.ossphone.rush.Enlarger();
    private int quality = -1;
    private Stage stage;
    private Page page = Page.TITLE;
@@ -272,7 +272,34 @@ public final class SportsApp implements PhoneApp {
    public int stateHash() {
       // Something always moves here: the sea, the flags, the players.
       this.music();
-      return this.hits.revision() * 31 + (int)(System.nanoTime() / 12_000_000L);
+      return this.hits.revision() * 31 + (int)(System.nanoTime() / (this.calm() ? 33_000_000L : 12_000_000L));
+   }
+
+   private int touches;
+   private long touchedAt;
+
+   /** A page to choose from that nobody touched for a moment: half as many pictures look the same. */
+   private boolean calm() {
+      long t = System.nanoTime();
+      if (this.hits.revision() != this.touches || this.drag != Drag.NONE || this.page == Page.GAME || this.fx.busy()) {
+         this.touches = this.hits.revision();
+         this.touchedAt = t;
+      }
+
+      return t - this.touchedAt > 2_500_000_000L && t - this.pageAt > 2_500_000_000L;
+   }
+
+   @Override
+   public void rest() {
+      if (sports().match() == null) {
+         java.util.Arrays.fill(this.stages, null);
+         this.stage = null;
+         this.mapImage = null;
+         this.mapHole = null;
+         this.enlarger = new dev.ossphone.rush.Enlarger();
+         this.karts.rest();
+         dev.ossphone.sport.Hole.rest();
+      }
    }
 
    private void music() {

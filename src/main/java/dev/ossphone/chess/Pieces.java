@@ -63,6 +63,11 @@ public final class Pieces {
       return (CARVED.containsKey(key(Board.KNIGHT, true)) ? 0.5 : 0.0) + (CARVED.containsKey(key(-Board.QUEEN, true)) ? 0.5 : 0.0);
    }
 
+   /** Lets go of them; {@link #prepare} makes them again. */
+   public static void rest() {
+      CARVED.clear();
+   }
+
    private static int key(int piece, boolean large) {
       return piece + (large ? 200 : 100);
    }

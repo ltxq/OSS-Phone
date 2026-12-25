@@ -257,7 +257,14 @@ final class PhotoEditor {
 
    // ------------------------------------------------------------ drawing
 
+   private boolean panelShown;
+
+   int hover(float mx, float my) {
+      return this.panelShown ? this.panel.hover(mx, my) : 0;
+   }
+
    void render(Graphics2D g, PhoneOS os, float mx, float my) {
+      this.panelShown = false;
       this.hits.clear();
       g.setColor(Color.BLACK);
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
@@ -313,6 +320,7 @@ final class PhotoEditor {
       }
 
       if (this.tab == Tab.EMOJI) {
+         this.panelShown = true;
          this.panel.render(g, os, this.hits, mx, my, PhoneOS.HOME_BAR_ZONE - EmojiPanel.HEIGHT + 34.0F, e -> {
             Sticker s = new Sticker(e, this.crop[0] + this.crop[2] * 0.5F, this.crop[1] + this.crop[3] * 0.5F);
             s.size *= Math.min(this.crop[2], this.crop[3]);

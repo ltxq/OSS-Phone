@@ -243,7 +243,7 @@ Third-party parts keep their own licenses:
 - The phone body is converted from "iphone 14" by Asher Dipprey
   (https://sketchfab.com/3d-models/iphone-14-adc4ea80bf314a14b8addcb687e6506a), CC BY 4.0. It was simplified,
   the logo was removed, it was recoloured and scaled to 146.7 x 71.5 x 7.8 mm. `tools/glb2phone.py` does the
-  conversion.
+  conversion, and `tools/pack_phone.py` makes the file small.
 
 - The music of Cue Sports: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were shortened, mixed to mono, and made equally loud and

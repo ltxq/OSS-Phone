@@ -764,6 +764,32 @@ final class HomeGrid {
       this.sheet.draw(g);
    }
 
+   /** Which thing lights up under the mouse. */
+   int hover(float mx, float my) {
+      if (this.lock || this.folder != null || this.sheet.open()) {
+         return 0;
+      }
+
+      int h = 0;
+      List<Item> items = this.state.pages.get(Math.min(this.page, this.state.pages.size() - 1));
+      float off = this.page * PhoneOS.W - this.scroll;
+      for (int n = 0; n < items.size(); n++) {
+         Item i = items.get(n);
+         if (over(mx, my, left(i.sx) + off, this.top(i.sy), wide(i), high(i))) {
+            h = h * 31 + n + 1;
+         }
+      }
+
+      int n = this.state.dock.size();
+      for (int i = 0; i < n; i++) {
+         if (over(mx, my, dockX(i, n), DOCK_TOP, ICON, ICON)) {
+            h = h * 31 + 500 + i;
+         }
+      }
+
+      return h;
+   }
+
    private void dock(Graphics2D g, float mx, float my) {
       this.os.frostHome(g, Ui.round(12.0F, DOCK_TOP - 16.0F, PhoneOS.W - 24.0F, 116.0F, 44.0F), new Color(255, 255, 255, 60));
       double now = System.nanoTime() / 1.0E9;

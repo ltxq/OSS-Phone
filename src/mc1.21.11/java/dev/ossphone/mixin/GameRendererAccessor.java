@@ -10,4 +10,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 public interface GameRendererAccessor {
    @Invoker("getFov")
    float ossphone$fov(Camera camera, float partialTick, boolean useFovSetting);
+
+   @org.spongepowered.asm.mixin.gen.Accessor("fogRenderer")
+   net.minecraft.client.renderer.fog.FogRenderer ossphone$fog();
 }

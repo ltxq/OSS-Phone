@@ -40,7 +40,7 @@ public final class RushApp implements PhoneApp {
 
    private final Hits hits = new Hits();
    private Track track;
-   private final Loading loading = new Loading();
+   private Loading loading = new Loading();
    private double loadingFor;
    private Run run = new Run(1L);
    private final Hunter hunter = new Hunter();
@@ -106,6 +106,28 @@ public final class RushApp implements PhoneApp {
    @Override
    public void closed() {
       this.pause();
+   }
+
+   private int touches;
+   private long touchedAt;
+
+   /** No run, and nobody touched anything for a moment: half as many pictures look the same. */
+   private boolean calm() {
+      long t = System.nanoTime();
+      if (this.hits.revision() != this.touches || this.stage == Stage.RUNNING || this.loading.on()) {
+         this.touches = this.hits.revision();
+         this.touchedAt = t;
+      }
+
+      return t - this.touchedAt > 2_500_000_000L;
+   }
+
+   @Override
+   public void rest() {
+      if (this.stage == Stage.READY) {
+         this.track = null;
+         this.loading = new Loading();
+      }
    }
 
    private void pause() {
@@ -1018,7 +1040,7 @@ public final class RushApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      return (int)(System.nanoTime() / 8_000_000L);
+      return this.hits.revision() * 31 + (int)(System.nanoTime() / (this.calm() ? 33_000_000L : 8_000_000L));
    }
 
    // ------------------------------------------------------------ what is kept

@@ -720,6 +720,13 @@ public final class TikTokRenderer {
 
    // ------------------------------------------------------------------ drawing helpers
 
+   /** Which of the buttons is under the mouse. */
+   public int hover(float mx, float my) {
+      return (inRect(mx, my, 12.0F, TOP_Y0, 130.0F, TOP_Y1) ? 1 : 0) | (inRect(mx, my, SIGNIN_X0, TOP_Y0, SIGNIN_X1, TOP_Y1) ? 2 : 0) | (inRect(mx, my, QUALITY_X0, TOP_Y0, QUALITY_X1, TOP_Y1) ? 4 : 0)
+         | (inCircle(mx, my, BTN_X, SHARE_Y) ? 8 : 0) | (inCircle(mx, my, BTN_X, MUTE_Y) ? 16 : 0) | (inCircle(mx, my, BTN_X, INBOX_Y) ? 32 : 0)
+         | (inRect(mx, my, CENTER_BTN_X0, LOGIN_BTN_Y0, CENTER_BTN_X1, LOGIN_BTN_Y1) ? 64 : 0) | (inRect(mx, my, CENTER_BTN_X0, CENTER_BTN_Y0, CENTER_BTN_X1, CENTER_BTN_Y1) ? 128 : 0);
+   }
+
    private void drawPill(Graphics2D g, String label, float x0, float y0, float x1, float y1, float mx, float my) {
       boolean hover = inRect(mx, my, x0, y0, x1, y1);
       g.setColor(hover ? PILL_HOVER : PILL);

@@ -2066,6 +2066,7 @@ public final class PhoneOS {
       }
 
       this.open = entry;
+      entry.usedAt = System.nanoTime();
       this.closing = null;
 
       this.appSpring.target = 1.0F;
@@ -2076,6 +2077,67 @@ public final class PhoneOS {
    }
 
    /** Changes whenever the screen should be drawn again. */
+   /** Where the mouse is now; the number is another one only if the picture is, too. */
+   public synchronized int point(float mx, float my) {
+      this.pointer = mx > -500.0F;
+      this.pointerX = mx;
+      this.pointerY = my;
+      int h = this.pointer ? 1 : 0;
+      if (this.callScreen.covering()) {
+         return h;
+      }
+
+      boolean wide = this.landscapeActive();
+      float x = wide ? H - my : mx;
+      float y = wide ? mx : my;
+      if (this.menu != null) {
+         h = h * 1000003 + this.menu.hover(x, y);
+      }
+
+      if (!this.locked && !this.switcher) {
+         h = h * 1000003 + (this.open == null ? this.grid.hover(mx, my) : this.open.app().hover(x, y));
+      }
+
+      return h;
+   }
+
+   private static final long UNUSED = 180_000_000_000L;
+   private long tidiedAt;
+
+   /**
+    * The screen's thread, now and then: what was not used for some minutes gives its memory back. {@code away}: for how
+    * long nobody has seen the phone, in nanoseconds.
+    */
+   public synchronized void tidy(long away) {
+      long now = System.nanoTime();
+      if (now - this.tidiedAt < 5_000_000_000L) {
+         return;
+      }
+
+      this.tidiedAt = now;
+      boolean unseen = away > UNUSED;
+      if (this.open != null && !unseen) {
+         this.open.usedAt = now;
+      }
+
+      for (AppEntry e : this.all) {
+         if (e.usedAt != 0L && now - e.usedAt > UNUSED) {
+            e.usedAt = 0L;
+            e.app().rest();
+         }
+      }
+
+      if (!this.switcher && now - this.snapAt > UNUSED) {
+         this.snaps.clear();
+         this.snapHash.clear();
+      }
+
+      if (unseen || this.open == null && this.closing == null && now - this.snapAt > UNUSED) {
+         this.appLayer = null;
+         this.appLayerEntry = null;
+      }
+   }
+
    public synchronized int stateHash() {
       this.takeMotion();
       long now = System.nanoTime();
@@ -2084,7 +2146,7 @@ public final class PhoneOS {
       h = 31 * h + this.callScreen.stateHash() + dev.ossphone.comms.Comms.get().revision();
       h = 31 * h + Math.round(this.barOffset) + (this.landscapeActive() ? 101 : 0);
       boolean animating = this.animating() || this.menu != null && this.menu.moving() || this.undoText != null && now - this.undoAt < 250_000_000L;
-      h = 31 * h + (this.menu == null ? 0 : System.identityHashCode(this.menu) + (int)this.pointerX * 7 + (int)this.pointerY) + (this.undoShows() ? (int)(this.undoAt >> 20) : 0) + (this.asking() ? this.ask.stateHash() : 0);
+      h = 31 * h + (this.menu == null ? 0 : System.identityHashCode(this.menu)) + (this.undoShows() ? (int)(this.undoAt >> 20) : 0) + (this.asking() ? this.ask.stateHash() : 0);
       h = 31 * h + (this.locked ? 7 : 0) + Math.round(this.lockDrag) * 3 + (this.torch ? 11 : 0);
       if (this.banner != null && this.quick.still()) {
          h = 31 * h + this.quick.stateHash();
@@ -2119,6 +2181,8 @@ public final class PhoneOS {
       final boolean optional;
       float lastX = -1000.0F;
       float lastY = -1000.0F;
+      /** When it was last open, or 0 if it has nothing to give back. */
+      long usedAt;
 
       AppEntry(String id, String name, PhoneApp app, boolean optional) {
          this.id = id;

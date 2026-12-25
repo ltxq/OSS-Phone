@@ -143,6 +143,7 @@ public final class CameraTest extends CallTest {
          this.key(InputConstants.KEY_Y, 40);
          context.runOnClient(mc -> PhoneRenderer.os().goHome());
          this.unlock();
+         dev.ossphone.comms.Comms.get().wake();
          this.check("the page for videos is there", this.wait(400, () -> Comms.get().pageReady()));
          this.app("camera");
          this.key(InputConstants.KEY_Z, 40);

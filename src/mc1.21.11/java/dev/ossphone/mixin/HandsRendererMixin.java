@@ -62,6 +62,9 @@ public abstract class HandsRendererMixin {
    private void ossphone$submitPhone(float partialTick, PoseStack pose, SubmitNodeCollector queue, LocalPlayer player, int light, CallbackInfo ci) {
       // A fresh pose: no view bobbing or sway, so the screen always faces the camera square on.
       PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> ossphone$hand(p, queue, this.ossphone$light, right, player));
+      if (PhoneRenderer.meshPending()) {
+         PhoneRenderer.drawMesh(null);
+      }
    }
 
    /** The bare arm, with no swing or equip motion (the phone code places it). */
