@@ -100,12 +100,26 @@ public final class LocalHttp {
       }
    }
 
+   /** All of it in one piece if its length is known: many come one after the other. */
+   private static byte[] body(HttpExchange ex) throws IOException {
+      int most = 8 << 20;
+      String said = ex.getRequestHeaders().getFirst("Content-Length");
+      int size = said != null && said.matches("\\d{1,7}") ? Integer.parseInt(said) : -1;
+      if (size < 0 || size > most) {
+         return ex.getRequestBody().readNBytes(most);
+      }
+
+      byte[] all = new byte[size];
+      int n = ex.getRequestBody().readNBytes(all, 0, size);
+      return n == size ? all : java.util.Arrays.copyOf(all, n);
+   }
+
    private void transfer(HttpExchange ex, String path) throws IOException {
       byte[] data = ex.getRequestMethod().equals("GET") ? this.outgoing.remove(path) : null;
       Incoming in = ex.getRequestMethod().equals("POST") ? this.incoming.remove(path) : null;
       java.util.function.Consumer<byte[]> stream = ex.getRequestMethod().equals("POST") ? this.streams.get(path) : null;
       if (stream != null) {
-         byte[] got = ex.getRequestBody().readNBytes(8 << 20);
+         byte[] got = body(ex);
          ex.sendResponseHeaders(204, -1);
          stream.accept(got);
       } else if (data != null) {

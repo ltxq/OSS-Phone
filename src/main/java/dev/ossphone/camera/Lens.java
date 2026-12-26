@@ -85,6 +85,7 @@ public final class Lens {
          return;
       }
 
+      dev.ossphone.render.PhoneRenderer.worldDrawn();
       long now = System.currentTimeMillis();
       if (depthBroken || now - depthWanted > 500L || depthPending && now - depthAsked < 1500L || now - depthAsked < 45L) {
          return;

@@ -67,6 +67,12 @@ final class CallScreen {
       return c.callState() != Comms.CallState.RINGING && (c.cameraOn() || c.remoteCamera() && c.callState() == Comms.CallState.ACTIVE);
    }
 
+   /** The other side's picture is on the screen. */
+   boolean showsFriend() {
+      Comms c = comms();
+      return !this.minimized && c.remoteCamera() && c.callState() == Comms.CallState.ACTIVE && c.remoteFrames() > 0L;
+   }
+
    int stateHash() {
       Comms c = comms();
       int h = this.hits.revision() * 31 + c.callState().ordinal() * 7 + (this.minimized ? 3 : 0) + (c.muted() ? 5 : 0)
@@ -75,8 +81,14 @@ final class CallScreen {
          return h;
       }
 
-      // Video moves every frame; otherwise the timer only needs half a second.
-      return videoLayout(c) && !this.minimized ? h * 31 + (int)(System.nanoTime() / 33_000_000L) : h * 31 + (int)(System.currentTimeMillis() / 500L);
+      // Their picture is drawn when it comes: by a clock of the phone's own some would stay twice as long as others.
+      if (videoLayout(c) && !this.minimized) {
+         boolean theirs = this.showsFriend();
+         return h * 31 + (theirs ? Long.hashCode(c.remoteFrames()) * 31 + (int)(System.nanoTime() / 100_000_000L) : (int)(System.nanoTime() / 33_000_000L));
+      }
+
+      // Otherwise the timer only needs half a second.
+      return h * 31 + (int)(System.currentTimeMillis() / 500L);
    }
 
    private static String clock(int s) {

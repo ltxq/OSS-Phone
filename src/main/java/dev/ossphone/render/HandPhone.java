@@ -166,7 +166,7 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
 
       boolean me = Minecraft.getInstance().player != null && state.id == Minecraft.getInstance().player.getId();
       // In a selfie the phone is what takes the picture.
-      if (h == null || me && PhoneRenderer.selfieView()) {
+      if (h == null || me && (PhoneRenderer.selfieView() || BehindCam.drawing())) {
          return;
       }
 

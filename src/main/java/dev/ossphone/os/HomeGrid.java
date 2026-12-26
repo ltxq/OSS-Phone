@@ -19,9 +19,11 @@ import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +51,8 @@ final class HomeGrid {
    private final String file;
    private final float topY;
    private final HomeSheet sheet;
+   private final HomeOverview overview;
+   private final HomeLibrary shelf;
    private final Map<String, AppEntry> apps = new LinkedHashMap<>();
    private final Map<String, HomeLayout.Was> was = new HashMap<>();
    private final List<Theme> themes = new ArrayList<>();
@@ -60,6 +64,11 @@ final class HomeGrid {
    private int page;
    private float scroll;
    private boolean arranging;
+   /** Past the last page: all apps. */
+   private boolean library;
+   /** Several are tapped, to be moved together. */
+   private boolean choosing;
+   private final Set<Item> chosen = Collections.newSetFromMap(new IdentityHashMap<>());
 
    private Item folder;
    private long folderAt;
@@ -73,12 +82,19 @@ final class HomeGrid {
       // The padlock is above it.
       this.topY = lock ? 117.0F : PhoneOS.TOP;
       this.sheet = new HomeSheet(this, os);
+      this.overview = new HomeOverview(this, os);
+      this.shelf = new HomeLibrary(this, os);
    }
 
    // ------------------------------------------------------------ what is where
 
    /** These apps are there: they stay where they were, and new ones find a gap. */
    void set(List<AppEntry> all) {
+      if (this.drag != null) {
+         this.edge = 0;
+         this.drop();
+      }
+
       this.apps.clear();
       all.forEach(e -> this.apps.put(e.id, e));
       List<String> ids = List.copyOf(this.apps.keySet());
@@ -103,7 +119,9 @@ final class HomeGrid {
       this.folder = null;
       this.naming = null;
       this.drag = null;
+      this.unchoose();
       this.page = Math.min(this.page, this.state.pages.size() - 1);
+      this.spare();
       this.revision++;
    }
 
@@ -115,11 +133,14 @@ final class HomeGrid {
 
    private void pictures(State s, Set<String> to) {
       to.add(HomeWall.name(s.wall));
-      s.pages.forEach(p -> p.forEach(i -> {
-         if (i.widget() && i.look.pic != null) {
-            to.add(i.look.pic.img);
-         }
-      }));
+      for (List<List<Item>> pages : List.of(s.pages, s.off)) {
+         pages.forEach(p -> p.forEach(i -> {
+            if (i.widget() && i.look.pic != null) {
+               to.add(i.look.pic.img);
+            }
+         }));
+      }
+
       s.icons.values().forEach(i -> {
          if (i.pic != null) {
             to.add(i.pic.img);
@@ -252,6 +273,7 @@ final class HomeGrid {
          this.save();
       }
 
+      this.spare();
       this.revision++;
       return true;
    }
@@ -302,7 +324,9 @@ final class HomeGrid {
       this.last = HomeLayout.write(next);
       this.folder = null;
       this.naming = null;
+      this.unchoose();
       this.page = Math.min(this.page, next.pages.size() - 1);
+      this.spare();
       this.save();
    }
 
@@ -345,7 +369,10 @@ final class HomeGrid {
    boolean add(Item i) {
       if (i.app != null) {
          this.state.hidden.remove(i.app);
+         takeOff(this.state.off, i.app);
       }
+
+      this.library = false;
 
       this.page = HomeLayout.later(this.state, this.page, i);
       return this.keep();
@@ -366,6 +393,7 @@ final class HomeGrid {
    /** Off the home screen, wherever it is; it stays installed. */
    void hide(String app) {
       this.state.dock.remove(app);
+      takeOff(this.state.off, app);
       for (List<Item> p : this.state.pages) {
          for (Item i : new ArrayList<>(p)) {
             if (app.equals(i.app)) {
@@ -416,8 +444,122 @@ final class HomeGrid {
    }
 
    private void sweep() {
+      List<Item> front = this.state.pages.get(this.page);
       HomeLayout.sweep(this.state);
-      this.page = Math.max(0, Math.min(this.page, this.state.pages.size() - 1));
+      this.stay(front);
+      this.spare();
+   }
+
+   /** That page stays in front, wherever it is now. */
+   private void stay(List<Item> front) {
+      int to = Math.max(0, Math.min(this.page, this.state.pages.size() - 1));
+      for (int i = 0; i < this.state.pages.size(); i++) {
+         if (this.state.pages.get(i) == front) {
+            to = i;
+            this.scroll += (to - this.page) * PhoneOS.W;
+         }
+      }
+
+      this.page = to;
+   }
+
+   /** While it is arranged, a blank page waits after the last one. */
+   private void spare() {
+      List<List<Item>> pages = this.state.pages;
+      if (this.arranging && !this.lock && !pages.get(pages.size() - 1).isEmpty() && pages.size() + this.state.off.size() < HomeLayout.MOST_PAGES) {
+         pages.add(new ArrayList<>());
+      }
+   }
+
+   private static void takeOff(List<List<Item>> pages, String app) {
+      for (List<Item> p : pages) {
+         p.removeIf(i -> app.equals(i.app) || i.folder() && i.apps.remove(app) && i.apps.isEmpty());
+      }
+
+      pages.removeIf(List::isEmpty);
+   }
+
+   // ------------------------------------------------------------ whole pages
+
+   /** The pages, without the blank one at the end. */
+   List<List<Item>> filled() {
+      int n = this.state.pages.size();
+      while (n > 1 && this.state.pages.get(n - 1).isEmpty()) {
+         n--;
+      }
+
+      return this.state.pages.subList(0, n);
+   }
+
+   boolean here(List<Item> page) {
+      return !this.library && this.state.pages.get(this.page) == page;
+   }
+
+   void go(int page) {
+      this.library = false;
+      this.shelf.stop();
+      this.page = Math.max(0, Math.min(page, this.state.pages.size() - 1));
+      this.revision++;
+   }
+
+   void movePage(int from, int to) {
+      List<Item> front = this.state.pages.get(this.page);
+      this.state.pages.add(to, this.state.pages.remove(from));
+      this.stay(front);
+      this.revision++;
+   }
+
+   private void outOfOrder(List<Item> page) {
+      List<Item> front = this.state.pages.get(this.page);
+      this.state.pages.removeIf(p -> p == page);
+      this.state.off.removeIf(p -> p == page);
+      if (this.state.pages.isEmpty()) {
+         this.state.pages.add(new ArrayList<>());
+      }
+
+      this.stay(front);
+   }
+
+   void hidePage(List<Item> page) {
+      if (page.isEmpty() || this.filled().size() < 2) {
+         this.os.undo("One page has to stay", null);
+         return;
+      }
+
+      this.outOfOrder(page);
+      this.state.off.add(page);
+      this.keep();
+   }
+
+   /** A hidden page comes back, as the last one. */
+   void showPage(List<Item> page) {
+      this.outOfOrder(page);
+      this.state.pages.add(this.filled().size(), page);
+      this.sweep();
+      if (!this.state.free) {
+         HomeLayout.tidy(this.state);
+      }
+
+      this.keep();
+   }
+
+   /** Its apps stay in the library. */
+   void deletePage(List<Item> page) {
+      this.outOfOrder(page);
+      this.state.hidden.addAll(HomeLayout.apps(List.of(page)));
+      this.keep();
+      this.os.undo("Page deleted, its apps are in the library", this::undo);
+   }
+
+   void newPage() {
+      this.arrange();
+      this.go(this.state.pages.size() - 1);
+   }
+
+   void small(Graphics2D g, List<Item> page) {
+      for (Item i : page) {
+         this.item(g, this.state, i, left(i.x), this.top(i.y), false);
+      }
    }
 
    void free(boolean on) {
@@ -434,6 +576,7 @@ final class HomeGrid {
    int hash() {
       int h = this.revision * 31 + this.page * 7 + Math.round(this.scroll) * 131 + (this.folder == null ? 0 : 1009) + (this.arranging ? 2003 : 0) + (this.naming == null ? 0 : this.naming.hashCode());
       h = h * 31 + HomePictures.made() + this.sheet.hash();
+      h = h * 31 + (this.library ? 1 : 0) + (this.overview.isOpen() ? 2 : 0) + this.shelf.hash() * 7;
       for (int n = Math.max(0, (int)Math.floor(this.scroll / PhoneOS.W)); n <= Math.min(this.state.pages.size() - 1, (int)Math.ceil(this.scroll / PhoneOS.W)); n++) {
          for (Item i : this.state.pages.get(n)) {
             if (i.widget()) {
@@ -446,18 +589,18 @@ final class HomeGrid {
    }
 
    boolean moving() {
-      return this.arranging && !this.sheet.open() || this.sheet.moving() || this.folder != null && System.nanoTime() - this.folderAt < 260_000_000L || this.swiping
-         || Math.abs(this.scroll - this.page * PhoneOS.W) > 0.4F || this.state.pages.get(this.page).stream().anyMatch(i -> !Float.isNaN(i.sx) && Math.abs(i.sx - i.x) + Math.abs(i.sy - i.y) > 0.004F);
+      return this.arranging && !this.sheet.open() && !this.overview.isOpen() || this.overview.moving() || this.sheet.moving() || this.folder != null && System.nanoTime() - this.folderAt < 260_000_000L || this.swiping
+         || Math.abs(this.scroll - this.at() * PhoneOS.W) > 0.4F || this.state.pages.get(this.page).stream().anyMatch(i -> !Float.isNaN(i.sx) && Math.abs(i.sx - i.x) + Math.abs(i.sy - i.y) > 0.004F);
    }
 
    /** The bar at the top belongs to the arranging. */
    boolean takesTop() {
-      return this.arranging || this.sheet.open();
+      return this.arranging || this.sheet.open() || this.overview.isOpen();
    }
 
    /** One of the pages from below is up. */
    boolean editing() {
-      return this.sheet.open();
+      return this.sheet.open() || this.overview.isOpen();
    }
 
    boolean folderOpen() {
@@ -465,10 +608,30 @@ final class HomeGrid {
    }
 
    boolean writing() {
-      return this.naming != null || this.sheet.writing();
+      return this.naming != null || this.sheet.writing() || this.library && this.shelf.writing();
    }
 
    // ------------------------------------------------------------ places
+
+   /** How many there are to swipe through. */
+   private int count() {
+      return this.state.pages.size() + (this.lock || this.arranging ? 0 : 1);
+   }
+
+   private int at() {
+      return this.library ? this.state.pages.size() : this.page;
+   }
+
+   private void swipeTo(int n) {
+      if (n == this.state.pages.size() && this.count() > n) {
+         this.library = true;
+         this.page = n - 1;
+      } else {
+         this.go(n);
+      }
+
+      this.revision++;
+   }
 
    static float left(float x) {
       return LEFT + x * PITCH_X;
@@ -537,8 +700,13 @@ final class HomeGrid {
 
    /** The app whose icon is there: on the page, in the open folder or in the dock. */
    AppEntry appAt(float x, float y) {
-      if (this.sheet.open()) {
+      if (this.sheet.open() || this.overview.isOpen()) {
          return null;
+      }
+
+      if (this.library) {
+         String a = this.shelf.appAt(x, y);
+         return a == null ? null : this.apps.get(a);
       }
 
       if (this.folder != null) {
@@ -686,7 +854,7 @@ final class HomeGrid {
       }
    }
 
-   private void app(Graphics2D g, State s, String id, float x, float y, boolean label, boolean hover) {
+   void app(Graphics2D g, State s, String id, float x, float y, boolean label, boolean hover) {
       if (s != this.state || !this.os.zooming(id)) {
          this.icon(g, s, id, x, y, ICON, false);
          if (hover) {
@@ -702,7 +870,7 @@ final class HomeGrid {
    }
 
    /** Where an app's window goes when it closes. */
-   private void place(String id, float x, float y) {
+   void place(String id, float x, float y) {
       AppEntry e = this.apps.get(id);
       if (e != null) {
          e.lastX = x;
@@ -712,13 +880,13 @@ final class HomeGrid {
 
    void draw(Graphics2D g, float mx, float my, float dt) {
       this.sheet.tick();
-      if (this.folder != null || this.sheet.open()) {
+      if (this.folder != null || this.sheet.open() || this.overview.isOpen()) {
          mx = -1000.0F;
       }
 
       this.watchEdge();
       if (!this.swiping) {
-         float to = this.page * PhoneOS.W;
+         float to = this.at() * PhoneOS.W;
          this.scroll += (to - this.scroll) * Math.min(1.0F, dt * 15.0F);
          if (Math.abs(to - this.scroll) < 0.5F) {
             this.scroll = to;
@@ -734,14 +902,24 @@ final class HomeGrid {
       for (int n = 0; n < this.state.pages.size(); n++) {
          float off = n * PhoneOS.W - this.scroll;
          if (off > -PhoneOS.W && off < PhoneOS.W) {
-            this.page(g, this.state.pages.get(n), off, mx, my, dt, n == this.page);
+            this.page(g, this.state.pages.get(n), off, mx, my, dt, n == this.page && !this.library);
          }
       }
 
+      // The dock leaves together with the last page.
+      float gone = this.lock ? 0.0F : Math.max(0.0F, this.scroll - (this.state.pages.size() - 1) * PhoneOS.W);
+      if (gone > 0.0F && !this.arranging) {
+         this.shelf.draw(g, PhoneOS.W - gone, this.library ? mx : -1000.0F, my, this.library);
+      }
+
+      AffineTransform still = g.getTransform();
+      g.translate(this.arranging ? 0.0 : -gone, 0.0);
       this.dots(g);
       if (!this.lock) {
-         this.dock(g, mx, my);
+         this.dock(g, this.library ? -1000.0F : mx, my);
       }
+
+      g.setTransform(still);
 
       if (this.arranging) {
          this.bars(g);
@@ -752,22 +930,47 @@ final class HomeGrid {
          AffineTransform old = g.getTransform();
          float w = wide(this.drag);
          float h = high(this.drag);
-         g.translate(this.dragX - this.offX + w * 0.5F, this.dragY - this.offY + h * 0.5F);
+         // Over the edge half of it is still seen.
+         g.translate(Math.max(0.0F, Math.min(PhoneOS.W, this.dragX - this.offX + w * 0.5F)), this.dragY - this.offY + h * 0.5F);
          g.scale(1.07, 1.07);
          Composite oc = g.getComposite();
          g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.92F));
+         for (int i = Math.min(2, this.carried.size()); i > 0; i--) {
+            Item b = this.carried.get(i - 1);
+            float x = -w * 0.5F + i * 9.0F;
+            float y = -h * 0.5F - i * 9.0F;
+            if (b.app != null) {
+               // Without its name, or they are written over each other.
+               this.app(g, this.state, b.app, x, y, false, false);
+            } else {
+               this.item(g, this.state, b, x, y, false);
+            }
+         }
+
          this.item(g, this.state, this.drag, -w * 0.5F, -h * 0.5F, false);
          g.setComposite(oc);
+         if (!this.carried.isEmpty()) {
+            g.setColor(Ui.BLUE);
+            g.fill(new Ellipse2D.Float(-w * 0.5F - 16.0F, -h * 0.5F - 16.0F, 34.0F, 34.0F));
+            Ui.center(g, this.os.fonts.semibold(18.0F), Color.WHITE, String.valueOf(this.carried.size() + 1), -w * 0.5F + 1.0F, -h * 0.5F + 7.5F);
+         }
+
          g.setTransform(old);
       }
 
+      this.overview.draw(g, dt);
       this.sheet.draw(g);
    }
 
    /** Which thing lights up under the mouse. */
    int hover(float mx, float my) {
-      if (this.lock || this.folder != null || this.sheet.open()) {
+      if (this.lock || this.folder != null || this.sheet.open() || this.overview.isOpen()) {
          return 0;
+      }
+
+      if (this.library) {
+         String a = this.shelf.appAt(mx, my);
+         return a == null ? 0 : a.hashCode();
       }
 
       int h = 0;
@@ -802,17 +1005,29 @@ final class HomeGrid {
          }
 
          this.app(g, this.state, this.state.dock.get(i), x, DOCK_TOP, false, over(mx, my, x, DOCK_TOP, ICON, ICON));
-         this.place(this.state.dock.get(i), x, DOCK_TOP);
+         if (!this.library) {
+            this.place(this.state.dock.get(i), x, DOCK_TOP);
+         }
+
          g.setTransform(old);
       }
    }
 
-   private static boolean over(float mx, float my, float x, float y, float w, float h) {
+   static boolean over(float mx, float my, float x, float y, float w, float h) {
       return mx >= x && mx <= x + w && my >= y && my <= y + h;
    }
 
    private void page(Graphics2D g, List<Item> items, float off, float mx, float my, float dt, boolean front) {
       double now = System.nanoTime() / 1.0E9;
+      if (items.isEmpty() && this.arranging && !this.lock && this.drag == null) {
+         float cx = PhoneOS.W * 0.5F + off;
+         g.setColor(new Color(255, 255, 255, 50));
+         g.fill(new Ellipse2D.Float(cx - 38.0F, BLANK_Y - 38.0F, 76.0F, 76.0F));
+         Icons.PLUS.draw(g, cx, BLANK_Y, 32.0F, Color.WHITE);
+         PhoneOS.shadowed(g, this.os.fonts.semibold(24.0F), "New Page", cx, BLANK_Y + 78.0F);
+         PhoneOS.shadowed(g, this.os.fonts.semibold(17.0F), "Drag apps here, or tap + for widgets", cx, BLANK_Y + 108.0F);
+      }
+
       if (front && this.drag != null && !this.state.free && !this.overDock && this.onto == null && this.at != null) {
          float x = left(this.at[0]) - 5.0F + off;
          float y = top(this.at[1]) - 5.0F;
@@ -853,7 +1068,9 @@ final class HomeGrid {
          }
 
          this.item(g, this.state, i, x, y, over(mx, my, x, y, w, h));
-         if (this.arranging) {
+         if (this.arranging && this.choosing) {
+            check(g, x + 5.0F, y + 5.0F, this.chosen.contains(i));
+         } else if (this.arranging) {
             badge(g, x + 5.0F, y + 5.0F);
          }
 
@@ -866,6 +1083,19 @@ final class HomeGrid {
                i.apps.forEach(a -> this.place(a, x, y));
             }
          }
+      }
+   }
+
+   private static final float BLANK_Y = 380.0F;
+
+   private static void check(Graphics2D g, float cx, float cy, boolean on) {
+      g.setColor(on ? Ui.BLUE : new Color(0, 0, 0, 70));
+      g.fill(new Ellipse2D.Float(cx - 15.0F, cy - 15.0F, 30.0F, 30.0F));
+      g.setColor(Color.WHITE);
+      g.setStroke(new BasicStroke(2.4F));
+      g.draw(new Ellipse2D.Float(cx - 15.0F, cy - 15.0F, 30.0F, 30.0F));
+      if (on) {
+         Icons.CHECK.draw(g, cx, cy, 16.0F, Color.WHITE);
       }
    }
 
@@ -883,10 +1113,28 @@ final class HomeGrid {
    }
 
    private void dots(Graphics2D g) {
-      int n = this.state.pages.size();
-      for (int i = 0; n > 1 && i < n; i++) {
-         g.setColor(new Color(255, 255, 255, i == this.page ? 255 : 110));
-         g.fill(new Ellipse2D.Float(PhoneOS.W * 0.5F + (i - (n - 1) * 0.5F) * 19.0F - 4.0F, this.dotsY() - 4.0F, 8.0F, 8.0F));
+      if (this.lock) {
+         return;
+      }
+
+      int n = this.state.pages.size() + (this.arranging ? 0 : 1);
+      float y = this.dotsY();
+      g.setColor(new Color(10, 20, 28, 60));
+      g.fill(Ui.round(PhoneOS.W * 0.5F - n * 9.5F - 10.0F, y - 13.0F, n * 19.0F + 20.0F, 26.0F, 13.0F));
+      for (int i = 0; i < n; i++) {
+         float x = PhoneOS.W * 0.5F + (i - (n - 1) * 0.5F) * 19.0F;
+         g.setColor(new Color(255, 255, 255, i == this.at() ? 255 : 120));
+         if (i == this.state.pages.size()) {
+            // The library.
+            for (int k = 0; k < 4; k++) {
+               g.fill(Ui.round(x - 5.0F + k % 2 * 5.6F, y - 5.0F + k / 2 * 5.6F, 4.4F, 4.4F, 1.2F));
+            }
+         } else if (i > 0 && this.state.pages.get(i).isEmpty()) {
+            g.fill(Ui.round(x - 5.0F, y - 1.2F, 10.0F, 2.4F, 1.2F));
+            g.fill(Ui.round(x - 1.2F, y - 5.0F, 2.4F, 10.0F, 1.2F));
+         } else {
+            g.fill(new Ellipse2D.Float(x - 4.0F, y - 4.0F, 8.0F, 8.0F));
+         }
       }
    }
 
@@ -910,11 +1158,35 @@ final class HomeGrid {
       this.pill(g, PhoneOS.W - 128.0F, BAR_Y, 88.0F);
       Font f = this.os.fonts.semibold(18.0F);
       Ui.center(g, f, Color.WHITE, "Done", PhoneOS.W - 84.0F, BAR_Y + 29.5F);
-      this.pill(g, 98.0F, TOOLS_Y, 180.0F);
-      Ui.center(g, f, Color.WHITE, "Style and themes", 188.0F, TOOLS_Y + 29.5F);
-      this.pill(g, 288.0F, TOOLS_Y, 126.0F);
-      Ui.text(g, f, Color.WHITE, "Free", 306.0F, TOOLS_Y + 29.5F);
-      HomeSheet.toggle(g, 352.0F, TOOLS_Y + 9.5F, this.state.free);
+      if (this.choosing) {
+         int n = this.chosen.size();
+         this.pill(g, 60.0F, TOOLS_Y, 284.0F);
+         Ui.center(g, f, Color.WHITE, n == 0 ? "Tap what to move together" : n + " selected, drag one", 202.0F, TOOLS_Y + 29.5F);
+         this.pill(g, 354.0F, TOOLS_Y, 98.0F);
+         Ui.center(g, f, Color.WHITE, "Cancel", 403.0F, TOOLS_Y + 29.5F);
+         return;
+      }
+
+      float x = this.toolsX();
+      this.pill(g, x, TOOLS_Y, 176.0F);
+      Ui.center(g, f, Color.WHITE, "Style and themes", x + 88.0F, TOOLS_Y + 29.5F);
+      if (!this.lock) {
+         this.pill(g, x + 186.0F, TOOLS_Y, 92.0F);
+         Ui.center(g, f, Color.WHITE, "Select", x + 232.0F, TOOLS_Y + 29.5F);
+      }
+
+      x = this.freeX();
+      this.pill(g, x, TOOLS_Y, 126.0F);
+      Ui.text(g, f, Color.WHITE, "Free", x + 18.0F, TOOLS_Y + 29.5F);
+      HomeSheet.toggle(g, x + 64.0F, TOOLS_Y + 9.5F, this.state.free);
+   }
+
+   private float toolsX() {
+      return this.lock ? 98.0F : 49.0F;
+   }
+
+   private float freeX() {
+      return this.toolsX() + (this.lock ? 190.0F : 288.0F);
    }
 
    /** The arrow of Undo, or of Redo. */
@@ -1059,6 +1331,10 @@ final class HomeGrid {
    /** Let go now, it would go into this one. */
    private Item onto;
    private int edge;
+   /** Goes with what is dragged. */
+   private final List<Item> carried = new ArrayList<>();
+   private boolean listing;
+   private float listFrom;
    private long edgeAt;
 
    void press(float x, float y) {
@@ -1067,8 +1343,14 @@ final class HomeGrid {
          return;
       }
 
+      if (this.overview.isOpen()) {
+         this.overview.press(x, y);
+         return;
+      }
+
       this.down = true;
       this.held = false;
+      this.listing = false;
       this.downX = x;
       this.downY = y;
       this.downAt = this.os.clock();
@@ -1076,20 +1358,29 @@ final class HomeGrid {
    }
 
    private void grab(float x, float y) {
-      this.pressedDock = this.folder != null ? -1 : this.dockAt(x, y);
-      this.pressed = this.folder != null || this.pressedDock >= 0 ? null : this.itemAt(x, y);
+      this.pressedDock = this.folder != null || this.library ? -1 : this.dockAt(x, y);
+      this.pressed = this.folder != null || this.library || this.pressedDock >= 0 ? null : this.itemAt(x, y);
    }
 
    /** Asked again and again: a finger that stays where it is begins the arranging. */
    void watch() {
-      if (this.down && !this.held && !this.arranging && !this.swiping && this.folder == null && System.nanoTime() - this.downAt > HOLD) {
+      if (this.down && !this.held && !this.arranging && !this.swiping && !this.listing && !this.overview.isOpen() && this.folder == null && System.nanoTime() - this.downAt > HOLD) {
          this.held = true;
-         this.arrange();
+         if (this.library) {
+            this.os.homeMenuAt(this.downX, this.downY);
+         } else {
+            this.arrange();
+         }
       }
    }
 
    void arrange() {
+      if (this.library) {
+         this.go(this.page);
+      }
+
       this.arranging = true;
+      this.spare();
       this.revision++;
    }
 
@@ -1099,14 +1390,22 @@ final class HomeGrid {
          return;
       }
 
+      if (this.overview.isOpen()) {
+         this.overview.drag(x, y);
+         return;
+      }
+
       if (!this.down) {
          return;
       }
 
       float dx = x - this.downX;
-      if (this.drag == null && !this.swiping && Math.hypot(dx, y - this.downY) > 10.0) {
+      if (this.drag == null && !this.swiping && !this.listing && Math.hypot(dx, y - this.downY) > 10.0) {
          if (this.folder != null) {
             this.held = true;
+         } else if (this.library && !this.held && Math.abs(y - this.downY) > Math.abs(dx)) {
+            this.listing = true;
+            this.listFrom = this.shelf.scrolled();
          } else if (this.arranging && (this.pressed != null || this.pressedDock >= 0)) {
             this.lift();
          } else if (!this.held || this.arranging) {
@@ -1119,8 +1418,11 @@ final class HomeGrid {
          this.dragY = y;
          this.moved();
       } else if (this.swiping) {
-         boolean end = this.page == 0 && dx > 0.0F || this.page == this.state.pages.size() - 1 && dx < 0.0F;
-         this.scroll = this.page * PhoneOS.W - Math.max(-PhoneOS.W, Math.min(PhoneOS.W, end ? dx * 0.25F : dx));
+         boolean end = this.at() == 0 && dx > 0.0F || this.at() == this.count() - 1 && dx < 0.0F;
+         this.scroll = this.at() * PhoneOS.W - Math.max(-PhoneOS.W, Math.min(PhoneOS.W, end ? dx * 0.25F : dx));
+         this.revision++;
+      } else if (this.listing) {
+         this.shelf.scrollTo(this.listFrom + this.downY - y);
          this.revision++;
       }
    }
@@ -1134,6 +1436,7 @@ final class HomeGrid {
          y = DOCK_TOP;
          this.drag = Item.app(this.state.dock.remove(this.pressedDock));
          this.fromPage = -1;
+         this.unchoose();
       } else {
          this.drag = this.pressed;
          this.fromPage = this.page;
@@ -1142,6 +1445,14 @@ final class HomeGrid {
          x = left(this.drag.x);
          y = top(this.drag.y);
          this.state.pages.get(this.page).remove(this.drag);
+         if (this.choosing) {
+            // The others come along, in the order in which they are seen.
+            for (List<Item> p : this.state.pages) {
+               p.stream().filter(i -> i != this.drag && this.chosen.contains(i))
+                  .sorted(java.util.Comparator.<Item>comparingDouble(i -> i.y).thenComparingDouble(i -> i.x)).forEach(this.carried::add);
+               p.removeIf(this.chosen::contains);
+            }
+         }
       }
 
       this.offX = this.downX - x;
@@ -1155,9 +1466,9 @@ final class HomeGrid {
       Item d = this.drag;
       float x = (this.dragX - this.offX - LEFT) / PITCH_X;
       float y = (this.dragY - this.offY - this.topY) / PhoneOS.ROW_PITCH;
-      this.overDock = d.app != null && this.dragY > 902.0F;
+      this.overDock = d.app != null && this.carried.isEmpty() && this.dragY > 902.0F;
       Item on = null;
-      if (d.app != null && !this.overDock) {
+      if (d.app != null && !this.overDock && this.carried.stream().allMatch(i -> i.app != null)) {
          // Only in its middle, or nothing could be put between two apps.
          for (Item i : this.state.pages.get(this.page)) {
             if (!i.widget() && Math.hypot(i.x - x, i.y - y) < (this.state.free ? 0.2 : 0.27)) {
@@ -1177,14 +1488,41 @@ final class HomeGrid {
       place.h = d.h;
       place.at(this.state.free ? x : Math.round(x), this.state.free ? y : Math.round(y)).inside();
       this.at = new float[]{place.x, place.y};
-      int side = this.lock ? 0 : this.dragX < 18.0F ? -1 : this.dragX > PhoneOS.W - 18.0F ? 1 : 0;
-      if (side != this.edge) {
+      int side = this.lock ? 0 : this.over(0.0F);
+      if (side != 0 && side != this.edge) {
          this.edge = side;
          this.edgeAt = System.nanoTime();
+         this.turnPage();
+      } else if (side == 0 && this.over(EDGE_BACK) == 0) {
+         this.edge = 0;
       }
    }
 
-   /** What only waiting does while something is dragged: becoming a folder, and going to the page beside. */
+   /** So far it has to come back before it can go over the edge again: a hand is never quite still. */
+   private static final float EDGE_BACK = 12.0F;
+
+   /** The finger, or the middle of what it drags, is past the left (-1) or the right (1) edge, or that near to it. */
+   private int over(float near) {
+      float middle = this.dragX - this.offX + wide(this.drag) * 0.5F;
+      return Math.min(this.dragX, middle) < near ? -1 : Math.max(this.dragX, middle) > PhoneOS.W - near ? 1 : 0;
+   }
+
+   /** To the page beside, together with what is dragged. */
+   private void turnPage() {
+      int to = this.page + this.edge;
+      if (to == this.state.pages.size() && !this.state.pages.get(this.page).isEmpty() && to < HomeLayout.MOST_PAGES) {
+         this.state.pages.add(new ArrayList<>());
+      }
+
+      if (to >= 0 && to < this.state.pages.size()) {
+         this.page = to;
+         this.near = null;
+         this.onto = null;
+         this.revision++;
+      }
+   }
+
+   /** What only waiting does while something is dragged: becoming a folder, and going on from page to page. */
    private void watchEdge() {
       if (this.drag == null) {
          return;
@@ -1195,18 +1533,9 @@ final class HomeGrid {
          this.onto = this.near;
       }
 
-      if (this.edge != 0 && now - this.edgeAt > 600_000_000L) {
-         this.edgeAt = now + 250_000_000L;
-         int to = this.page + this.edge;
-         if (to == this.state.pages.size() && !this.state.pages.get(this.page).isEmpty() && to < 12) {
-            this.state.pages.add(new ArrayList<>());
-         }
-
-         if (to >= 0 && to < this.state.pages.size()) {
-            this.page = to;
-            this.near = null;
-            this.onto = null;
-         }
+      if (this.edge != 0 && now - this.edgeAt > 900_000_000L) {
+         this.edgeAt = now;
+         this.turnPage();
       }
    }
 
@@ -1214,6 +1543,11 @@ final class HomeGrid {
    boolean release(float x, float y) {
       if (this.sheet.open()) {
          this.sheet.release(x, y);
+         return false;
+      }
+
+      if (this.overview.isOpen()) {
+         this.overview.release(x, y);
          return false;
       }
 
@@ -1230,17 +1564,17 @@ final class HomeGrid {
       if (this.swiping) {
          this.swiping = false;
          float dx = x - this.downX;
-         if (dx < -70.0F && this.page < this.state.pages.size() - 1) {
-            this.page++;
-         } else if (dx > 70.0F && this.page > 0) {
-            this.page--;
+         if (dx < -70.0F && this.at() < this.count() - 1) {
+            this.swipeTo(this.at() + 1);
+         } else if (dx > 70.0F && this.at() > 0) {
+            this.swipeTo(this.at() - 1);
          }
 
          this.revision++;
          return false;
       }
 
-      if (this.held) {
+      if (this.held || this.listing) {
          return false;
       }
 
@@ -1283,9 +1617,11 @@ final class HomeGrid {
          Item o = this.onto;
          if (o.folder()) {
             o.apps.add(d.app);
+            this.carried.forEach(i -> o.apps.add(i.app));
          } else {
             List<Item> p = this.state.pages.get(this.page);
-            List<String> two = List.of(o.app, d.app);
+            List<String> two = new ArrayList<>(List.of(o.app, d.app));
+            this.carried.forEach(i -> two.add(i.app));
             p.set(p.indexOf(o), Item.folder(nameFor(two), two).at(o.x, o.y));
          }
       } else {
@@ -1297,14 +1633,31 @@ final class HomeGrid {
          d.sy = (this.dragY - this.offY - this.topY) / PhoneOS.ROW_PITCH;
          this.state.pages.get(this.page).add(d);
          HomeLayout.settle(this.state, this.page, d);
+         for (Item i : this.carried) {
+            float[] gap = HomeLayout.gap(this.state.pages.get(this.page), i, new float[]{d.x, d.y});
+            i.sx = d.sx;
+            i.sy = d.sy;
+            if (gap == null) {
+               HomeLayout.later(this.state, this.page + 1, i);
+            } else {
+               this.state.pages.get(this.page).add(i.at(gap[0], gap[1]));
+            }
+         }
       }
 
       this.onto = null;
       this.near = null;
       this.at = null;
       this.overDock = false;
+      this.carried.clear();
+      this.unchoose();
       this.sweep();
       this.keep();
+   }
+
+   private void unchoose() {
+      this.choosing = false;
+      this.chosen.clear();
    }
 
    private void tapWhileArranging(float x, float y) {
@@ -1351,6 +1704,21 @@ final class HomeGrid {
          return;
       }
 
+      if (this.choosing) {
+         Item i = this.badgeAt(x, y);
+         i = i != null ? i : this.dockAt(x, y) >= 0 ? null : this.itemAt(x, y);
+         if (y > TOOLS_Y - 6.0F && y < TOOLS_Y + 52.0F) {
+            if (x > 348.0F && x < 460.0F) {
+               this.unchoose();
+            }
+         } else if (i != null && !this.chosen.remove(i)) {
+            this.chosen.add(i);
+         }
+
+         this.revision++;
+         return;
+      }
+
       Item gone = this.badgeAt(x, y);
       if (gone != null) {
          this.remove(gone);
@@ -1359,10 +1727,14 @@ final class HomeGrid {
       }
 
       if (y > TOOLS_Y - 6.0F && y < TOOLS_Y + 52.0F) {
-         if (x > 92.0F && x < 282.0F) {
+         if (x > this.toolsX() - 5.0F && x < this.toolsX() + 181.0F) {
             this.sheet.style();
             return;
-         } else if (x >= 282.0F && x < 420.0F) {
+         } else if (!this.lock && x > this.toolsX() + 181.0F && x < this.freeX() - 5.0F) {
+            this.choosing = true;
+            this.revision++;
+            return;
+         } else if (x >= this.freeX() - 5.0F && x < this.freeX() + 131.0F) {
             this.free(!this.state.free);
             return;
          }
@@ -1377,7 +1749,9 @@ final class HomeGrid {
       if (d >= 0) {
          this.sheet.icon(this.state.dock.get(d));
       } else if (i == null) {
-         if (y < 820.0F) {
+         if (!this.lock && this.state.pages.get(this.page).isEmpty() && Math.hypot(x - PhoneOS.W * 0.5F, y - BLANK_Y) < 50.0) {
+            this.sheet.gallery();
+         } else if (y < 820.0F) {
             this.finish();
          }
       } else if (i.folder()) {
@@ -1389,24 +1763,25 @@ final class HomeGrid {
       }
    }
 
+   /** On the dots: all pages at once. */
    private boolean tapDots(float x, float y) {
-      int n = this.state.pages.size();
-      if (n < 2 || Math.abs(y - this.dotsY()) > 13.0F) {
+      if (this.lock || Math.abs(y - this.dotsY()) > (this.arranging ? 13.0F : 20.0F) || Math.abs(x - PhoneOS.W * 0.5F) > this.count() * 9.5F + 24.0F) {
          return false;
       }
 
-      int i = Math.round((x - PhoneOS.W * 0.5F) / 19.0F + (n - 1) * 0.5F);
-      if (i < 0 || i >= n) {
-         return false;
-      }
-
-      this.page = i;
-      this.revision++;
+      this.pages();
       return true;
+   }
+
+   private void pages() {
+      this.unchoose();
+      this.overview.show();
+      this.revision++;
    }
 
    private void finish() {
       this.arranging = false;
+      this.unchoose();
       this.sweep();
       this.keep();
    }
@@ -1426,6 +1801,12 @@ final class HomeGrid {
 
    /** A tap that hit no app. */
    Tapped tap(float x, float y) {
+      if (this.library) {
+         this.shelf.tap(x, y);
+         this.revision++;
+         return null;
+      }
+
       if (this.folder != null) {
          this.tapFolder(y);
          return null;
@@ -1473,10 +1854,17 @@ final class HomeGrid {
    void scroll(float x, float y, double amount) {
       if (this.sheet.open()) {
          this.sheet.scroll(x, y, amount);
+      } else if (this.overview.isOpen()) {
+         return;
+      } else if (this.library && (amount < 0.0 || this.shelf.scrolled() > 0.0F || this.shelf.writing())) {
+         this.shelf.scrollTo(this.shelf.scrolled() - (float)amount * 70.0F);
+         // The page before comes with a new turn of the wheel.
+         this.wheelAt = System.nanoTime();
+         this.revision++;
       } else if (this.folder == null && this.drag == null && amount != 0.0) {
          long now = System.nanoTime();
          if (now - this.wheelAt > 220_000_000L) {
-            this.page = Math.max(0, Math.min(this.state.pages.size() - 1, this.page + (amount < 0.0 ? 1 : -1)));
+            this.swipeTo(Math.max(0, Math.min(this.count() - 1, this.at() + (amount < 0.0 ? 1 : -1))));
             this.wheelAt = now;
             this.revision++;
          }
@@ -1499,6 +1887,9 @@ final class HomeGrid {
 
       this.down = false;
       this.swiping = false;
+      this.listing = false;
+      this.shelf.stop();
+      this.overview.close();
       this.sheet.close();
       this.leave();
       if (this.arranging) {
@@ -1509,6 +1900,18 @@ final class HomeGrid {
    boolean back() {
       if (this.sheet.open()) {
          this.sheet.back();
+      } else if (this.overview.isOpen()) {
+         this.overview.close();
+         this.revision++;
+      } else if (this.library) {
+         if (!this.shelf.stop()) {
+            this.go(this.page);
+         }
+
+         this.revision++;
+      } else if (this.choosing) {
+         this.unchoose();
+         this.revision++;
       } else if (this.naming != null) {
          this.naming = null;
       } else if (this.folder != null) {
@@ -1525,7 +1928,23 @@ final class HomeGrid {
    // ------------------------------------------------------------ the menu of a right click
 
    void menu(Menu m, float x, float y, AppEntry app) {
-      if (this.sheet.open()) {
+      if (this.sheet.open() || this.overview.isOpen() || this.choosing) {
+         return;
+      }
+
+      if (this.library) {
+         if (app != null) {
+            boolean on = HomeLayout.shown(this.state).contains(app.id);
+            m.add("Edit Icon", Icons.PALETTE, () -> this.sheet.icon(app.id));
+            m.add(on ? "Remove from Home" : "Add to Home Screen", on ? Icons.GRID : Icons.PLUS, () -> {
+               if (on) {
+                  this.hide(app.id);
+               } else {
+                  this.add(Item.app(app.id));
+               }
+            });
+         }
+
          return;
       }
 
@@ -1609,6 +2028,10 @@ final class HomeGrid {
          });
       }
 
+      if (!this.lock) {
+         m.add("All Pages", Icons.COPY, this::pages);
+      }
+
       m.add("Edit Home Screen", Icons.LAYERS, this::arrange);
    }
 
@@ -1652,6 +2075,9 @@ final class HomeGrid {
    void typed(String text) {
       if (this.sheet.writing()) {
          this.sheet.typed(text);
+      } else if (this.library) {
+         this.shelf.typed(text);
+         this.revision++;
       } else {
          this.naming.insert(text.replaceAll("\\R", " "));
       }
@@ -1660,6 +2086,9 @@ final class HomeGrid {
    void key(int key) {
       if (this.sheet.writing()) {
          this.sheet.key(key);
+      } else if (this.library) {
+         this.shelf.key(key);
+         this.revision++;
       } else if (Keys.enter(key)) {
          this.named();
       } else {

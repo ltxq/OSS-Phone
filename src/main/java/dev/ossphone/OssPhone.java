@@ -37,6 +37,8 @@ public final class OssPhone implements ClientModInitializer {
       OldNames.move();
       Keys.BACKSPACE = InputConstants.KEY_BACKSPACE;
       Keys.ENTER = InputConstants.KEY_RETURN;
+      Keys.F1 = InputConstants.KEY_F1;
+      Keys.F13 = InputConstants.KEY_F13;
       Keys.KEYPAD_ENTER = InputConstants.KEY_NUMPADENTER;
       Keys.SPACE = InputConstants.KEY_SPACE;
       Keys.ESCAPE = InputConstants.KEY_ESCAPE;
@@ -148,6 +150,15 @@ public final class OssPhone implements ClientModInitializer {
    public static void openPhone(Minecraft mc) {
       if (mc.level != null) {
          PhoneRenderer.state().raise();
+         if (!PhoneRenderer.selfieView() && !mc.options.getCameraType().isFirstPerson()) {
+            // The phone is clicked on in the hand, which is not seen from outside.
+            mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+         }
+
+         if (Mc.hudHidden()) {
+            Mc.toggleHud();
+         }
+
          Mc.setScreen(new PhoneUiScreen());
       }
    }

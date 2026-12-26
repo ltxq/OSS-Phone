@@ -52,6 +52,10 @@ public final class MusicPlayer {
          this.artist = tags.artist;
       }
 
+      public Path file() {
+         return this.file;
+      }
+
       public boolean bad() {
          return this.bad;
       }

@@ -251,11 +251,60 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       return true;
    }
 
+   /** The key that is being handled goes on to the game, as if no screen were open (see KeyboardHandlerMixin). */
+   private static boolean passes;
+   /** The game has something to do for a key it got. */
+   private boolean passed;
+   private final java.util.Set<com.mojang.blaze3d.platform.InputConstants.Key> given = new java.util.HashSet<>();
+
+   public static void nextKey() {
+      passes = false;
+   }
+
+   public static boolean passesKey() {
+      return passes;
+   }
+
+   /** The keys F1 to F24, and any key together with F3. Those chosen for the phone itself stay with it. */
+   private static boolean forGame(KeyEvent event) {
+      net.minecraft.client.Options o = Minecraft.getInstance().options;
+      if (event.key() == Keys.ESCAPE || !Keys.function(event.key()) && !o.keyDebugModifier.isDown()) {
+         return false;
+      }
+
+      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey).noneMatch(k -> k.matches(event));
+   }
+
+   @Override
+   public void tick() {
+      super.tick();
+      if (!this.passed) {
+         return;
+      }
+
+      this.passed = false;
+      ((dev.ossphone.mixin.MinecraftInvoker)Minecraft.getInstance()).ossphone$handleKeybinds();
+      if (Mc.screen() == this && !PhoneRenderer.drawn()) {
+         // Seen from outside, or without the hands, there is no phone to click on: it stays in the hand.
+         Mc.setScreen(null);
+      }
+   }
+
    @Override
    public boolean keyPressed(KeyEvent event) {
       Minecraft mc = Minecraft.getInstance();
       if (OssPhone.DEVICE.takeKey(event)) {
          return true;
+      } else if (forGame(event)) {
+         if (PhoneRenderer.selfieView() && mc.options.keyTogglePerspective.matches(event)) {
+            // The Camera app has turned the view round and turns it back itself.
+            return true;
+         }
+
+         this.given.add(com.mojang.blaze3d.platform.InputConstants.getKey(event));
+         this.passed = true;
+         passes = true;
+         return false;
       } else if (event.key() == Keys.ESCAPE) {
          long now = System.nanoTime();
          if (this.askedBack != 0L && now - this.askedBack > 700_000_000L) {
@@ -324,6 +373,11 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean keyReleased(KeyEvent event) {
+      if (this.given.remove(com.mojang.blaze3d.platform.InputConstants.getKey(event))) {
+         passes = true;
+         return false;
+      }
+
       Integer code = this.playing.remove(com.mojang.blaze3d.platform.InputConstants.getKey(event));
       if (code != null) {
          post(os -> os.held(code, false));
@@ -357,6 +411,11 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean charTyped(CharacterEvent event) {
+      if (Minecraft.getInstance().options.keyDebugModifier.isDown()) {
+         // F3 and a letter is for the game.
+         return true;
+      }
+
       String text = event.codepointAsString();
       post(os -> os.typed(text));
       return true;

@@ -44,7 +44,10 @@
   let vtrack = null;
   let camOn = false;
   let pattern = null;
-  let frameBusy = false;
+  let vwriter = null;       // takes our pictures straight into the track, where the browser has that
+  let picsUnder = 0;
+  let picNo = 0;
+  let picDone = 0;
 
   /** What the game shows: with the server's help everything but calls works without the signaling server too. */
   function status(s, host, detail) {
@@ -204,6 +207,8 @@
       if (links.get(id) !== link) return;
       links.delete(id);
       toGame({ t: 'closed', peer: id });
+      if (call && call.peer === id) alive(call, id);
+      else if (incoming && incoming.peer === id) awaited(incoming, id);
     });
     conn.on('error', (e) => { log('link ' + id + ': ' + e); if (link.pending) failed(id, link); });
   }
@@ -834,7 +839,7 @@
 
   function stopMic() {
     if (local) { local.getTracks().forEach((t) => t.stop()); local = null; }
-    if (vtrack) { vtrack.stop(); vtrack = null; }
+    if (vtrack) { vtrack.stop(); vtrack = null; vwriter = null; }
     if (pattern) { clearInterval(pattern); pattern = null; }
     camOn = false;
   }
@@ -851,11 +856,32 @@
     if (!vtrack) {
       vctx.fillStyle = '#000';
       vctx.fillRect(0, 0, vcanvas.width, vcanvas.height);
-      vtrack = vcanvas.captureStream(30).getVideoTracks()[0];
+      if (window.MediaStreamTrackGenerator && !cfg.testPattern) {
+        vtrack = new MediaStreamTrackGenerator({ kind: 'video' });
+        vwriter = vtrack.writable.getWriter();
+      } else {
+        // Each picture goes out when it is drawn: by a clock of the browser's own they would be uneven.
+        vtrack = vcanvas.captureStream(0).getVideoTracks()[0];
+        drawn();
+      }
     }
     gate();
     if (cfg.testPattern && !pattern) pattern = setInterval(drawPattern, 66);
     return new MediaStream([...audio.getAudioTracks(), vtrack]);
+  }
+
+  /** The canvas has a new picture. */
+  function drawn() {
+    if (vtrack && vtrack.requestFrame) vtrack.requestFrame();
+  }
+
+  /** One of our pictures, brightness and colours apart as a video has them, goes out. */
+  function show(b, w, h) {
+    const frame = new VideoFrame(b, { format: 'I420', codedWidth: w, codedHeight: h, timestamp: Math.round(performance.now() * 1000), colorSpace: { matrix: 'smpte170m', primaries: 'bt709', transfer: 'bt709', fullRange: false } });
+    if (vwriter) { vwriter.write(frame).catch(() => {}); return; }
+    // Of another size: the quality was changed just now, the next one fits.
+    if (vcanvas.width === w && vcanvas.height === h) { vctx.drawImage(frame, 0, 0); drawn(); }
+    frame.close();
   }
 
   /** Tester only: a moving picture instead of game frames. */
@@ -870,6 +896,7 @@
     vctx.fill();
     vctx.font = 'bold 28px sans-serif';
     vctx.fillText('TEST ' + t.toFixed(1), 40, 60);
+    drawn();
   }
 
   function setCam(on) {
@@ -925,6 +952,7 @@
     if (call || incoming || callPeer) { sendTo(id, { k: 'busy' }); try { mc.close(); } catch (e) {} return; }
     incoming = mc;
     mc.bound = l.bound;
+    muted = false; // as the game has it for every new call
     callPeer = id;
     // The game rings: with one of its own sounds, which the player picks in Settings.
     toGame({ t: 'incoming', peer: id, video: !!(mc.metadata && mc.metadata.video) });
@@ -1018,6 +1046,101 @@
     follow(mc, id);
   }
 
+  const LOOK_MS = 3000;
+
+  /**
+   * The link broke in the middle of a call. That may be all, or their game is gone without a word: then nothing of the
+   * call arrives any more either. The browser itself may take a minute to notice.
+   */
+  function alive(mc, id) {
+    let had = -1;
+    let silent = 0;
+    let fine = 0;
+    const look = async () => {
+      if (call !== mc) return;
+      let got = 0;
+      try { for (const x of (await mc.peerConnection.getStats()).values()) if (x.type === 'inbound-rtp') got += x.packetsReceived || 0; } catch (e) {}
+      if (call !== mc) return;
+      if (got > had) { silent = 0; fine++; } else { silent++; fine = 0; }
+      had = got;
+      if (silent >= 3) { log('call ' + id + ': they are gone'); ended(id, 'hangup'); }
+      else if (fine < 10) setTimeout(look, LOOK_MS);
+    };
+    look();
+  }
+
+  /** The link broke while they ring here: unless it is back soon, nobody is there to be answered. */
+  function awaited(mc, id) {
+    let turns = 0;
+    const look = () => {
+      if (incoming !== mc || links.get(id) && links.get(id).verified) return;
+      if (++turns > 3) {
+        incoming = null;
+        try { mc.close(); } catch (e) {}
+        ended(id, 'missed');
+      } else setTimeout(look, LOOK_MS);
+    };
+    look();
+    // It may only have been the way through the server that is gone.
+    open(id);
+  }
+
+  // ------------------------------------------------------------ their picture, for the game
+
+  let framesTo = '';        // where the game wants it
+  let reading = null;       // { track, to, reader }
+  let frameNo = 0;
+
+  /** Hands every picture of the call's video to the game as it is decoded, while the game wants them. */
+  function giveFrames() {
+    const track = framesTo && call && call.begun && call.remote.getVideoTracks()[0];
+    if (reading && reading.track === track && reading.to === framesTo) return;
+    if (reading) { reading.reader.cancel().catch(() => {}); reading = null; }
+    if (!track) return;
+    if (!window.MediaStreamTrackProcessor) { toGame({ t: 'noframes' }); return; }
+    const r = { track, to: framesTo, reader: new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader() };
+    reading = r;
+    readFrames(r).catch((e) => {
+      if (reading !== r) return;
+      log('their picture: ' + e);
+      toGame({ t: 'noframes' });
+    });
+  }
+
+  async function readFrames(r) {
+    let under = 0;
+    let bad = 0;
+    for (;;) {
+      const { done, value } = await r.reader.read();
+      if (done || reading !== r) { if (value) value.close(); return; }
+      // The game is behind: a newer one comes soon.
+      if (under >= 2) { value.close(); continue; }
+      if (bad > 5) { value.close(); throw new Error('cannot be handed over'); }
+      under++;
+      giveFrame(value, r.to).then(() => { bad = 0; }, () => { bad++; }).finally(() => { under--; });
+    }
+  }
+
+  async function giveFrame(frame, to) {
+    try {
+      const HEAD = 24;
+      const w = frame.visibleRect.width;
+      const h = frame.visibleRect.height;
+      const cw = (w + 1) >> 1;
+      const ch = (h + 1) >> 1;
+      const kind = frame.format === 'I420' ? 0 : frame.format === 'NV12' ? 1 : 2;
+      const options = kind === 0 ? { layout: [{ offset: HEAD, stride: w }, { offset: HEAD + w * h, stride: cw }, { offset: HEAD + w * h + cw * ch, stride: cw }] }
+        : kind === 1 ? { layout: [{ offset: HEAD, stride: w }, { offset: HEAD + w * h, stride: cw * 2 }] }
+          : { format: 'RGBA', layout: [{ offset: HEAD, stride: w * 4 }] };
+      const buf = new ArrayBuffer(HEAD + (kind === 2 ? w * h * 4 : w * h + cw * ch * 2));
+      const color = frame.colorSpace || {};
+      new Int32Array(buf, 0, 6).set([w, h, ++frameNo, kind, color.matrix === 'bt709' ? 1 : 0, color.fullRange ? 1 : 0]);
+      await frame.copyTo(buf, options);
+      const answer = await fetch(to, { method: 'POST', body: buf });
+      if (!answer.ok && to === framesTo) throw answer.status;
+    } finally { frame.close(); }
+  }
+
   /** The other side is there: its voice and picture. */
   function begin(mc, id, remote) {
     const el = document.getElementById('remote');
@@ -1032,6 +1155,7 @@
     if (mc.peerConnection) voiceFirst(mc.peerConnection);
     if (!mc.halved) fitLine(mc);
     toGame({ t: 'callstate', s: 'active', peer: id });
+    giveFrames();
     sendTo(id, { k: 'cam', on: camOn });
   }
 
@@ -1043,6 +1167,7 @@
     callTo = null;
     placed++;
     for (const mc of old) if (mc) { try { mc.close(); } catch (e) {} }
+    giveFrames();
     const el = document.getElementById('remote');
     if (el) el.srcObject = null;
     voice().srcObject = null;
@@ -1361,6 +1486,7 @@
       if (callPeer) return;
       callPeer = id;
       callVideo = !!video;
+      muted = false;
       tries = 0;
       sound('out');
       toGame({ t: 'callstate', s: 'outgoing', peer: id });
@@ -1397,21 +1523,32 @@
       else sendTo(id, { k: 'hangup' });
       ended(id, 'local');
     },
+    /** The game thinks there is a call with them: it is told if there is none. */
+    still(id) {
+      if (callPeer) return;
+      log('call ' + id + ': the game did not know that it is over');
+      toGame({ t: 'callstate', s: 'ended', peer: id, reason: 'hangup' });
+    },
     camera(on) { setCam(on); },
+    /** Where the game takes their picture; '' while it wants none. */
+    frames(to) { framesTo = to; giveFrames(); },
     /** The picture we send from now on; also in the middle of a call. */
     quality(w, h, rate) {
       vsize = { w, h, rate };
       if (vcanvas && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; }
       if (call && call.peerConnection) voiceFirst(call.peerConnection, call.halved && call.halved());
     },
-    /** The newest picture for the outgoing video, its pixels at that address. */
+    /** The newest picture for the outgoing video (I420), at that address. */
     picture(url, w, h) {
-      if (!vctx || !camOn || frameBusy) return;
-      frameBusy = true;
+      // The next one does not wait until this one is here: now and then one takes longer than the time between two.
+      if (!vtrack || !camOn || picsUnder >= 3) return;
+      picsUnder++;
+      const no = ++picNo;
       fetch(url).then((r) => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then((b) => {
-        // Of another size: the quality was changed just now, the next one fits.
-        if (vcanvas.width === w && vcanvas.height === h) vctx.putImageData(new ImageData(new Uint8ClampedArray(b), w, h), 0, 0);
-      }).catch(() => {}).finally(() => { frameBusy = false; });
+        if (no < picDone || !vtrack || !camOn) return;
+        picDone = no;
+        show(b, w, h);
+      }).catch(() => {}).finally(() => { picsUnder--; });
     },
     mute(on) {
       muted = !!on;

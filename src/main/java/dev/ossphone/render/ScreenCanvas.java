@@ -27,6 +27,8 @@ public final class ScreenCanvas {
    private static final float[] SCALES = new float[]{0.75F, 1.0F, 1.25F, 1.5F, 1.75F, 2.0F};
    private static final int MIP_LEVELS = 4;
    private static final long FRAME_NANOS = 16_000_000L;
+   /** A friend's picture is looked for more often, so that each is up as long as the others. */
+   private static final long VIDEO_NANOS = 5_000_000L;
 
    private dev.ossphone.mc.ScreenTexture texture;
    private boolean registered;
@@ -209,7 +211,7 @@ public final class ScreenCanvas {
             this.sleepQuietly(200L);
          }
 
-         long left = FRAME_NANOS - (System.nanoTime() - start);
+         long left = (this.os != null && this.os.showsFriend() ? VIDEO_NANOS : FRAME_NANOS) - (System.nanoTime() - start);
          if (left > 1_000_000L) {
             this.sleepQuietly(left / 1_000_000L);
          }

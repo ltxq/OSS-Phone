@@ -1,0 +1,180 @@
+package dev.ossphone.os;
+
+import dev.ossphone.comms.FriendPicture;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+/** Checks that need no game: banners under a finger, and the friend's picture in a video call. */
+public final class PhoneChecks {
+   private static int bad;
+   private static PhoneOS os;
+
+   private static void check(String what, boolean ok) {
+      System.out.println((ok ? "PASS " : "FAIL ") + what);
+      bad += ok ? 0 : 1;
+   }
+
+   public static void main(String[] args) throws Exception {
+      Path home = Files.createTempDirectory("ossphone-phone");
+      System.setProperty("ossphone.data", home.resolve("data").toString());
+      System.setProperty("ossphone.photos", Files.createDirectories(home.resolve("photos")).toString());
+      Object loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+      for (Field f : loader.getClass().getDeclaredFields()) {
+         if (f.getType() == Path.class && f.getName().equals("configDir")) {
+            f.setAccessible(true);
+            f.set(loader, Files.createDirectories(home.resolve("config")));
+            Files.writeString(home.resolve("config").resolve("ossphone.json"), "{\"color\": 4, \"blurBackground\": false}");
+         }
+      }
+
+      var cfg = dev.ossphone.OssConfig.get();
+      check("a settings file from before is read", cfg.selfieAngle() != null && Files.readString(home.resolve("config").resolve("ossphone.json")).contains("4"));
+      check("and the world is not drawn twice for a call", cfg.blurBackground());
+      cfg.setBlurBackground(false);
+      check("unless the player asks for it", !cfg.blurBackground());
+      cfg.setBlurBackground(true);
+      os = new PhoneOS();
+      set("locked", false);
+      banner();
+      picture();
+      System.exit(bad == 0 ? 0 : 1);
+   }
+
+   private static Object get(String name) throws Exception {
+      Field f = PhoneOS.class.getDeclaredField(name);
+      f.setAccessible(true);
+      return f.get(os);
+   }
+
+   private static void set(String name, Object to) throws Exception {
+      Field f = PhoneOS.class.getDeclaredField(name);
+      f.setAccessible(true);
+      f.set(os, to);
+   }
+
+   private static void run(long ms) throws Exception {
+      BufferedImage b = new BufferedImage(PhoneOS.W, PhoneOS.H, BufferedImage.TYPE_INT_RGB);
+      long end = System.currentTimeMillis() + ms;
+      do {
+         Graphics2D g = b.createGraphics();
+         os.render(g, -1000.0F, -1000.0F);
+         g.dispose();
+         Thread.sleep(10L);
+      } while (System.currentTimeMillis() < end);
+   }
+
+   private static void show() throws Exception {
+      os.goHome();
+      os.notify("settings", "A title", "Some words");
+      run(500L);
+      check("a banner shows", get("banner") != null && get("bannerOutAt").equals(0L));
+   }
+
+   private static void pull(float x, float y, float dx, float dy, long ms) throws Exception {
+      // As the game hands it over: each step with the time at which the mouse was there, however slow this computer is just now.
+      long began = System.nanoTime();
+      set("inputAt", began);
+      os.press(x, y);
+      check("pressing a banner opens nothing yet", get("open") == null && get("bannerOutAt").equals(0L));
+      int steps = (int)(ms / 8L);
+      for (int i = 1; i <= steps; i++) {
+         set("inputAt", began + i * 8_000_000L);
+         os.drag(x + dx * i / steps, y + dy * i / steps);
+      }
+
+      os.release(x + dx, y + dy);
+      set("inputAt", 0L);
+   }
+
+   private static void banner() throws Exception {
+      float[][] away = {{0.0F, -60.0F}, {200.0F, 0.0F}, {-200.0F, 0.0F}};
+      for (float[] by : away) {
+         show();
+         pull(256.0F, 120.0F, by[0], by[1], 160L);
+         run(450L);
+         check("pulled by " + Arrays.toString(by) + " it is gone, and nothing opened", get("banner") == null && get("open") == null);
+      }
+
+      show();
+      pull(256.0F, 120.0F, 0.0F, -22.0F, 40L);
+      run(450L);
+      check("a short flick up is enough", get("banner") == null && get("open") == null);
+
+      show();
+      pull(256.0F, 120.0F, 40.0F, 0.0F, 800L);
+      run(500L);
+      check("pulled a little and let go it slides back", get("banner") != null && get("open") == null && get("bannerX").equals(0.0F));
+      pull(256.0F, 120.0F, 0.0F, 80.0F, 160L);
+      check("pulled down it stays", get("banner") != null && get("bannerOutAt").equals(0L) && get("open") == null);
+      run(500L);
+
+      os.press(256.0F, 120.0F);
+      run(4800L);
+      check("held it does not leave", get("banner") != null && get("bannerOutAt").equals(0L));
+      os.release(258.0F, 121.0F);
+      check("a tap opens its app", get("open") != null);
+      run(400L);
+      run(400L);
+      check("and the banner leaves", get("banner") == null);
+   }
+
+   private static byte[] frame(int number, int w, int h, int kind, int hd, int y, int u, int v) {
+      int half = (w + 1) / 2 * ((h + 1) / 2);
+      ByteBuffer b = ByteBuffer.allocate(24 + w * h + half * 2).order(ByteOrder.LITTLE_ENDIAN);
+      b.putInt(w).putInt(h).putInt(number).putInt(kind).putInt(hd).putInt(0);
+      for (int i = 0; i < w * h; i++) {
+         b.put((byte)y);
+      }
+
+      for (int i = 0; i < half * 2; i++) {
+         b.put((byte)(kind == 1 ? i % 2 == 0 ? u : v : i < half ? u : v));
+      }
+
+      return b.array();
+   }
+
+   private static boolean near(BufferedImage img, int r, int g, int b) {
+      for (int[] at : new int[][]{{0, 0}, {img.getWidth() - 1, img.getHeight() - 1}}) {
+         int c = img.getRGB(at[0], at[1]);
+         if (Math.abs((c >> 16 & 255) - r) > 2 || Math.abs((c >> 8 & 255) - g) > 2 || Math.abs((c & 255) - b) > 2) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   private static void picture() throws Exception {
+      FriendPicture p = new FriendPicture();
+      check("no picture before the first", p.latest() == null);
+      p.take(frame(1, 5, 3, 0, 1, 63, 102, 240));
+      check("red of HD colours, at an odd size", p.latest().getWidth() == 5 && near(p.latest(), 255, 0, 0));
+      p.take(frame(2, 6, 4, 1, 0, 81, 90, 240));
+      check("red of the older colours, in pairs", p.latest().getWidth() == 6 && near(p.latest(), 255, 0, 0));
+      p.take(frame(4, 6, 4, 0, 1, 235, 128, 128));
+      p.take(frame(3, 6, 4, 0, 1, 16, 128, 128));
+      check("one that comes late is left out", near(p.latest(), 255, 255, 255));
+      byte[] cut = Arrays.copyOf(frame(5, 6, 4, 0, 1, 16, 128, 128), 40);
+      p.take(cut);
+      p.take(new byte[3]);
+      check("half a picture is left out", near(p.latest(), 255, 255, 255));
+      BufferedImage mine = new BufferedImage(6, 4, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = mine.createGraphics();
+      g.setColor(new java.awt.Color(200, 60, 40));
+      g.fillRect(0, 0, 6, 4);
+      g.dispose();
+      var make = Class.forName("dev.ossphone.comms.Comms").getDeclaredMethod("i420", BufferedImage.class);
+      make.setAccessible(true);
+      byte[] sent = (byte[])make.invoke(null, mine);
+      byte[] got = Arrays.copyOf(frame(6, 6, 4, 0, 0, 0, 0, 0), 24 + sent.length);
+      System.arraycopy(sent, 0, got, 24, sent.length);
+      p.take(got);
+      check("what we send has the colours it had", near(p.latest(), 200, 60, 40));
+   }
+}

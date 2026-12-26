@@ -30,6 +30,34 @@ public final class HomeTest extends CallTest {
       this.ctx.waitTicks(12);
    }
 
+   /** The real mouse, wherever that is in the game's window. */
+   private void mouse(float x, float y) {
+      org.joml.Vector2f p = this.window(x, y);
+      this.ctx.getInput().setCursorPos(p.x, p.y);
+      this.ctx.waitTicks(3);
+   }
+
+   /** What is on the pages, in whatever order it is written down: what was dragged comes last. */
+   private static String same(String state) {
+      StringBuilder all = new StringBuilder();
+      for (com.google.gson.JsonElement page : com.google.gson.JsonParser.parseString(state).getAsJsonObject().getAsJsonArray("pages")) {
+         com.google.gson.JsonElement items = page.isJsonObject() && page.getAsJsonObject().has("items") ? page.getAsJsonObject().get("items") : page;
+         all.append(items.getAsJsonArray().asList().stream().map(Object::toString).sorted().toList()).append('\n');
+      }
+
+      return all.toString().trim();
+   }
+
+   private int page() {
+      return this.ctx.computeOnClient(mc -> {
+         try {
+            return (Integer)field(field(PhoneRenderer.os(), "grid"), "page");
+         } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+         }
+      });
+   }
+
    private static Object field(Object of, String name) throws ReflectiveOperationException {
       Field f = of.getClass().getDeclaredField(name);
       f.setAccessible(true);
@@ -107,6 +135,23 @@ public final class HomeTest extends CallTest {
          this.finger(195.0F, 40.0F);
          context.waitTicks(30);
          this.check("undone", this.state().equals(added));
+         this.mouse(70.0F, 380.0F);
+         context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+         context.waitTicks(2);
+         this.mouse(300.0F, 390.0F);
+         this.mouse(440.0F, 390.0F);
+         context.waitTicks(25);
+         this.check("carried near the edge the page stays", this.page() == 0);
+         this.mouse(560.0F, 390.0F);
+         this.check("carried over the edge the next page is there at once", this.page() == 1);
+         this.shot("home_6b_over_the_edge");
+         this.mouse(300.0F, 390.0F);
+         this.mouse(-60.0F, 390.0F);
+         this.check("and over the other edge the one before", this.page() == 0);
+         this.mouse(70.0F, 380.0F);
+         context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+         context.waitTicks(12);
+         this.check("put back, all is as it was: " + same(added) + " / " + same(this.state()), same(this.state()).equals(same(added)));
          this.finger(PhoneOS.W - 84.0F, 40.0F);
          this.check("done", !this.is("arranging"));
          context.waitTicks(40);

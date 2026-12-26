@@ -529,7 +529,7 @@ public final class MeTubeApp implements PhoneApp {
          }
       });
       g.setColor(new Color(255, 255, 255, this.typing ? 48 : 28));
-      g.fill(Ui.round(x, BAR_Y + 1.0F, w, 46.0F, 46.0F));
+      g.fill(Ui.round(x, BAR_Y + 1.0F, w, 46.0F, 23.0F));
       Icons.MAGNIFIER.draw(g, x + 26.0F, BAR_Y + 24.0F, 20.0F, Ui.DARK_SECONDARY);
       Font font = os.fonts.thai(20.0F);
       float tx = x + 46.0F;

@@ -137,6 +137,10 @@ public interface Device {
    default void pickImage(java.util.function.Consumer<Path> done) {
    }
 
+   /** The text on the computer's clipboard, maybe empty; {@code done} gets it on any thread, or is not called. */
+   default void paste(java.util.function.Consumer<String> done) {
+   }
+
    /**
     * Opens the computer's file picker for files of some kinds ("mp3", ...); {@code done} gets the chosen ones (any
     * thread), or is not called.

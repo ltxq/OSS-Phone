@@ -116,11 +116,38 @@ public final class Wallpapers {
          img = small;
       }
 
+      // Softer still, or an edge in the picture has steps when it is made large again.
+      img = soften(soften(img));
       BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
       Graphics2D g = out.createGraphics();
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
       g.drawImage(img, 0, 0, out.getWidth(), out.getHeight(), null);
       g.dispose();
+      return out;
+   }
+
+   /** Every pixel gets something of its neighbours; at the border the last one counts again. */
+   private static BufferedImage soften(BufferedImage in) {
+      int w = in.getWidth();
+      int h = in.getHeight();
+      BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+      for (int y = 0; y < h; y++) {
+         for (int x = 0; x < w; x++) {
+            int r = 8;
+            int g = 8;
+            int b = 8;
+            for (int k = 0; k < 9; k++) {
+               int c = in.getRGB(Math.max(0, Math.min(w - 1, x + k % 3 - 1)), Math.max(0, Math.min(h - 1, y + k / 3 - 1)));
+               int much = (k % 3 == 1 ? 2 : 1) * (k / 3 == 1 ? 2 : 1);
+               r += (c >> 16 & 255) * much;
+               g += (c >> 8 & 255) * much;
+               b += (c & 255) * much;
+            }
+
+            out.setRGB(x, y, r / 16 << 16 | g / 16 << 8 | b / 16);
+         }
+      }
+
       return out;
    }
 }

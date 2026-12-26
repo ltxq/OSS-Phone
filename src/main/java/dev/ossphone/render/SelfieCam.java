@@ -107,9 +107,10 @@ public final class SelfieCam {
                }
             }
 
-            BufferedImage img = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_ARGB);
-            System.arraycopy(px, 0, ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData(), 0, iw * ih);
-            image = img;
+            // The pixels themselves, not a copy.
+            var model = (java.awt.image.DirectColorModel)java.awt.image.ColorModel.getRGBdefault();
+            var raster = java.awt.image.Raster.createPackedRaster(new java.awt.image.DataBufferInt(px, iw * ih), iw, ih, iw, model.getMasks(), null);
+            image = new BufferedImage(model, raster, false, null);
          } finally {
             pending = false;
          }

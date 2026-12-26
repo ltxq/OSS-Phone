@@ -168,10 +168,14 @@ public final class Comms {
    private volatile boolean incomingVideo;
    private final java.util.concurrent.atomic.AtomicBoolean encoding = new java.util.concurrent.atomic.AtomicBoolean();
    private Object lastSent;
-   private volatile String pictureUrl;
+   private final java.util.Queue<String> pictureUrls = new java.util.concurrent.ConcurrentLinkedQueue<>();
    private volatile java.awt.image.BufferedImage localPreview;
    private boolean bigPage;
-   private final dev.ossphone.tiktok.FrameImage remoteImage = new dev.ossphone.tiktok.FrameImage();
+   /** The friend's picture in this call; each call begins with none. */
+   private volatile FriendPicture friend = new FriendPicture();
+   private String friendUrl;
+   /** This browser can't hand over the pictures of a video themselves: its window is filmed instead. */
+   private volatile boolean filmPage;
 
    private Comms() {
    }
@@ -257,6 +261,12 @@ public final class Comms {
          this.hangUp();
       }
 
+      UUID with = this.callPeer;
+      if (this.airTicks % 40 == 0 && with != null && this.call != CallState.IDLE && now - this.callBegan > 3000L) {
+         // Should the two ever disagree, the phone would ring or be in a call forever.
+         this.js("pp.still", this.at(with));
+      }
+
       long hung = this.hungUpAt;
       if (hung != 0L && now - hung > HANG_UP_MS) {
          // The page does not answer: hanging up works all the same.
@@ -334,7 +344,19 @@ public final class Comms {
    /** Sends our camera picture while the camera is on, and sizes the page for the other side's picture. */
    private void pumpVideo() {
       boolean inCall = this.call == CallState.OUTGOING || this.call == CallState.ACTIVE;
-      boolean wantBig = this.call == CallState.ACTIVE && this.remoteCam;
+      boolean watching = this.call == CallState.ACTIVE && this.remoteCam;
+      if (watching != (this.friendUrl != null) && this.http != null) {
+         if (watching) {
+            this.friendUrl = this.http.receive(this.friend::take);
+            this.js("pp.frames", this.friendUrl);
+         } else {
+            this.http.forget(this.friendUrl);
+            this.friendUrl = null;
+            this.js("pp.frames", "");
+         }
+      }
+
+      boolean wantBig = watching && this.filmPage;
       VideoQuality q = VideoQuality.now();
       if (inCall && q != this.quality) {
          // Before the first picture of a call, or changed in the middle of one.
@@ -370,15 +392,15 @@ public final class Comms {
       // Front camera: the character drawn on its own (the game view stays as it is); back camera: the game view.
       // Behind the player is not what the player sees.
       Scenery around = this.frontCam ? scenery() : null;
-      java.awt.image.BufferedImage view = this.frontCam && dev.ossphone.render.SelfieCam.latest() != null ? null : Device.get().viewfinder();
+      java.awt.image.BufferedImage view = this.frontCam ? null : Device.get().viewfinder();
       java.awt.image.BufferedImage face = null;
       if (this.frontCam) {
          dev.ossphone.render.SelfieCam.request();
          face = dev.ossphone.render.SelfieCam.latest();
       }
 
-      // Until the first selfie picture is there, the game view instead of nothing.
-      boolean front = this.frontCam && face != null;
+      // Nothing until the first selfie picture is there: the game view is not what the front camera sees.
+      boolean front = this.frontCam;
       Object marker = front ? face : view;
       if (marker == null || marker == this.lastSent || !this.encoding.compareAndSet(false, true)) {
          return;
@@ -392,10 +414,14 @@ public final class Comms {
             this.localPreview = frame;
             LocalHttp http = this.http;
             if (http != null && this.camOn) {
-               // One the page was too busy to fetch is not needed any more.
-               http.forget(this.pictureUrl);
-               this.pictureUrl = http.offer(rgba(frame));
-               this.js("pp.picture", this.pictureUrl, q.w, q.h);
+               // The page may still be fetching the last few. One it was too busy for is not needed any more.
+               String url = http.offer(i420(frame));
+               this.pictureUrls.add(url);
+               if (this.pictureUrls.size() > 4) {
+                  http.forget(this.pictureUrls.poll());
+               }
+
+               this.js("pp.picture", url, frame.getWidth(), frame.getHeight());
             }
          } catch (Exception e) {
             LOGGER.debug("video frame failed", e);
@@ -451,8 +477,8 @@ public final class Comms {
          return new Scenery(null, 0.0F, blur);
       }
 
-      if (!dev.ossphone.render.BehindCam.works()) {
-         // Only its colours are right then, so no more is shown of it.
+      if (blur || !dev.ossphone.render.BehindCam.works()) {
+         // The game's own view, which costs nothing more. Only its colours are right, so no more is shown of it.
          return new Scenery(Device.get().viewfinder(), 0.0F, true);
       }
 
@@ -558,16 +584,37 @@ public final class Comms {
       return out;
    }
 
-   /** Red, green, blue and 255 for each pixel, as a page's canvas takes them. Packing them as a JPEG takes far longer. */
-   static byte[] rgba(java.awt.image.BufferedImage img) {
+   /**
+    * Brightness for each pixel, then blue and red for each four, as a video has them (I420, BT.601): the page puts that
+    * into the call as it is. Less than half of what the plain colours are, which now and then did not arrive in time.
+    */
+   static byte[] i420(java.awt.image.BufferedImage img) {
       int[] from = pixels(img);
-      byte[] to = new byte[from.length * 4];
-      for (int i = 0, k = 0; i < from.length; i++) {
-         int v = from[i];
-         to[k++] = (byte)(v >> 16);
-         to[k++] = (byte)(v >> 8);
-         to[k++] = (byte)v;
-         to[k++] = -1;
+      int w = img.getWidth();
+      int h = img.getHeight();
+      int blue = w * h;
+      int red = blue + w * h / 4;
+      byte[] to = new byte[w * h * 3 / 2];
+      for (int y = 0; y < h; y += 2) {
+         for (int x = 0; x < w; x += 2) {
+            int r = 0;
+            int g = 0;
+            int b = 0;
+            for (int k = 0; k < 4; k++) {
+               int at = (y + (k >> 1)) * w + x + (k & 1);
+               int v = from[at];
+               int vr = v >> 16 & 255;
+               int vg = v >> 8 & 255;
+               int vb = v & 255;
+               to[at] = (byte)((66 * vr + 129 * vg + 25 * vb + 128 >> 8) + 16);
+               r += vr;
+               g += vg;
+               b += vb;
+            }
+
+            to[blue++] = (byte)((-38 * r - 74 * g + 112 * b + 512 >> 10) + 128);
+            to[red++] = (byte)((112 * r - 94 * g - 18 * b + 512 >> 10) + 128);
+         }
       }
 
       return to;
@@ -1070,6 +1117,7 @@ public final class Comms {
                   this.onIncoming(peer);
                }
             }
+            case "noframes" -> this.filmPage = true;
             case "remotecam" -> {
                if (peer != null && peer.equals(this.callPeer)) {
                   this.remoteCam = o.get("on").getAsBoolean();
@@ -1698,6 +1746,7 @@ public final class Comms {
          this.frontCam = true;
          this.lastSent = null;
          this.localPreview = null;
+         this.friend = new FriendPicture();
          if (missed) {
             this.notifyPhone("phone", this.store.name(peer), "Missed call");
          }
@@ -2153,7 +2202,13 @@ public final class Comms {
    /** Newest picture from the other side, or null. Render thread only. */
    public java.awt.image.BufferedImage remoteFrame() {
       WebPage p = this.page;
-      return p == null || !this.remoteCam || !this.bigPage ? null : this.remoteImage.latest(p.frames());
+      return p == null || !this.remoteCam ? null : this.friend.latest(this.filmPage && this.bigPage ? p.frames() : null);
+   }
+
+   /** Another number for each new picture from the other side. */
+   public long remoteFrames() {
+      WebPage p = this.page;
+      return this.filmPage && p != null ? p.frames().sequence() : this.friend.count();
    }
 
    public void setMuted(boolean on) {

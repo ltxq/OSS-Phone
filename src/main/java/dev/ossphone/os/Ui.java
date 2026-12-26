@@ -240,6 +240,11 @@ public final class Ui {
    }
 
    /** Big bold page title, left aligned. */
+   /** The lines of a text, broken so that none is wider, also between Thai words. */
+   public static java.util.List<String> lines(Graphics2D g, Font f, String s, float max) {
+      return HomeWidgets.lines(g, f, s, max);
+   }
+
    public static void largeTitle(Graphics2D g, PhoneOS os, String title, float y, Color c) {
       text(g, os.fonts.bold(44.0F), c, title, MARGIN, y);
    }
@@ -259,7 +264,9 @@ public final class Ui {
    // ------------------------------------------------------------------ shapes
 
    public static RoundRectangle2D.Float round(float x, float y, float w, float h, float r) {
-      return new RoundRectangle2D.Float(x, y, w, h, r * 2.0F, r * 2.0F);
+      // More than half of a side would make the ends pointed instead of round.
+      float d = Math.max(0.0F, Math.min(r * 2.0F, Math.min(w, h)));
+      return new RoundRectangle2D.Float(x, y, w, h, d, d);
    }
 
    /** A white grouped-list card. */

@@ -331,7 +331,12 @@ public final class GameDevice implements Device {
          boolean app = now - this.cameraAppAt < 500L;
          dev.ossphone.comms.Comms comms = dev.ossphone.comms.Comms.get();
          // The back camera of a call is as smooth as its quality says.
-         long gap = app ? 48L : comms.cameraOn() && !comms.frontCamera() ? dev.ossphone.comms.VideoQuality.now().gap() : 80L;
+         long gap = app ? 48L : 80L;
+         if (!app && comms.cameraOn()) {
+            // Behind the front camera it is only a blur.
+            gap = comms.frontCamera() ? 400L : dev.ossphone.comms.VideoQuality.now().gap();
+         }
+
          if (to != null) {
             // Evenly, 24 times a second; the next one does not wait until the last has come back.
             if (now >= this.filmDue && this.filming.get() < 4) {
@@ -828,6 +833,11 @@ public final class GameDevice implements Device {
    @Override
    public Path dataDir() {
       return mc().gameDirectory.toPath().resolve("ossphone");
+   }
+
+   @Override
+   public void paste(Consumer<String> done) {
+      inGame(() -> done.accept(mc().keyboardHandler.getClipboard()));
    }
 
    @Override

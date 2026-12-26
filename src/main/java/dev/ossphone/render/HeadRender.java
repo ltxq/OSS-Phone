@@ -387,7 +387,7 @@ public final class HeadRender {
       Matrix4f m = new Matrix4f(plug).scale(size);
       boolean clip = look.clip();
       to.put(g.tongue, m, 0xCFD5DC, 0.9F, HeadPaint.METAL);
-      to.put(clip ? g.bead : g.pill, new Matrix4f(m).translate(0.0F, 0.0F, -0.325F).rotateY(PI / 2.0F).scale(1.0F, 0.4F, 0.4F), look.set().part, 0.8F, clip ? HeadPaint.METAL : HeadPaint.PLAIN);
+      to.put(g.plug, m, look.set().part, 0.8F, clip ? HeadPaint.METAL : HeadPaint.PLAIN);
    }
 
    /** A place on the rim of a cup, x pointing out. */

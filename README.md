@@ -16,11 +16,16 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Esc**: back inside an app, or go home; at the home screen it puts the phone away
 - Your keys for walking, jumping, sneaking and sprinting keep moving you while you use the phone (not while you type on
   it); hold the mouse button beside the phone and move the mouse to look around
+- **F1** to **F12**, and F3 with another key, do what they do without the phone, also those of other mods. After F1 or F5,
+  which leave no phone to click on, it stays in your hand; **J** brings you back to it
 - Settings ▸ Case & Strap: the phone comes to the middle of the screen, to be turned round and dressed. A smooth case or
   one with bumpers at the corners, clear to solid, in any color; up to 12 stickers under or on the case (built in, words,
   or your own pictures); and a strap, ready made or strung bead by bead, hanging down or worn round the wrist. Several
   looks can be kept. Players within 100 blocks who have this version too see it. A key to look at the back of the phone
   can be set in the game's controls (none at first).
+- Settings ▸ Headphones: in-ear, clip-on or over the ears, in your colors, fitted by dragging them on your head. Those with a
+  cord are plugged into the phone when music plays (Spotify's app, or the phone's own Music), and the phone goes where you
+  want it on your clothes when you put it away. Only you see them
 - Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
   with limits, and the hand stays on the phone wherever it goes. "Zoomed in" sets how much of your view the screen fills when
   you zoom; sideways it goes from edge to edge.
@@ -33,6 +38,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   text, clocks, calendar, weather, music, notes, coordinates); tap one to change its picture, text, font, colors and
   corners. Tap an app to give it another name, picture or symbol. Every picture can be cropped, and there are ready-made themes to
   start from; save your own next to them. Undo and redo are at the top. Your pictures stay on your computer
+- New pages come by themselves when one is full, and a blank one waits at the end while you arrange. Tap the dots above the
+  dock for all pages at once: drag them into another order, tap the check to hide one, or the minus to delete it. With
+  **Select** you tap several apps and drag them together. Behind the last page is the library with every app and a search
 - The lock screen is arranged in the same way: hold it, or right-click it. The clock can have other letters, colors, sizes and
   two lines, or show the time of the game; put widgets below it and choose which apps the two buttons at the bottom open
 - Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home
@@ -55,9 +63,14 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   top; sideways also the mouse wheel). A few videos may only be played on YouTube itself, by their owner's choice. The clock at the top puts a video aside to watch later, kept on your computer only
 - **Browser**: the web: search, tabs, history, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
   removed on its start page. Sites get no camera, microphone or location, and files can't be downloaded
-- **Music**: your own song files (MP3, M4A, FLAC, WAV and more), which go on while the phone is put away; and a remote
-  (play/pause, next, previous, volume) for whatever else plays on the computer. Pick songs in the app, or put them
-  in `<minecraft>/ossphone/music`; sort them, put them in your own order and in playlists
+- **Music**: your own song files (MP3, M4A, FLAC, WAV and more), which go on while the phone is put away. Pick songs in the app, or put them
+  in `<minecraft>/ossphone/music`; sort them, put them in your own order and in playlists.
+  Spotify: when its app is open on the computer the phone shows the song and its cover, and can play, pause, skip, move in
+  the song, shuffle and repeat, without signing in (Windows 10 1809 or newer, macOS, Linux with `playerctl`). For other
+  players there is a remote (play/pause, next, previous, volume).
+  Lyrics that move along with the song, for Spotify and your own songs; tap a line to go there. They come from
+  [LRCLIB](https://lrclib.net), which is sent the title, artist, album and length of a song when you open its lyrics. An `.lrc`
+  file beside a song, or lyrics inside it, come first, and you can paste your own or move them in time
 - **Air**: finds players within 100 blocks on the same server who have OSS Phone too: add them as friends, and share
   photos, notes, places on the map and contacts (not game items). The other player always has to accept
 - **Maps**: a live map that remembers where you have been, for each world and dimension, also while the phone is put
@@ -141,6 +154,9 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - Settings ▸ Notifications: calls and messages show **on the phone** (it comes up by itself when someone calls and goes
   down again if they give up) or **on the screen** as a small card while the phone is put away. Keys to answer and to hang
   up can be set there too (or in Key Binds); they have none at first.
+- Video calls: behind your own picture the surroundings are blurred. Settings ▸ Blur Selfie Background off shows the real
+  place behind you, but the game then draws the world twice and runs slower
+- A banner on the phone opens its app with a tap; pull it up or to a side and it is gone
 - A new message can be answered where it shows: **Reply** in the banner on the phone, or Enter for the one at the edge of
   the game's screen (or while you play with the phone in the hand). Enter sends, Esc closes. The key can be changed.
 - Settings ▸ Sounds: ring, vibrate or silent; a ringtone (music discs, note blocks, a goat horn, a cat...), one of their own
@@ -226,7 +242,9 @@ On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your J
   Chrome/Edge of `tiktok/web`. `PageKeeper` lets a page rest and closes it when its app is not used. `phone.js` runs
   in every page. What the engine says is in `system/player.log` in the app's data folder.
   `-Dossphone.nosystemweb=true` skips the system's engine
-- `music/`: the Music app's player (a page nobody sees, `music/player.js`), song tags, and `MediaRemote`
+- `music/`: the Music app's player (a page nobody sees, `music/player.js`), song tags, and `MediaRemote`;
+  `Spotify` with `WindowsMedia` (the media sessions of Windows, called directly), and `LyricsBook`, which finds and keeps lyrics
+  (`<minecraft>/ossphone/lyrics`)
 - `youtube/`: MeTube. It shows YouTube's mobile site in a `PhonePage` (page script `youtube/page.js`). That site does
   not play in the system's engine, and stops after a minute in the hidden Chrome, so videos play in YouTube's embedded
   player (`LongPlayer`, `player.html`), in the first of these that works on the computer:

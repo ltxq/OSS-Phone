@@ -53,8 +53,11 @@ public final class OssConfig {
    private String tapTone;
    /** Tones of their own for some people, by account id. */
    private java.util.Map<String, String> peopleTones;
-   /** The front camera of a video call blurs what is behind the player. */
-   private boolean blurBackground;
+   /**
+    * The front camera of a video call shows the world behind the player as it is, and not blurred. Off for everyone who
+    * has not asked for it since: it draws the world twice.
+    */
+   private boolean sharpBackground;
    /** How loud the music of Pool is, 0 to 10. */
    private int poolMusic = 6;
    private long inboxSeen;
@@ -458,11 +461,11 @@ public final class OssConfig {
    }
 
    public boolean blurBackground() {
-      return this.blurBackground;
+      return !this.sharpBackground;
    }
 
    public void setBlurBackground(boolean on) {
-      this.blurBackground = on;
+      this.sharpBackground = !on;
       this.save();
    }
 

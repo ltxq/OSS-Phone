@@ -30,6 +30,7 @@ public final class Checks {
       calendar();
       marks(Files.createTempDirectory("ossphone-marks"));
       identity(Files.createTempDirectory("ossphone-keys"));
+      plug();
       System.exit(bad == 0 ? 0 : 1);
    }
 
@@ -146,5 +147,25 @@ public final class Checks {
       check("nobody is talked into the old proof by a new phone's question", refused);
       String old = Identity.nonce();
       check("an old phone's question gets the old proof", !Identity.linked(old) && Identity.verify(a.publicKey(), a.sign(old, "A", "B"), old, "A", "B"));
+   }
+
+   /** The phone is 5.1 high, and 7.8 mm of 146.7 mm thick. The plug's 0 is at its end, z runs into it, y out of its screen. */
+   private static void plug() {
+      float half = 5.1F * 7.8F / 146.7F / 2.0F;
+      for (int level = 0; level < 3; level++) {
+         float[] v = dev.ossphone.headphones.HeadShapes.get(level).plug;
+         float y = 0.0F;
+         float top = -9.0F;
+         float bottom = 9.0F;
+         for (int i = 0; i < v.length; i += dev.ossphone.headphones.HeadShapes.STEP) {
+            y = Math.max(y, Math.abs(v[i + 1]));
+            top = Math.max(top, v[i + 2]);
+            bottom = Math.min(bottom, v[i + 2]);
+         }
+
+         check("the plug is flatter than the phone " + level, y > 0.0F && y < half * 0.8F);
+         check("the plug ends before the phone begins " + level, top < 0.0F);
+         check("the plug holds the end of the cord " + level, bottom < -0.6F);
+      }
    }
 }

@@ -764,6 +764,12 @@ public final class PhoneOS {
 
    /** 0..1 how far the banner has dropped in; advances the queue. */
    private float bannerDrop(long now) {
+      if (this.bannerHeld) {
+         // Under a finger it stays, however long.
+         this.bannerAt = Math.min(now - BANNER_IN, Math.max(this.bannerAt, now - BANNER_IN - BANNER_STAY / 2L));
+         return 1.0F;
+      }
+
       if (this.quick.writing()) {
          // It stays as long as something is written in it.
          this.bannerAt = Math.min(this.bannerAt, now - BANNER_IN);
@@ -789,6 +795,9 @@ public final class PhoneOS {
          float t = Math.min(1.0F, (float)(now - this.bannerOutAt) / BANNER_OUT);
          if (t >= 1.0F) {
             this.banner = null;
+            this.bannerX = 0.0F;
+            this.bannerY = 0.0F;
+            this.bannerAway = 0;
             this.quick.end();
             return 0.0F;
          }
@@ -823,7 +832,17 @@ public final class PhoneOS {
          float w = bannerW(areaW);
          float x = (areaW - w) * 0.5F;
          float tall = BANNER_H + this.quick.taller();
-         float y = bannerTop(areaW) - (1.0F - drop) * (tall + bannerTop(areaW) + 10.0F);
+         float y = bannerTop(areaW);
+         this.settleBanner();
+         if (this.bannerAway == 0) {
+            y -= (1.0F - drop) * (tall + bannerTop(areaW) + 10.0F);
+         } else {
+            // To the side, from where the finger let go of it.
+            x += this.bannerAway * (1.0F - drop) * areaW;
+         }
+
+         x += this.bannerX;
+         y += this.bannerY;
          java.awt.geom.AffineTransform old = g.getTransform();
          g.setColor(new Color(0, 0, 0, 40));
          g.fill(Ui.round(x, y + 4.0F, w, tall, 28.0F));
@@ -933,10 +952,30 @@ public final class PhoneOS {
       return false;
    }
 
-   /** True (and handled) if the press hit the banner: opens its app. */
+   private static final float BANNER_MOVED = 10.0F;
+   /** That far up, or to a side, and it is gone; a flick needs less. */
+   private static final float BANNER_UP = 34.0F;
+   private static final float BANNER_SIDE = 110.0F;
+   private static final float BANNER_FLICK = 350.0F;
+   private boolean bannerHeld;
+   private boolean bannerSideways;
+   private boolean bannerMoved;
+   private float bannerFromX;
+   private float bannerFromY;
+   /** How far it is pulled from its place. */
+   private float bannerX;
+   private float bannerY;
+   private float bannerSpeed;
+   private long bannerDragAt;
+   private long bannerSettled;
+   /** Leaves up (0), to the left (-1) or to the right (1). */
+   private int bannerAway;
+
+   /** True if the press is on the banner: let go it opens, pulled up or to a side it goes away. */
    private boolean pressBanner(float x, float y) {
+      this.bannerSideways = this.landscapeActive() && !this.callScreen.covering();
       float areaW = W;
-      if (this.landscapeActive()) {
+      if (this.bannerSideways) {
          float u = H - y;
          y = x;
          x = u;
@@ -947,8 +986,94 @@ public final class PhoneOS {
       float left = (areaW - w) * 0.5F;
       float top = bannerTop(areaW);
       Note note = this.banner;
-      if (note != null && this.bannerOutAt == 0L && y >= top && y <= top + BANNER_H && x >= left && x <= left + w) {
+      if (note == null || this.bannerOutAt != 0L || y < top || y > top + BANNER_H || x < left || x > left + w) {
+         return false;
+      }
+
+      this.bannerHeld = true;
+      this.bannerMoved = false;
+      this.bannerFromX = x - this.bannerX;
+      this.bannerFromY = y - this.bannerY;
+      this.bannerSpeed = 0.0F;
+      this.bannerDragAt = this.clock();
+      return true;
+   }
+
+   private void dragBanner(float x, float y) {
+      if (this.bannerSideways) {
+         float u = H - y;
+         y = x;
+         x = u;
+      }
+
+      float dx = x - this.bannerFromX;
+      float dy = y - this.bannerFromY;
+      if (!this.bannerMoved && Math.hypot(dx, dy) < BANNER_MOVED) {
+         return;
+      }
+
+      boolean first = !this.bannerMoved;
+      this.bannerMoved = true;
+      // One way at a time, and down it only gives a little.
+      boolean side = Math.abs(dx) > Math.abs(dy);
+      float toX = side ? dx : 0.0F;
+      float toY = side ? 0.0F : dy < 0.0F ? dy : Math.min(24.0F, dy * 0.25F);
+      long now = this.clock();
+      float sec = Math.max(0.001F, (now - this.bannerDragAt) / 1.0E9F);
+      float speed = (toX - this.bannerX + toY - this.bannerY) / sec;
+      // In a slow game a flick is only two or three steps: the first counts in full.
+      this.bannerSpeed = first ? speed : this.bannerSpeed * 0.6F + speed * 0.4F;
+      this.bannerDragAt = now;
+      this.bannerX = toX;
+      this.bannerY = toY;
+   }
+
+   private void releaseBanner() {
+      this.bannerHeld = false;
+      this.bannerSettled = System.nanoTime();
+      if (!this.bannerMoved) {
+         this.openBanner();
+         return;
+      }
+
+      if (this.clock() - this.bannerDragAt > 120_000_000L) {
+         this.bannerSpeed = 0.0F;
+      }
+
+      // What is being written in it is not thrown away.
+      if (this.quick.writing() && !this.quick.draft().isBlank()) {
+         return;
+      }
+
+      boolean side = this.bannerX != 0.0F && (Math.abs(this.bannerX) > BANNER_SIDE || this.bannerSpeed * Math.signum(this.bannerX) > BANNER_FLICK);
+      boolean up = this.bannerY < 0.0F && (this.bannerY < -BANNER_UP || this.bannerSpeed < -BANNER_FLICK);
+      if (side || up) {
+         this.bannerAway = side ? (int)Math.signum(this.bannerX) : 0;
+         this.quick.cancel();
          this.bannerOutAt = System.nanoTime();
+      }
+   }
+
+   /** Let go and not gone, it slides back to its place. */
+   private void settleBanner() {
+      long now = System.nanoTime();
+      if (!this.bannerHeld && this.bannerOutAt == 0L && (this.bannerX != 0.0F || this.bannerY != 0.0F)) {
+         float k = (float)Math.exp(-(now - this.bannerSettled) / 1.0E9F * 16.0F);
+         this.bannerX = Math.abs(this.bannerX) < 0.5F ? 0.0F : this.bannerX * k;
+         this.bannerY = Math.abs(this.bannerY) < 0.5F ? 0.0F : this.bannerY * k;
+      }
+
+      this.bannerSettled = now;
+   }
+
+   private void openBanner() {
+      Note note = this.banner;
+      if (note != null && this.bannerOutAt == 0L) {
+         this.bannerOutAt = System.nanoTime();
+         if (this.callScreen.covering()) {
+            this.callScreen.minimize();
+         }
+
          if (note.with() != null) {
             dev.ossphone.os.apps.MessagesApp.openThread(note.with(), this.quick.draft());
             this.quick.cancel();
@@ -962,10 +1087,6 @@ public final class PhoneOS {
          if (this.all.stream().anyMatch(e -> e.id.equals(note.app()) && (!e.optional || this.installed(e.id)))) {
             this.openApp(note.app());
          }
-
-         return true;
-      } else {
-         return false;
       }
    }
 
@@ -1543,6 +1664,10 @@ public final class PhoneOS {
          return;
       }
 
+      if (this.pressBanner(x, y)) {
+         return;
+      }
+
       if (this.callScreen.covering()) {
          this.callPressed = true;
          this.callScreen.press(x, y);
@@ -1551,10 +1676,6 @@ public final class PhoneOS {
 
       if (this.callScreen.pressPill(x, y)) {
          this.callPressed = true;
-         return;
-      }
-
-      if (this.pressBanner(x, y)) {
          return;
       }
 
@@ -1639,6 +1760,14 @@ public final class PhoneOS {
       return m;
    }
 
+   /** Held long enough: the same menu as with a right click. */
+   void homeMenuAt(float x, float y) {
+      Menu m = this.homeMenu(x, y);
+      if (!m.isEmpty()) {
+         this.show(m, x, y);
+      }
+   }
+
    /** A tap on the home screen. */
    private void tapHome(float x, float y) {
       AppEntry e = this.grid.appAt(x, y);
@@ -1654,6 +1783,11 @@ public final class PhoneOS {
    }
 
    public synchronized void drag(float x, float y) {
+      if (this.bannerHeld) {
+         this.dragBanner(x, y);
+         return;
+      }
+
       if (this.callPressed) {
          return;
       }
@@ -1731,6 +1865,11 @@ public final class PhoneOS {
    public synchronized void release(float x, float y) {
       if (Math.abs(x - this.touchX) + Math.abs(y - this.touchY) < 14.0F) {
          Device.get().tapped();
+      }
+
+      if (this.bannerHeld) {
+         this.releaseBanner();
+         return;
       }
 
       if (this.callPressed) {
@@ -2136,6 +2275,11 @@ public final class PhoneOS {
          this.appLayer = null;
          this.appLayerEntry = null;
       }
+   }
+
+   /** Any thread: a friend's picture is on the screen now. */
+   public boolean showsFriend() {
+      return this.callScreen.showsFriend();
    }
 
    public synchronized int stateHash() {

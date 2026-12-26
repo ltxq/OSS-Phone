@@ -9,6 +9,8 @@
     "GameRendererMixin",
     "GuiMixin",
     "HandsRendererMixin",
+    "KeyboardHandlerMixin",
+    "MinecraftInvoker",
     "MouseHandlerMixin",
     "PlayerModelMixin"
   ],

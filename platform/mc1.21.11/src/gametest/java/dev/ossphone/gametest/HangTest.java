@@ -30,6 +30,7 @@ public final class HangTest extends CallTest {
       this.check(what + " (they: " + them + ", we: " + Comms.get().callState() + ")", ok && !them.startsWith("active"));
       if (!ok) {
          this.shot("stuck_" + what.replace(' ', '_'));
+         dev.ossphone.OssPhone.LOGGER.info("[PHONETEST] tester: {}", this.js("$('log').textContent"));
       }
 
       this.js("$('hangup').click()");
@@ -157,6 +158,10 @@ public final class HangTest extends CallTest {
          long from = System.nanoTime();
          boolean over = this.wait(900, () -> !this.js("$('callstate').textContent").startsWith("active"));
          this.check("they notice after " + (System.nanoTime() - from) / 1_000_000_000L + " s", over);
+         if (!over) {
+            dev.ossphone.OssPhone.LOGGER.info("[PHONETEST] tester: {}", this.js("$('log').textContent"));
+         }
+
          context.runOnClient(mc -> this.tester.close());
       }
    }

@@ -2,6 +2,8 @@ package dev.ossphone.os;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,7 +21,7 @@ final class HomeLayout {
    static final int COLS = 4;
    static final int ROWS = 6;
    static final int DOCK = 4;
-   private static final int MOST_PAGES = 12;
+   static final int MOST_PAGES = 12;
    private static final int MOST_ITEMS = 80;
    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
    static final List<String> KINDS = List.of("photo", "time", "clock", "calendar", "weather", "music", "notes", "coords");
@@ -175,6 +177,8 @@ final class HomeLayout {
 
    static final class State {
       List<List<Item>> pages = new ArrayList<>();
+      /** Pages that are kept but not on the home screen. */
+      List<List<Item>> off = new ArrayList<>();
       List<String> dock = new ArrayList<>();
       /** Apps that are there but were taken off the home screen. */
       List<String> hidden = new ArrayList<>();
@@ -211,7 +215,18 @@ final class HomeLayout {
    }
 
    static String write(State s) {
-      return GSON.toJson(s);
+      return GSON.toJson(tree(s));
+   }
+
+   /** Without the blank page that waits at the end while the home screen is arranged. */
+   private static JsonObject tree(State s) {
+      JsonObject o = GSON.toJsonTree(s).getAsJsonObject();
+      JsonArray pages = o.getAsJsonArray("pages");
+      while (pages.size() > 1 && pages.get(pages.size() - 1).getAsJsonArray().isEmpty()) {
+         pages.remove(pages.size() - 1);
+      }
+
+      return o;
    }
 
    static State read(String json) {
@@ -265,9 +280,9 @@ final class HomeLayout {
 
    static void save(String name, State now, List<Theme> themes) {
       try {
-         Kept k = new Kept();
-         k.now = now;
-         k.themes = themes;
+         JsonObject k = new JsonObject();
+         k.add("now", tree(now));
+         k.add("themes", GSON.toJsonTree(themes));
          Path f = file(name);
          Path next = f.resolveSibling(name + ".json.new");
          Files.writeString(next, GSON.toJson(k));
@@ -326,14 +341,12 @@ final class HomeLayout {
    }
 
    /** The file may have been written by hand, or by another version. */
-   static State clean(State s) {
-      State out = s == null ? new State() : s;
-      Set<String> seen = new HashSet<>();
+   private static List<List<Item>> clean(List<List<Item>> from, Set<String> seen, int most) {
       List<List<Item>> pages = new ArrayList<>();
-      if (out.pages != null) {
-         for (List<Item> p : out.pages) {
+      if (from != null) {
+         for (List<Item> p : from) {
             List<Item> next = new ArrayList<>();
-            if (p != null && pages.size() < MOST_PAGES) {
+            if (p != null && pages.size() < most) {
                for (Item i : p) {
                   if (i == null || next.size() >= MOST_ITEMS) {
                      continue;
@@ -369,17 +382,26 @@ final class HomeLayout {
                }
             }
 
-            if (pages.size() < MOST_PAGES) {
+            if (pages.size() < most) {
                pages.add(next);
             }
          }
       }
 
+      return pages;
+   }
+
+   static State clean(State s) {
+      State out = s == null ? new State() : s;
+      Set<String> seen = new HashSet<>();
+      List<List<Item>> pages = clean(out.pages, seen, MOST_PAGES);
       if (pages.isEmpty()) {
          pages.add(new ArrayList<>());
       }
 
       out.pages = pages;
+      out.off = clean(out.off, seen, MOST_PAGES);
+      out.off.removeIf(List::isEmpty);
       out.dock = out.dock == null ? new ArrayList<>() : new ArrayList<>(out.dock);
       out.dock.removeIf(a -> a == null || !seen.add(a));
       while (out.dock.size() > DOCK) {
@@ -521,6 +543,7 @@ final class HomeLayout {
 
    /** Empty pages go, but for the last one that is left. */
    static void sweep(State s) {
+      s.off.removeIf(List::isEmpty);
       s.pages.removeIf(List::isEmpty);
       if (s.pages.isEmpty()) {
          s.pages.add(new ArrayList<>());
@@ -564,9 +587,14 @@ final class HomeLayout {
          }
       }
 
+      for (List<Item> p : s.off) {
+         p.removeIf(i -> i.app != null && !has.contains(i.app) || i.folder() && i.apps.removeIf(a -> !has.contains(a)) && i.apps.isEmpty());
+      }
+
       was.putAll(gone);
       s.hidden.removeIf(a -> !has.contains(a));
       Set<String> on = shown(s);
+      on.addAll(apps(s.off));
       on.addAll(s.hidden);
       sweep(s);
       for (String a : there) {
@@ -604,8 +632,14 @@ final class HomeLayout {
 
    /** Every app on a page, in a folder or in the dock. */
    static Set<String> shown(State s) {
-      Set<String> on = new HashSet<>(s.dock);
-      for (List<Item> p : s.pages) {
+      Set<String> on = apps(s.pages);
+      on.addAll(s.dock);
+      return on;
+   }
+
+   static Set<String> apps(List<List<Item>> pages) {
+      Set<String> on = new HashSet<>();
+      for (List<Item> p : pages) {
          for (Item i : p) {
             if (i.app != null) {
                on.add(i.app);

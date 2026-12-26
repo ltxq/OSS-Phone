@@ -65,6 +65,19 @@ public final class PhoneRenderer {
       return selfie && STATE.held;
    }
 
+   /** The game draws the hand with the phone: not in the views from outside, nor without the HUD. */
+   public static boolean drawn() {
+      return (selfieView() || Minecraft.getInstance().options.getCameraType().isFirstPerson()) && !Mc.hudHidden();
+   }
+
+   /** Render thread, the world is drawn: what is done before the phone is drawn, if the game leaves the phone out. */
+   public static void worldDrawn() {
+      Runnable hook = beforePhone;
+      if (hook != null && STATE.held() && !photoMode && !drawn()) {
+         hook.run();
+      }
+   }
+
    /** The crosshair is hidden while the phone screen is in use (mouse on the phone), zoomed, or in the selfie view. */
    public static boolean hideCrosshair() {
       return STATE.held && (STATE.zoomed || STATE.zoom > 0.3F || selfie || CaseRender.decorating() || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen);

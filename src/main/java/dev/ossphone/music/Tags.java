@@ -15,6 +15,8 @@ final class Tags {
 
    String title = "";
    String artist = "";
+   /** The words of the song, or null. */
+   String lyrics;
    /** The picture as it is in the file (JPEG or PNG), or null. */
    byte[] cover;
 
@@ -100,6 +102,7 @@ final class Tags {
          switch (id) {
             case "TIT2", "TT2" -> this.title = text(b, at, size);
             case "TPE1", "TP1" -> this.artist = text(b, at, size);
+            case "USLT", "ULT" -> this.words(b, at, size);
             case "APIC" -> this.picture(b, at, size);
             default -> {
             }
@@ -120,6 +123,24 @@ final class Tags {
       String s = new String(b, at + 1, size - 1, set);
       int end = s.indexOf('\0');
       return end >= 0 ? s.substring(0, end) : s;
+   }
+
+   /** How it is written, the language (3 letters), a name that ends with 0, and the words. */
+   private void words(byte[] b, int start, int size) {
+      int step = b[start] == 1 || b[start] == 2 ? 2 : 1;
+      int end = start + size;
+      int at = start + 4;
+      while (at + step <= end && (b[at] != 0 || b[at + step - 1] != 0)) {
+         at += step;
+      }
+
+      at += step;
+      if (at < end) {
+         byte[] rest = new byte[end - at + 1];
+         rest[0] = b[start];
+         System.arraycopy(b, at, rest, 1, end - at);
+         this.lyrics = text(rest, 0, rest.length);
+      }
    }
 
    private void picture(byte[] b, int start, int size) {
@@ -173,6 +194,8 @@ final class Tags {
             this.title = pair[1];
          } else if (pair.length == 2 && pair[0].toLowerCase(Locale.ROOT).equals("artist")) {
             this.artist = pair[1];
+         } else if (pair.length == 2 && (pair[0].equalsIgnoreCase("syncedlyrics") || this.lyrics == null && (pair[0].equalsIgnoreCase("lyrics") || pair[0].equalsIgnoreCase("unsyncedlyrics")))) {
+            this.lyrics = pair[1];
          }
       }
    }
@@ -200,7 +223,7 @@ final class Tags {
          switch (name) {
             case "moov", "udta", "ilst" -> this.mp4(in, body, at + size, depth + 1);
             case "meta" -> this.mp4(in, body + 4L, at + size, depth + 1);
-            case "\u00a9nam", "\u00a9ART", "covr" -> {
+            case "\u00a9nam", "\u00a9ART", "\u00a9lyr", "covr" -> {
                in.seek(body);
                byte[] data = part(in, at + size - body);
                int length = int32(data, 0);
@@ -209,6 +232,8 @@ final class Tags {
                   this.cover = value;
                } else if (name.equals("\u00a9nam")) {
                   this.title = new String(value, StandardCharsets.UTF_8);
+               } else if (name.equals("\u00a9lyr")) {
+                  this.lyrics = new String(value, StandardCharsets.UTF_8);
                } else {
                   this.artist = new String(value, StandardCharsets.UTF_8);
                }

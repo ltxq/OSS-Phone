@@ -120,12 +120,12 @@ public final class PhotoTest extends CallTest {
          this.key(InputConstants.KEY_Z, 30);
          long before = count("photo_");
          this.picked = List.of(png, bmp);
-         this.tap(470.0F, 114.0F);
+         this.tap(PhoneOS.W - 100.0F, 114.0F);
          this.ctx.waitTicks(40);
          this.check("two pictures of the computer are in Photos", count("photo_") == before + 2);
          this.shot("photos_added");
          this.picked = List.of(bad);
-         this.tap(470.0F, 114.0F);
+         this.tap(PhoneOS.W - 100.0F, 114.0F);
          this.ctx.waitTicks(20);
          this.check("a broken file is not added", count("photo_") == before + 2);
          this.shot("photos_bad");

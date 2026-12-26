@@ -17,6 +17,8 @@ public final class Keys {
    public static int HOME = 74;
    public static int END = 77;
    public static int DELETE = 76;
+   public static int F1 = 58;
+   public static int F13 = 104;
    /** Ctrl (or Cmd) with C, X and A, while something is written. */
    public static final int COPY = -10;
    public static final int CUT = -11;
@@ -34,6 +36,11 @@ public final class Keys {
    public static String name(int key) {
       return enter(key) ? "Enter" : key == BACKSPACE ? "Backspace" : key == LEFT ? "ArrowLeft" : key == RIGHT ? "ArrowRight"
          : key == UP ? "ArrowUp" : key == DOWN ? "ArrowDown" : null;
+   }
+
+   /** F1 to F12, and F13 to F24 of larger keyboards. */
+   public static boolean function(int key) {
+      return key >= F1 && key < F1 + 12 || key >= F13 && key < F13 + 12;
    }
 
    public static boolean enter(int key) {

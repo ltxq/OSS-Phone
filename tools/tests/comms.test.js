@@ -19,6 +19,7 @@ class Pc {
   addEventListener(k, f) { (this.l[k] ??= []).push(f); }
   fire(k) { (this.l[k] || []).forEach((f) => f()); }
   getSenders() { return []; }
+  async getStats() { return new Map([['a', { type: 'inbound-rtp', packetsReceived: this.packets || 0 }]]); }
   createDataChannel() { return { readyState: 'connecting' }; }
 }
 class Conn extends Emitter {
@@ -33,7 +34,7 @@ class Media extends Emitter {
 }
 
 function page() {
-  const w = { msgs: [], timers: [], voice: { play: () => Promise.resolve() } };
+  const w = { msgs: [], timers: [], dialed: [], voice: { play: () => Promise.resolve() } };
   const track = (kind) => ({ kind, enabled: true, stop() {} });
   w.mic = track('audio');
   w.cam = track('video');
@@ -41,7 +42,7 @@ function page() {
   class Peer extends Emitter {
     constructor(id) { super(); this.id = id; this.open = true; w.peer = this; }
     destroy() {}
-    connect(id) { return new Conn(id, new Pc()); }
+    connect(id) { const c = new Conn(id, new Pc()); w.dialed.push(c); return c; }
     call(id) { w.media = new Media(id); w.media.peerConnection = new Pc(null, null); return w.media; }
   }
   const ctx = {
@@ -194,4 +195,91 @@ test('a call over a link through the server (OSS Link) is confirmed over it', as
   w.pp.relayed('friend', JSON.stringify({ k: 'callfp', cid: 'mc_1', fp: 'sha-256 friend2' }));
   assert.equal(w.mic.enabled, true);
   assert.equal(w.told('callstate').filter((m) => m.s === 'active').length, 1);
+});
+
+test('a call does not start muted because the one before was', async () => {
+  const { w } = await placed(false);
+  w.pp.mute(true);
+  assert.equal(w.mic.enabled, false);
+  w.pp.hangup();
+  w.pp.call('friend', false);
+  await settle();
+  assert.equal(w.mic.enabled, true);
+  w.pp.mute(true);
+  w.pp.hangup();
+  w.media = new Media('friend');
+  w.peer.emit('call', w.media);
+  w.pp.answer(false);
+  await settle();
+  assert.equal(w.mic.enabled, true);
+  w.pp.mute(true);
+  assert.equal(w.mic.enabled, false);
+});
+
+/** The next look at whether a call still lives. */
+async function look(w) {
+  const due = w.timers.filter((t) => t && t.ms === 3000);
+  due.forEach((t) => { w.timers[w.timers.indexOf(t)] = null; t.f(); });
+  await settle();
+  return due.length;
+}
+
+test('a call ends when the friend is gone without a word', async () => {
+  const { w, c, pc } = await placed(false);
+  pc.remoteDescription = sdp('FRIEND2');
+  w.sounds();
+  pc.packets = 100;
+  c.close();
+  for (let i = 0; i < 4; i++) await look(w);
+  assert.equal(w.told('callstate').at(-1).s, 'ended');
+});
+
+test('a call goes on when only the link beside it broke', async () => {
+  const { w, c, pc } = await placed(false);
+  pc.remoteDescription = sdp('FRIEND2');
+  w.sounds();
+  c.close();
+  for (let i = 0; i < 30; i++) { pc.packets = (i + 1) * 50; await look(w); }
+  assert.equal(w.told('callstate').at(-1).s, 'active');
+  assert.equal(await look(w), 0);
+});
+
+test('it stops ringing when the caller is gone', async () => {
+  const w = page();
+  const c = w.link();
+  w.pp.verified('friend', true, true);
+  w.peer.emit('call', new Media('friend'));
+  assert.equal(w.told('incoming').length, 1);
+  c.close();
+  for (let i = 0; i < 4; i++) await look(w);
+  assert.equal(w.told('callstate').at(-1).reason, 'missed');
+});
+
+test('the game learns that there is no call', async () => {
+  const w = page();
+  w.link();
+  w.pp.verified('friend', true, true);
+  w.pp.still('friend');
+  assert.equal(w.told('callstate').at(-1).s, 'ended');
+  w.pp.call('friend', false);
+  const before = w.told('callstate').length;
+  w.pp.still('friend');
+  assert.equal(w.told('callstate').length, before);
+});
+
+test('it goes on ringing when only the way through the server is lost', async () => {
+  const w = page();
+  w.pp.relay(true);
+  w.pp.relayUp('friend');
+  w.pp.verified('friend', true, true);
+  w.peer.emit('call', new Media('friend'));
+  w.pp.relay(false);
+  w.pp.relayDown('friend');
+  assert.ok(w.dialed.length, 'the other way is tried at once');
+  const c = w.dialed.at(-1);
+  c.open = true;
+  c.emit('open');
+  w.pp.verified('friend', true, true);
+  for (let i = 0; i < 5; i++) await look(w);
+  assert.equal(w.told('callstate').some((m) => m.s === 'ended'), false);
 });

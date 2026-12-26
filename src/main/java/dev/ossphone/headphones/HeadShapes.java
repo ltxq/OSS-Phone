@@ -47,6 +47,7 @@ public final class HeadShapes {
    public final float[] key;
    public final float[] bead;
    public final float[] tongue;
+   public final float[] plug;
    public final float[] port;
    private final int level;
 
@@ -94,6 +95,7 @@ public final class HeadShapes {
       this.boss = lathe(new double[][]{{0, 0.17}, {0.05, 0.17}, {0.08, 0.14}, {0.08, 0}}, this.seg(20));
       this.bracket = box(-0.11, -0.17, 0, 0.11, 0.17, 0.62);
       this.tongue = box(-0.2, -0.065, -0.1, 0.2, 0.065, 0.5);
+      this.plug = flat(level == 0 ? 32 : level == 1 ? 16 : 8, soft + 1);
       this.port = box(-0.27, -0.1, -2.565, 0.27, 0.1, -2.5);
       int n = level == 0 ? 40 : level == 1 ? 18 : 8;
       int around = level == 0 ? 10 : level == 1 ? 6 : 4;
@@ -250,6 +252,38 @@ public final class HeadShapes {
       }
 
       return join(out);
+   }
+
+   /** The plug's grip: flat and round at its corners, so that it stays behind the screen and below the phone's end. */
+   private static float[] flat(int around, int soft) {
+      double wide = 0.2;
+      double high = 0.085;
+      double bend = 0.04;
+      double top = -0.04;
+      double bottom = -0.68;
+      double[][][] rows = new double[2 * soft + 4][around + 1][];
+      for (int i = 0; i < rows.length; i++) {
+         boolean low = i < rows.length / 2;
+         int k = low ? i : rows.length - 1 - i;
+         // The end's middle, then round the edge.
+         double a = Math.max(0, k - 1) * Math.PI / 2 / soft;
+         double in = k == 0 ? high : bend - bend * Math.sin(a);
+         double z = low ? bottom + bend - bend * Math.cos(a) : top - bend + bend * Math.cos(a);
+         double end = (low ? -1 : 1) * Math.cos(a);
+         for (int j = 0; j <= around; j++) {
+            double c = Math.cos(j * TAU / around);
+            double s = Math.sin(j * TAU / around);
+            double w = wide - in;
+            double h = high - in;
+            double x = Math.signum(c) * Math.pow(Math.abs(c), 0.5);
+            double y = Math.signum(s) * Math.pow(Math.abs(s), 0.5);
+            double[] n = norm(new double[]{x * x * x / wide, y * y * y / high, 0});
+            double side = Math.sin(a);
+            rows[i][j] = corner(x * w, y * h, z, new double[]{n[0] * side, n[1] * side, end}, 0.5, 0.5);
+         }
+      }
+
+      return tube(rows);
    }
 
    private static double[] at(double x, double r, double degrees, double[] n) {

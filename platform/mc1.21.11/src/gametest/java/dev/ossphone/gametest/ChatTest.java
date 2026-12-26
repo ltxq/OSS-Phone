@@ -104,6 +104,7 @@ public final class ChatTest extends CallTest {
          this.shot("chat_marked");
 
          // A voice message.
+         this.noMicrophone();
          this.tap(467.0F, 998.0F);
          this.check("it records", this.wait(60, () -> Comms.get().noteSecs() > 0.3F));
          context.waitTicks(60);
