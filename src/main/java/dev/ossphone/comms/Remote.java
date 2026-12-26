@@ -38,12 +38,15 @@ public final class Remote {
    /** For how long a QR code is good. */
    public static final long PAIR_MS = 120_000L;
    private static final long PICTURE_NS = 6_000_000L;
+   /** For how long a phone stays paired. */
+   private static final long PAIRED_MS = 24L * 60 * 60 * 1000;
 
    public static final class Device {
       public String id = "";
       public String name = "";
       String key = "";
       public long last;
+      long paired;
       /** It was given a copy of the phone's own key. */
       boolean hasKey;
    }
@@ -86,6 +89,18 @@ public final class Remote {
       if (s != null && s.id != null && s.devices != null) {
          this.saved = s;
          s.devices.removeIf(d -> d == null || d.id == null || d.key == null || d.key.length() != 64);
+         // Paired by a version that did not note when: their day starts now.
+         boolean old = false;
+         for (Device d : s.devices) {
+            if (d.paired == 0L) {
+               d.paired = System.currentTimeMillis();
+               old = true;
+            }
+         }
+
+         if (old) {
+            this.save();
+         }
       }
    }
 
@@ -164,6 +179,11 @@ public final class Remote {
       }
 
       this.comms.changed();
+   }
+
+   /** Its day is over. A clock far behind the pairing counts as well. */
+   static boolean expired(Device d, long now) {
+      return Math.abs(now - d.paired) >= PAIRED_MS;
    }
 
    /** Paired phones may call by themselves. */
@@ -325,6 +345,17 @@ public final class Remote {
 
    /** Client thread, every tick. */
    void tick() {
+      long time = System.currentTimeMillis();
+      for (Device d : this.devices()) {
+         if (expired(d, time)) {
+            if (this.connected(d)) {
+               this.off();
+            }
+
+            this.forget(d);
+         }
+      }
+
       if (this.code != null && System.currentTimeMillis() > this.codeUntil) {
          this.stopPairing();
       }
@@ -385,6 +416,7 @@ public final class Remote {
             d.name = o.get("name").getAsString().replaceAll("\\p{Cntrl}", "").strip();
             d.key = o.get("key").getAsString();
             d.last = System.currentTimeMillis();
+            d.paired = d.last;
             synchronized (this) {
                this.saved.devices.add(d);
                this.save();

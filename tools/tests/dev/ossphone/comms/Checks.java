@@ -31,7 +31,17 @@ public final class Checks {
       marks(Files.createTempDirectory("ossphone-marks"));
       identity(Files.createTempDirectory("ossphone-keys"));
       plug();
+      pairing();
       System.exit(bad == 0 ? 0 : 1);
+   }
+
+   private static void pairing() {
+      Remote.Device d = new Remote.Device();
+      d.paired = 1_000_000_000_000L;
+      long day = 24L * 60 * 60 * 1000;
+      check("a paired phone stays for a day", !Remote.expired(d, d.paired) && !Remote.expired(d, d.paired + day - 1));
+      check("after a day it has to be paired again", Remote.expired(d, d.paired + day));
+      check("a clock set far back does not keep it for ever", Remote.expired(d, d.paired - day - 1));
    }
 
    private static void files(Path dir) throws Exception {

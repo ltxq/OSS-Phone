@@ -71,7 +71,7 @@ final class RemotePage {
       List<Remote.Device> all = r.devices();
       if (!all.isEmpty()) {
          int n = Math.min(MOST, all.size());
-         Ui.caption(g, os, "Paired phones", y + 4.0F, false);
+         Ui.caption(g, os, "Paired phones, for 24 hours", y + 4.0F, false);
          y += 16.0F;
          Ui.card(g, y, Ui.ROW * n, Ui.CARD);
          for (int i = 0; i < n; i++) {

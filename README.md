@@ -152,7 +152,7 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - Settings ▸ Real Phone: with the app of [OSS Link](https://github.com/ltxq/OSS-Link) your own Android phone shows this phone and
   controls it, at home or outside. In calls you can talk on it and use its real camera. "Calls from the App" lets it call
   your contacts by itself, with the game open or closed: it gets a copy of this phone's key and contacts for that. Remove,
-  or switching it off, makes a new key. Up to four phones.
+  or switching it off, makes a new key. Up to four phones. A paired phone is removed after 24 hours and has to be paired again.
 - Settings ▸ Language: the menus in English, Thai, Russian, Spanish, Portuguese, German, French or Japanese, or the same as
   Minecraft. Messages, names and web pages stay as they are.
 - Settings ▸ Appearance: light, dark, or automatic (dark at night in your world).
