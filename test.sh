@@ -11,9 +11,10 @@ OUT=build/tests
 mkdir -p "$OUT/classes"
 # In a file: the class path is too long for a Windows command line.
 printf -- '-cp "%s"\n' "$OUT/classes${SEP}build/mc26.3/classes$SEP$(tr '\\' '/' < classpath.txt)" > "$OUT/cp.txt"
-"$JDK/javac" -nowarn -encoding UTF-8 "@$OUT/cp.txt" -d "$OUT/classes" tools/tests/dev/ossphone/comms/Checks.java tools/tests/dev/ossphone/music/MusicChecks.java tools/tests/dev/ossphone/os/PhoneChecks.java tools/tests/dev/ossphone/os/HomeChecks.java
+"$JDK/javac" -nowarn -encoding UTF-8 "@$OUT/cp.txt" -d "$OUT/classes" tools/tests/dev/ossphone/comms/Checks.java tools/tests/dev/ossphone/music/MusicChecks.java tools/tests/dev/ossphone/os/PhoneChecks.java tools/tests/dev/ossphone/os/HomeChecks.java tools/tests/dev/ossphone/os/LetterChecks.java
 "$JDK/java" "@$OUT/cp.txt" dev.ossphone.comms.Checks
 "$JDK/java" "@$OUT/cp.txt" dev.ossphone.music.MusicChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.PhoneChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.HomeChecks
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.LetterChecks
 node --test tools/tests/comms.test.js

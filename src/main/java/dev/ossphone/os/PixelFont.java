@@ -52,7 +52,65 @@ public final class PixelFont {
 
    /** Changes when the phone's letters look different. */
    static int revision() {
-      return chosen() && faces() != null ? made : 0;
+      return (chosen() && faces() != null ? made : 0) + more * 127;
+   }
+
+   static boolean is(Font f) {
+      return f.getFamily(java.util.Locale.ENGLISH).startsWith(FAMILY);
+   }
+
+   // ------------------------------------------------------------ the letters of the other languages
+
+   private static final String FAMILY = "OSS Phone Pixel";
+   /** 4096 letters each, made when one of them is needed first: all at once would take much memory. */
+   private static final Map<Integer, Font[]> BLOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+   private static final Map<Integer, Long> ASKED = new java.util.concurrent.ConcurrentHashMap<>();
+   private static final java.util.concurrent.ExecutorService MAKER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+      Thread t = new Thread(r, "ossphone-letters");
+      t.setDaemon(true);
+      return t;
+   });
+   private static volatile int more;
+
+   /** Changes when there are letters of another block. */
+   static int more() {
+      return more;
+   }
+
+   /** The font with this letter that is not in {@link #faces}, or null if the game has none or it is still being made. */
+   static Font more(int c, boolean bold) {
+      if (c < 0x21 || c > 0xFFFD || c >= 0xD800 && c < 0xF900) {
+         return null;
+      }
+
+      int block = c >> 12;
+      Font[] has = BLOCKS.get(block);
+      if (has != null) {
+         return has.length > 0 && has[0].canDisplay(c) ? has[bold ? 1 : 0] : null;
+      }
+
+      long now = System.currentTimeMillis();
+      Long asked = ASKED.get(block);
+      if (asked == null || now - asked > 10000L) {
+         ASKED.put(block, now);
+         MAKER.execute(() -> {
+            if (BLOCKS.containsKey(block)) {
+               return;
+            }
+
+            try {
+               Map<Integer, Letter> letters = new TreeMap<>();
+               fine(file("font/unifont.zip"), letters, k -> k >> 12 == block);
+               String name = FAMILY + " " + Integer.toHexString(block);
+               BLOCKS.put(block, letters.isEmpty() ? new Font[0] : new Font[]{font(letters, false, name), font(letters, true, name)});
+               more++;
+            } catch (Exception | LinkageError e) {
+               // Asked again later.
+            }
+         });
+      }
+
+      return null;
    }
 
    /** Plain and bold, or null while they are being made. */
@@ -76,7 +134,7 @@ public final class PixelFont {
    private static void make() {
       try {
          Map<Integer, Letter> letters = read();
-         faces = new Font[]{font(letters, false), font(letters, true)};
+         faces = new Font[]{font(letters, false, FAMILY), font(letters, true, FAMILY)};
          made++;
       } catch (Exception | LinkageError e) {
          failed = System.currentTimeMillis();
@@ -99,7 +157,7 @@ public final class PixelFont {
    private static Map<Integer, Letter> read() throws IOException {
       Map<Integer, Letter> out = new TreeMap<>();
       try {
-         fine(file("font/unifont.zip"), out);
+         fine(file("font/unifont.zip"), out, PixelFont::wanted);
       } catch (IOException e) {
          // Without it there are only the letters of the pictures; the system's font has the others.
          out.clear();
@@ -177,14 +235,14 @@ public final class PixelFont {
    }
 
    /** Lines like "0E01:0000…", 16 rows of 8 or 16 dots. */
-   private static void fine(byte[] zip, Map<Integer, Letter> out) throws IOException {
+   private static void fine(byte[] zip, Map<Integer, Letter> out, java.util.function.IntPredicate which) throws IOException {
       try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
          for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
             if (e.getName().endsWith(".hex")) {
                for (String line : new String(in.readAllBytes(), StandardCharsets.US_ASCII).split("\n")) {
                   int at = line.indexOf(':');
                   int c = at < 0 || at > 4 ? -1 : Integer.parseInt(line.substring(0, at), 16);
-                  if (c >= 0 && wanted(c)) {
+                  if (c >= 0 && which.test(c)) {
                      String hex = line.substring(at + 1).trim();
                      if (hex.length() == 32 || hex.length() == 64) {
                         out.put(c, fine(c, hex));
@@ -264,7 +322,7 @@ public final class PixelFont {
       }
    }
 
-   private static Font font(Map<Integer, Letter> letters, boolean bold) throws Exception {
+   private static Font font(Map<Integer, Letter> letters, boolean bold, String family) throws Exception {
       Out glyf = new Out();
       Out loca = new Out();
       Out hmtx = new Out();
@@ -325,7 +383,7 @@ public final class PixelFont {
       post.writeInt(0x00030000);
       post.write(new byte[28]);
       tables.put("post", post.done());
-      tables.put("name", name(bold));
+      tables.put("name", name(bold, family));
       tables.put("cmap", cmap(chars));
       tables.put("glyf", glyf.done());
       tables.put("loca", loca.done());
@@ -452,9 +510,9 @@ public final class PixelFont {
       return out.done();
    }
 
-   private static byte[] name(boolean bold) throws IOException {
+   private static byte[] name(boolean bold, String family) throws IOException {
       String style = bold ? "Bold" : "Regular";
-      String[] names = {"OSS Phone Pixel", style, "OSS Phone Pixel " + style, "OSS Phone Pixel " + style, "Version 1", "OSSPhonePixel-" + style};
+      String[] names = {family, style, family + " " + style, family + " " + style, "Version 1", family.replace(" ", "") + "-" + style};
       Out out = new Out();
       Out text = new Out();
       out.shorts(0, names.length, 6 + names.length * 12);

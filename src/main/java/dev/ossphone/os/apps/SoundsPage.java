@@ -209,17 +209,7 @@ final class SoundsPage {
    }
 
    private static String fit(Graphics2D g, PhoneOS os, String text, float width) {
-      java.awt.FontMetrics m = g.getFontMetrics(os.fonts.regular(20.0F));
-      if (m.stringWidth(text) <= width) {
-         return text;
-      }
-
-      int n = text.length();
-      while (n > 1 && m.stringWidth(text.substring(0, n) + "…") > width) {
-         n--;
-      }
-
-      return text.substring(0, n).trim() + "…";
+      return Ui.fit(g, os.fonts.regular(20.0F), text, width);
    }
 
    private static final int MIC_ROWS = 6;

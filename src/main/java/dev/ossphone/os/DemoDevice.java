@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.function.Consumer;
 
 /** Made-up world for running the phone outside the game. */
-final class DemoDevice implements Device {
+class DemoDevice implements Device {
    private BufferedImage view;
 
    @Override

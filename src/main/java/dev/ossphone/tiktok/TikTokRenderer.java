@@ -4,7 +4,6 @@ import dev.ossphone.tiktok.web.WebEngine;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -250,8 +249,7 @@ public final class TikTokRenderer {
       }
 
       if (!this.toast.isEmpty() && System.nanoTime() - this.toastNanos < 2_200_000_000L) {
-         g.setFont(this.fontBold18);
-         int tw = g.getFontMetrics().stringWidth(this.toast) + 40;
+         int tw = Math.round(dev.ossphone.os.Ui.width(g, this.fontBold18, this.toast)) + 40;
          g.setColor(new Color(0, 0, 0, 190));
          g.fill(new RoundRectangle2D.Float((W - tw) / 2.0F, 146.0F, tw, 44.0F, 44.0F, 44.0F));
          drawCentered(g, this.toast, this.fontBold18, 256.0F, 175.0F, Color.WHITE);
@@ -809,25 +807,11 @@ public final class TikTokRenderer {
    }
 
    private static String ellipsize(Graphics2D g, String text, Font font, int maxW) {
-      FontMetrics fm = g.getFontMetrics(font);
-      if (fm.stringWidth(text) <= maxW) {
-         return text;
-      } else {
-         String t = text;
-
-         while (t.length() > 1 && fm.stringWidth(t + "…") > maxW) {
-            t = t.substring(0, t.length() - 1);
-         }
-
-         return t + "…";
-      }
+      return dev.ossphone.os.Ui.fit(g, font, text, maxW);
    }
 
    private static void drawCentered(Graphics2D g, String text, Font font, float cx, float baseline, Color color) {
-      g.setFont(font);
-      g.setColor(color);
-      int w = g.getFontMetrics().stringWidth(text);
-      g.drawString(text, cx - w * 0.5F, baseline);
+      dev.ossphone.os.Ui.center(g, font, color, text, cx, baseline);
    }
 
    static boolean inRect(float x, float y, float x0, float y0, float x1, float y1) {

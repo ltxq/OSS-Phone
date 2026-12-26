@@ -39,9 +39,12 @@ final class LyricsView {
    private boolean touched;
    private long touchedNanos;
    private long nanos;
+   /** The letters that the lines were broken for. */
+   private int letters;
 
    private void measure(Graphics2D g, PhoneOS os, Lyrics l) {
       this.shown = l;
+      this.letters = os.fonts.revision();
       this.fresh = true;
       this.scroll = 0.0F;
       this.touched = false;
@@ -76,7 +79,7 @@ final class LyricsView {
    void draw(Graphics2D g, PhoneOS os, LyricsBook.Page page, double time, boolean room) {
       this.bottom = room ? SHORT : LONG;
       Lyrics l = page.lyrics();
-      if (l != this.shown) {
+      if (l != this.shown || this.letters != os.fonts.revision()) {
          this.measure(g, os, l);
       }
 

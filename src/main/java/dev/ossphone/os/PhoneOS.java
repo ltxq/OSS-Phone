@@ -2421,16 +2421,6 @@ public final class PhoneOS {
          return faces == null ? null : this.cache.computeIfAbsent((bold ? "pixels bold/" : "pixels/") + size, k -> faces[bold ? 1 : 0].deriveFont(PixelFont.size(size)));
       }
 
-      /** For what a font of Minecraft's letters does not have (emoji, Chinese); null if this is no such font. */
-      Font instead(Font f) {
-         Font[] faces = PixelFont.faces();
-         if (faces == null || !f.getFamily(Locale.ENGLISH).equals(faces[0].getFamily(Locale.ENGLISH))) {
-            return null;
-         }
-
-         return f.getFontName(Locale.ENGLISH).equals(faces[1].getFontName(Locale.ENGLISH)) ? this.system().thaiBold(f.getSize2D()) : this.system().thai(f.getSize2D());
-      }
-
       private boolean segoe() {
          return this.family.equals("Segoe UI");
       }
