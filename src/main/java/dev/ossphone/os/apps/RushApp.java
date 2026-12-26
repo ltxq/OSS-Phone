@@ -725,7 +725,7 @@ public final class RushApp implements PhoneApp {
       this.head(g, "STATS");
       String[][] rows = {
          {"item/nether_star", "Best score", String.valueOf(Math.max(0, this.best))}, {"item/iron_boots", "Furthest", (int)this.furthest + " m"},
-         {"item/ender_pearl", "Reached", this.furthest >= 2150.0 ? "All places" : Place.at(this.furthest).label}, {"item/minecart", "Runs", String.valueOf(this.runs)},
+         {"item/ender_pearl", "Reached", this.furthest >= 2150.0 ? "All places" : Place.at(this.furthest).title()}, {"item/minecart", "Runs", String.valueOf(this.runs)},
          {"block/rail", "All the way", (long)this.blocks + " m"}, {"item/gold_ingot", "Gold found", String.valueOf(this.goldEver)}, {"item/chest_minecart", "Items", String.valueOf(this.powers)}
       };
       for (int i = 0; i < rows.length; i++) {
@@ -862,7 +862,7 @@ public final class RushApp implements PhoneApp {
       Pixels.rect(g, this.arrived.color, 0.0F, y + h - 5.0F, PhoneOS.W, 5.0F);
       if (open > 0.95F) {
          boolean plays = this.musicVolume > 0 && this.song != null;
-         this.px.center(g, this.arrived.label.toUpperCase(java.util.Locale.ROOT), MIDDLE, plays ? 226.0F : 248.0F, 6.5F, Pixels.WHITE);
+         this.px.center(g, this.arrived.title().toUpperCase(java.util.Locale.ROOT), MIDDLE, plays ? 226.0F : 248.0F, 6.5F, Pixels.WHITE);
          if (plays) {
             String name = title(this.song);
             float w = 30.0F + this.px.width(g, name, 2.5F);

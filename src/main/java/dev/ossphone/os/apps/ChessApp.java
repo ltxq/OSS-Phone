@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.chess.Board;
 import dev.ossphone.chess.Chess;
 import dev.ossphone.chess.Match;
@@ -807,10 +808,10 @@ public final class ChessApp implements PhoneApp {
       float mid = PhoneOS.W * 0.5F;
       float y = 872.0F;
       if (chess.friendLeft()) {
-         Ui.center(g, os.fonts.thaiBold(30.0F), Color.WHITE, m.friend + " left", mid, y);
+         Ui.center(g, os.fonts.thaiBold(30.0F), Color.WHITE, Lang.f("{} left", m.friend), mid, y);
          this.button(g, os, "Done", mid - 90.0F, 920.0F, 180.0F, true, this::goBack);
       } else if (m.end() != Match.End.NONE) {
-         String says = m.end() == Match.End.WON ? "You win" : m.end() == Match.End.LOST ? m.bot() ? "The bot wins" : m.friend + " wins" : "Draw";
+         String says = m.end() == Match.End.WON ? "You win" : m.end() == Match.End.LOST ? m.bot() ? "The bot wins" : Lang.f("{} wins", m.friend) : "A draw";
          float in = Fx.over(Fx.since(this.endAt) / 0.45);
          java.awt.geom.AffineTransform at = g.getTransform();
          g.translate(mid, y - 10.0F);
@@ -818,7 +819,7 @@ public final class ChessApp implements PhoneApp {
          Ui.center(g, os.fonts.thaiBold(34.0F), m.end() == Match.End.WON ? GOLD : Color.WHITE, says, 0.0F, 10.0F);
          g.setTransform(at);
          int again = chess.again();
-         Ui.center(g, os.fonts.thai(18.0F), FAINT, again == 2 ? m.friend + " wants to play again" : m.why(), mid, y + 28.0F);
+         Ui.center(g, os.fonts.thai(18.0F), FAINT, again == 2 ? Lang.f("{} wants to play again", m.friend) : m.why(), mid, y + 28.0F);
          this.button(g, os, "Done", 40.0F, 930.0F, 206.0F, false, this::goBack);
          this.button(g, os, again == 1 ? "Waiting…" : "Play again", 266.0F, 930.0F, 206.0F, again != 1, again == 1 ? () -> {
          } : chess::playAgain);

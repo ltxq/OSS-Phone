@@ -19,6 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * and kept in {@code reminders.json}.
  */
 public final class Reminders {
+   private static final Lang.Dates WHEN = new Lang.Dates("EEE d MMM yyyy");
    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
    private static final long RINGS_MS = 15_000L;
    public static final int NEVER = 0;
@@ -238,7 +239,7 @@ public final class Reminders {
             a.on = a.daily;
             changed = true;
             ring();
-            to.tell("clock", a.label.isEmpty() ? "Alarm" : a.label, a.game ? "It is " + a.time() + " in the world" : "It is " + a.time(), true);
+            to.tell("clock", a.label.isEmpty() ? "Alarm" : a.label, a.game ? Lang.f("It is {} in the world", a.time()) : Lang.f("It is {}", a.time()), true);
          }
       }
 
@@ -250,7 +251,7 @@ public final class Reminders {
             e.told = day.toEpochDay();
             changed = true;
             String said = day.equals(at.toLocalDate()) ? "Today" : "Tomorrow";
-            to.tell("calendar", e.title, e.at < 0 ? said : said + " at " + e.time(), false);
+            to.tell("calendar", e.title, e.at < 0 ? said : Lang.t(said) + "  " + e.time(), false);
          }
       }
 
@@ -280,6 +281,6 @@ public final class Reminders {
    /** "Today", "Tomorrow" or the day. */
    public static String day(LocalDate d) {
       LocalDate now = LocalDate.now(ZoneId.systemDefault());
-      return d.equals(now) ? "Today" : d.equals(now.plusDays(1)) ? "Tomorrow" : d.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH));
+      return d.equals(now) ? "Today" : d.equals(now.plusDays(1)) ? "Tomorrow" : WHEN.format(d);
    }
 }

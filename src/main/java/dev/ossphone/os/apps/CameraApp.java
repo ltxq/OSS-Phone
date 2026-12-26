@@ -2,6 +2,7 @@ package dev.ossphone.os.apps;
 
 import dev.ossphone.camera.Clips;
 import dev.ossphone.camera.Looks;
+import dev.ossphone.camera.Scaler;
 import dev.ossphone.comms.Pictures;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
@@ -151,9 +152,14 @@ public final class CameraApp implements PhoneApp {
       };
    }
 
+   private long drawnAt;
+
    private void picture(Graphics2D g, int x, int y, int w, int h) {
       this.zoomTo = Math.max(1.0F, Math.min(this.most(), this.zoomTo));
-      this.zoom += (this.zoomTo - this.zoom) * 0.35F;
+      long drawn = System.nanoTime();
+      // As fast however often it is drawn.
+      this.zoom += (this.zoomTo - this.zoom) * (1.0F - (float)Math.pow(0.65, Math.min(0.2, (drawn - this.drawnAt) / 1.0E9) * 20.0));
+      this.drawnAt = drawn;
       if (Math.abs(this.zoomTo - this.zoom) < 0.01F) {
          this.zoom = this.zoomTo;
       }
@@ -170,17 +176,22 @@ public final class CameraApp implements PhoneApp {
 
       boolean mirror = this.front && Device.get().selfieActive();
       dev.ossphone.camera.Lens.Depth depth = this.mode == Mode.PORTRAIT ? Device.get().depth() : null;
-      int how = Arrays.hashCode(new Object[]{z, this.filter, this.hdr && !this.mode.film(), this.mode == Mode.PORTRAIT, w, h});
+      // As many pixels as it has on the screen: then it is made smaller only once.
+      java.awt.geom.AffineTransform t = g.getTransform();
+      double k = t.getShearX() == 0.0 ? Math.max(0.5, Math.min(4.0, Math.abs(t.getScaleX()))) : 1.0;
+      int pw = (int)Math.round(w * k);
+      int ph = (int)Math.round(h * k);
+      int how = Arrays.hashCode(new Object[]{z, this.filter, this.hdr && !this.mode.film(), this.mode == Mode.PORTRAIT, pw, ph});
       if (view != this.shownOf || how != this.shownHow) {
          int[] part = Looks.middle(view.getWidth(), view.getHeight(), (float)w / h, z);
-         BufferedImage img = Looks.cut(view, part, w, h);
+         BufferedImage img = Looks.cut(view, part, pw, ph);
          if (this.mode == Mode.PORTRAIT) {
             img = Looks.portrait(img, depth, Looks.share(part, view.getWidth(), view.getHeight()));
          }
 
          if (this.choosing && System.currentTimeMillis() - this.samplesAt > 400L) {
             this.samplesAt = System.currentTimeMillis();
-            BufferedImage few = Looks.scaled(Looks.cut(img, Looks.middle(w, h, 50.0F / 66.0F, 1.0F)), 50, 66);
+            BufferedImage few = Looks.scaled(Looks.cut(img, Looks.middle(pw, ph, 50.0F / 66.0F, 1.0F)), 50, 66);
             BufferedImage[] all = new BufferedImage[Looks.FILTERS.length];
             for (int i = 0; i < all.length; i++) {
                all[i] = Looks.filter(few, i, Looks.Light.NONE);
@@ -200,9 +211,9 @@ public final class CameraApp implements PhoneApp {
 
       if (mirror) {
          // Front cameras show a mirror image, like looking in a mirror.
-         g.drawImage(this.shown, x + w, y, -w, h, null);
+         Scaler.draw(g, this.shown, x + w, y, x, y + h, 0, 0, this.shown.getWidth(), this.shown.getHeight());
       } else {
-         g.drawImage(this.shown, x, y, null);
+         Scaler.draw(g, this.shown, x, y, x + w, y + h, 0, 0, this.shown.getWidth(), this.shown.getHeight());
       }
 
       if (this.stamp) {
@@ -848,8 +859,14 @@ public final class CameraApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      // Live view: redraw about 20 times a second.
-      return this.hits.revision() * 31 + (int)(System.currentTimeMillis() / 50L);
+      // Drawn whenever the game has a new picture of its view, and now and then for the rest.
+      dev.ossphone.camera.Shot view = Device.get().viewShot();
+      return (this.hits.revision() * 31 + (int)(System.currentTimeMillis() / 50L)) * 31 + (view == null ? 0 : Long.hashCode(view.at()));
+   }
+
+   @Override
+   public boolean moving() {
+      return true;
    }
 
    @Override

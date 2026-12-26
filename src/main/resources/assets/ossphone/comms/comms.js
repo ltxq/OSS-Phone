@@ -44,14 +44,13 @@
   let vtrack = null;
   let camOn = false;
   let pattern = null;
+  let away = false;         // the app on the player's real phone has our place on the network, for a call of its own
   let vwriter = null;       // takes our pictures straight into the track, where the browser has that
-  let picsUnder = 0;
-  let picNo = 0;
-  let picDone = 0;
 
   /** What the game shows: with the server's help everything but calls works without the signaling server too. */
   function status(s, host, detail) {
     if (s) net = { s, host, detail };
+    if (away) { toGame({ t: 'status', s: 'idtaken', host: net.host }); return; }
     toGame(relayOn && net.s !== 'online' ? { t: 'status', s: 'online', host: 'this server' } : { t: 'status', ...net });
   }
 
@@ -59,6 +58,7 @@
 
   function connect() {
     clearTimeout(retryTimer);
+    if (away) return;
     if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
     const hosts = cfg.hosts && cfg.hosts.length ? cfg.hosts : [{ host: '0.peerjs.com', port: 443, secure: true, path: '/' }];
     const h = hosts[hostIndex % hosts.length];
@@ -96,6 +96,8 @@
       }
       if (type === 'unavailable-id') {
         status('idtaken', h.host);
+        // Mostly our own app, in a call of its own: soon after that we want to be back.
+        backoff = Math.min(backoff, 8000);
       } else {
         status('offline', h.host, String(type || err));
         hostIndex++;
@@ -124,7 +126,7 @@
 
   function open(id) {
     const l = links.get(id);
-    if (l && (l.conn.open || l.pending)) return;
+    if (away || l && (l.conn.open || l.pending)) return;
     if (!relayOn) { direct(id); return; }
     adopt(relayConn(id), true);
     toGame({ t: 'relayopen', to: id });
@@ -287,6 +289,7 @@
    * one before it as well ("red"), so that a packet lost on the way is not heard. Works with older versions too.
    */
   function clearVoice(sdp) {
+    sdp = quickPicture(sdp);
     const red = /^a=rtpmap:(\d+) red\/48000\/2/mi.exec(sdp);
     const opus = /^a=rtpmap:(\d+) opus\/48000\/2/mi.exec(sdp);
     if (!opus) return sdp;
@@ -299,10 +302,29 @@
   }
 
   /**
-   * The voice goes first; the picture takes what is left. It keeps its size: left alone the browser starts every call
-   * with a tiny picture that takes half a minute to grow, and on a slow line never does.
+   * Names a speed to begin with for every way to code the picture. Left alone the browser guesses a very slow line, and
+   * takes half a minute to find out how good it is: until then a call is a blur, or stands still.
    */
-  function voiceFirst(pc, half) {
+  const START = 'x-google-start-bitrate=1500';
+  function quickPicture(sdp) {
+    if (!/^m=video/m.test(sdp) || sdp.includes('x-google-start-bitrate')) return sdp;
+    return sdp.split('\r\n').flatMap((l) => {
+      const m = /^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\//.exec(l);
+      if (m && !new RegExp('^a=fmtp:' + m[1] + ' ', 'm').test(sdp)) return [l, 'a=fmtp:' + m[1] + ' ' + START];
+      return [/^a=fmtp:\d+ .*(?:profile|level|tier)/.test(l) ? l + ';' + START : l];
+    }).join('\r\n');
+  }
+  // What the other side sends decides how we begin, so this works with a friend who has an older version as well.
+  const setRemote = RTCPeerConnection.prototype.setRemoteDescription;
+  RTCPeerConnection.prototype.setRemoteDescription = function (d, ...rest) {
+    return setRemote.call(this, d && d.sdp ? { type: d.type, sdp: quickPicture(d.sdp) } : d, ...rest);
+  };
+
+  /**
+   * The voice goes first; the picture takes what is left. When that is little, or the device is too slow, the picture gets
+   * smaller, but goes on moving: a face that jerks is worse than one that is less sharp.
+   */
+  function voiceFirst(pc) {
     for (const s of pc.getSenders()) {
       if (!s.track) continue;
       const p = s.getParameters();
@@ -312,40 +334,10 @@
       p.encodings[0].networkPriority = voice ? 'high' : 'low';
       if (!voice) {
         p.encodings[0].maxBitrate = vsize.rate;
-        p.degradationPreference = 'maintain-resolution';
-        p.encodings[0].scaleResolutionDownBy = half ? 2 : 1;
+        p.degradationPreference = 'maintain-framerate';
       }
       s.setParameters(p).catch((e) => log('call quality: ' + e));
     }
-  }
-
-  /**
-   * On a line too thin for the picture's size it would all but stand still: half the size then, until the line has
-   * been good enough for a while. Looks every two seconds as long as the call is on.
-   */
-  function fitLine(mc) {
-    let half = false;
-    let turns = 0;
-    let began = 0;
-    const timer = setInterval(async () => {
-      if (call !== mc) { clearInterval(timer); return; }
-      const pc = mc.peerConnection;
-      const v = pc && pc.getSenders().find((s) => s.track && s.track.kind === 'video');
-      if (!v || !camOn) { began = 0; return; }
-      // The browser first has to find out what the line can take.
-      if (began++ < 3) return;
-      const enough = 300000 * vsize.w * vsize.h / (576 * 1024);
-      let line = 0;
-      for (const x of (await v.getStats()).values()) if (x.type === 'outbound-rtp') line = x.targetBitrate || 0;
-      if (!line || call !== mc) return;
-      turns = half ? (line > enough * 1.5 ? turns + 1 : 0) : (line < enough ? turns + 1 : 0);
-      if (turns >= (half ? 5 : 2)) {
-        half = !half;
-        turns = 0;
-        voiceFirst(pc, half);
-      }
-    }, 2000);
-    mc.halved = () => half;
   }
 
   // ------------------------------------------------------------ which microphone
@@ -372,6 +364,7 @@
   }
 
   async function openMic() {
+    if (farMic) return new MediaStream([farMic.clone()]);
     const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: cfg.noise !== false, autoGainControl: true };
     const d = await chooseMic().catch(() => null);
     if (d && d.deviceId) {
@@ -436,7 +429,6 @@
       const done = () => { clearTimeout(limit); a.onended = null; URL.revokeObjectURL(url); if (trialRec === rec) trialRec = null; toGame({ t: 'mictest', s: '' }); };
       rec.stop = () => { a.pause(); done(); };
       a.onended = done;
-      a.volume = cfg.volume == null ? 1 : cfg.volume;
       toGame({ t: 'mictest', s: 'playing' });
       a.play().catch(done);
     };
@@ -531,7 +523,6 @@
     try { url = URL.createObjectURL(await (await fetch(from)).blob()); } catch (e) { toGame({ t: 'note', s: 'end', id }); return; }
     noteStop();
     const a = new Audio(url);
-    a.volume = cfg.volume == null ? 1 : cfg.volume;
     const h = heard = { id, a, url };
     a.onended = a.onerror = () => { if (heard === h) noteStop(); };
     h.timer = setInterval(() => { if (!a.paused) toGame({ t: 'note', s: 'play', id, at: a.currentTime }); }, 100);
@@ -599,7 +590,7 @@
   }
 
   function videoEntry(w, h, config) {
-    return box('avc1', u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(w, h), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', config));
+    return box('avc1', u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(w, h), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', config), box('colr', 'nclx', u16(1, 1, 6), [0]));
   }
 
   function soundEntry(opus, rate, config) {
@@ -617,7 +608,7 @@
 
   async function filmStart(w, h, fps, bitrate) {
     filmDrop();
-    const f = film = { w, h, fps, chunks: [], config: null, waiting: 0, error: null, count: 0, queue: null };
+    const f = film = { w, h, fps, chunks: [], config: null, waiting: 0, error: null, count: 0, got: 0, queue: null };
     f.queue = (async () => {
       let config = null;
       for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) {
@@ -641,20 +632,60 @@
     })().catch((e) => { f.error = e; });
   }
 
-  function filmFrame(b64, at) {
+  /** A picture (I420) of the camera; they are encoded one after the other. */
+  function filmFrame(b, w, h, at) {
     const f = film;
     // Too slow for this computer: rather fewer pictures than a longer and longer queue.
-    if (!f || f.error || f.waiting > 8) return;
+    if (!f) return;
+    f.got++;
+    if (f.error || f.waiting > 24) return;
     f.waiting++;
-    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const frame = new VideoFrame(b, { format: 'I420', codedWidth: w, codedHeight: h, timestamp: at, colorSpace: { matrix: 'smpte170m', primaries: 'bt709', transfer: 'bt709', fullRange: false } });
     f.queue = f.queue.then(async () => {
       if (f.error || !f.enc) return;
-      const img = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
-      const frame = new VideoFrame(img, { timestamp: at });
-      f.enc.encode(frame, { keyFrame: f.count++ % 48 === 0 });
-      frame.close();
-      img.close();
-    }).catch((e) => { f.error = e; }).finally(() => { f.waiting--; });
+      while (f.enc.encodeQueueSize > 6 && f.enc.state === 'configured') await new Promise((ok) => { const t = setTimeout(ok, 50); f.enc.addEventListener('dequeue', () => { clearTimeout(t); ok(); }, { once: true }); });
+      f.enc.encode(frame, { keyFrame: f.count++ % (f.fps * 2) === 0 });
+    }).catch((e) => { f.error = e; }).finally(() => { frame.close(); f.waiting--; });
+  }
+
+  let pipeFrom = '';
+  /** The game's pictures: all in one answer that never ends, each with a head of 32 bytes (PagePipe.java). */
+  async function pipe(from) {
+    if (pipeFrom === from) return;
+    pipeFrom = from;
+    while (pipeFrom === from) {
+      try {
+        const r = (await fetch(from)).body.getReader();
+        const head = new Uint8Array(32);
+        const said = new DataView(head.buffer);
+        let got = 0;
+        let all = new Uint8Array(0);
+        let size = 0;
+        for (;;) {
+          const { value: v, done } = await r.read();
+          if (done) break;
+          for (let i = 0; i < v.length;) {
+            const to = got < 32 ? head : all;
+            const at = got < 32 ? got : got - 32;
+            const n = Math.min(v.length - i, (got < 32 ? 32 : size) - at);
+            to.set(n === v.length ? v : v.subarray(i, i + n), at);
+            i += n;
+            got += n;
+            if (got === 32) { size = said.getInt32(0, true) - 28; if (all.length < size) all = new Uint8Array(size); }
+            if (got < 32 || got < 32 + size) continue;
+            got = 0;
+            try { picture(said.getInt32(4, true), all.subarray(0, size), said.getInt32(8, true), said.getInt32(12, true), said.getFloat64(16, true)); } catch (e) { log('picture: ' + e); }
+          }
+        }
+      } catch (e) { /* the game closes, or begins anew */ }
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+  }
+  /** The bytes are only good until this returns. */
+  function picture(kind, b, w, h, at) {
+    if (kind === 0) window.ppr.picture(b, w, h, at);
+    else if (kind === 2) filmFrame(b, w, h, at);
+    else if (vtrack && camOn) show(b, w, h, at);
   }
 
   function filmDrop() {
@@ -711,11 +742,13 @@
     return { kind: 'soun', scale: config.sampleRate, samples, entry: soundEntry(opus, config.sampleRate, about) };
   }
 
-  async function filmEnd(soundUrl, rate, to) {
+  async function filmEnd(soundUrl, rate, to, pictures) {
     const f = film;
-    film = null;
     try {
       if (!f) throw new Error('nothing was recorded');
+      // The last ones come by another way than this word, and may still be on it.
+      for (let i = 0; i < 200 && f.got < pictures && film === f; i++) await new Promise((ok) => setTimeout(ok, 10));
+      if (film === f) film = null;
       await f.queue;
       if (f.error) throw f.error;
       await f.enc.flush();
@@ -760,38 +793,32 @@
     const c = clip = { n, v, url };
     const say = (s) => { if (clip === c) toGame({ t: 'clip', n, s, at: v.currentTime || 0, of: Number.isFinite(v.duration) ? v.duration : 0 }); };
     v.playsInline = true;
-    v.volume = cfg.volume == null ? 1 : cfg.volume;
-    const canvas = document.createElement('canvas');
     let shown = -1;
     let told = 0;
-    let busy = false;
+    let under = 0;
+    // Looks often: a picture is there whenever the browser has decoded one, at a time of its own.
     const show = () => {
-      if (clip !== c || busy || v.readyState < 2 || v.seeking || v.currentTime === shown) return;
-      if (!canvas.width || canvas.dataset.of !== v.videoWidth + 'x' + v.videoHeight) {
-        const k = Math.min(1, 942 / Math.max(v.videoWidth, v.videoHeight));
-        canvas.width = Math.round(v.videoWidth * k);
-        canvas.height = Math.round(v.videoHeight * k);
-        canvas.dataset.of = v.videoWidth + 'x' + v.videoHeight;
-      }
-      shown = v.currentTime;
-      busy = true;
-      canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob((b) => fetch(to, { method: 'POST', body: b }).catch(() => {}).finally(() => { busy = false; }), 'image/jpeg', 0.85);
+      if (clip !== c || under > 3 || v.readyState < 2 || v.seeking) return;
+      const f = new VideoFrame(v);
+      if (f.timestamp === shown) { f.close(); return; }
+      shown = f.timestamp;
+      under++;
+      giveFrame(f, to).catch(() => {}).finally(() => { under--; });
       if (performance.now() - told > 200) { told = performance.now(); say('at'); }
     };
     v.onended = () => say('end');
     v.onerror = () => say('error');
     v.onloadeddata = () => say('at');
     v.src = url;
-    c.timer = setInterval(show, 25);
+    c.timer = setInterval(show, 5);
     v.play().catch((e) => { log('video: ' + e); });
   }
 
   /** Another microphone (or other handling of it), in the middle of a call too. */
-  async function changeMic() {
-    if (local && !cfg.testTone) {
+  async function changeMic(far) {
+    if (local && (far || !cfg.testTone)) {
       const old = local;
-      const now = await openMic();
+      const now = await (cfg.testTone && !farMic ? toneMic() : openMic());
       if (local !== old) { now.getTracks().forEach((t) => t.stop()); return; }
       local = now;
       const track = now.getAudioTracks()[0];
@@ -804,18 +831,81 @@
     if (trialOn) await trialStart();
   }
 
+  // The app on a real phone may take the place of the microphone, of the camera and of the loudspeaker (remote.js).
+  let farMic = null;        // its microphone: a track
+  let farEar = null;        // gets the other side's voice
+  let farCam = null;        // our copy of its camera's track, while that is what we send
+
+  function sender(kind) {
+    const pc = call && call.peerConnection;
+    return pc && pc.getSenders().find((x) => x.track && x.track.kind === kind);
+  }
+
+  window.ppCall = {
+    mic(track, ear) {
+      farMic = track;
+      farEar = ear;
+      hear();
+      if (local) changeMic(true).catch((e) => log('microphone: ' + e));
+    },
+    cam(track) {
+      const s = sender('video');
+      const old = farCam;
+      farCam = track && callPeer ? track.clone() : null;
+      gate();
+      if (s && (farCam || vtrack)) s.replaceTrack(farCam || vtrack).catch((e) => log('camera: ' + e));
+      if (old) old.stop();
+    },
+  };
+
+  /**
+   * As loud as a voice can be without breaking up: a quiet one is lifted a lot, a loud one hardly, and a limit catches what
+   * would be too much. So nobody needs a volume of its own for calls. The app on the real phone uses it as well.
+   */
+  window.ppLouder = (ac, from) => {
+    const lift = ac.createGain();
+    const even = ac.createDynamicsCompressor();
+    const more = ac.createGain();
+    const limit = ac.createDynamicsCompressor();
+    lift.gain.value = 3;
+    even.threshold.value = -30; even.knee.value = 10; even.ratio.value = 6; even.attack.value = 0.004; even.release.value = 0.25;
+    more.gain.value = 1.4;
+    limit.threshold.value = -5; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.12;
+    from.connect(lift); lift.connect(even); even.connect(more); more.connect(limit);
+    return limit;
+  };
+
+  let plain = null;         // their voice as it comes
+  let louder = null;        // the sound machine that makes it louder
+  /** Plays their voice there, louder; as it comes where that does not work. */
+  function loudly(el, stream) {
+    plain = stream;
+    if (louder) { louder.close().catch(() => {}); louder = null; }
+    el.srcObject = stream;
+    if (!stream || !stream.getAudioTracks().length) return;
+    try {
+      const ac = louder = new AudioContext({ latencyHint: 'interactive' });
+      const to = ac.createMediaStreamDestination();
+      window.ppLouder(ac, ac.createMediaStreamSource(stream)).connect(to);
+      ac.resume().then(() => {
+        if (louder !== ac || ac.state !== 'running') return;
+        el.srcObject = to.stream;
+        el.play().catch(() => {});
+      }, () => {});
+    } catch (e) { log('louder: ' + e); }
+  }
+
+  /** Their voice is heard in one place only. */
+  function hear() {
+    const v = voice();
+    v.muted = !!farEar;
+    // It makes them as loud as it needs by itself.
+    const t = plain && plain.getAudioTracks()[0];
+    if (farEar) farEar(t || null);
+  }
+
   async function mic() {
-    if (!local && cfg.testTone) {
-      // Tester only: a quiet 330 Hz tone instead of a microphone.
-      const ac = new AudioContext();
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
-      gain.gain.value = 0.05;
-      osc.frequency.value = 330;
-      const dest = ac.createMediaStreamDestination();
-      osc.connect(gain); gain.connect(dest); osc.start();
-      local = dest.stream;
-    }
+    if (!local && cfg.testTone && !farMic) local = toneMic();
     if (!local) {
       // Without a microphone one can still listen, and be seen.
       local = await openMic().catch((e) => {
@@ -826,6 +916,18 @@
     }
     gate();
     return local;
+  }
+
+  /** Tester only: a quiet 330 Hz tone instead of a microphone. */
+  function toneMic() {
+    const ac = new AudioContext();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    gain.gain.value = 0.05;
+    osc.frequency.value = 330;
+    const dest = ac.createMediaStreamDestination();
+    osc.connect(gain); gain.connect(dest); osc.start();
+    return dest.stream;
   }
 
   function silence() {
@@ -840,6 +942,7 @@
   function stopMic() {
     if (local) { local.getTracks().forEach((t) => t.stop()); local = null; }
     if (vtrack) { vtrack.stop(); vtrack = null; vwriter = null; }
+    if (farCam) { farCam.stop(); farCam = null; }
     if (pattern) { clearInterval(pattern); pattern = null; }
     camOn = false;
   }
@@ -866,8 +969,8 @@
       }
     }
     gate();
-    if (cfg.testPattern && !pattern) pattern = setInterval(drawPattern, 66);
-    return new MediaStream([...audio.getAudioTracks(), vtrack]);
+    if (cfg.testPattern && !pattern) pattern = setInterval(drawPattern, 33);
+    return new MediaStream([...audio.getAudioTracks(), farCam || vtrack]);
   }
 
   /** The canvas has a new picture. */
@@ -876,8 +979,8 @@
   }
 
   /** One of our pictures, brightness and colours apart as a video has them, goes out. */
-  function show(b, w, h) {
-    const frame = new VideoFrame(b, { format: 'I420', codedWidth: w, codedHeight: h, timestamp: Math.round(performance.now() * 1000), colorSpace: { matrix: 'smpte170m', primaries: 'bt709', transfer: 'bt709', fullRange: false } });
+  function show(b, w, h, at) {
+    const frame = new VideoFrame(b, { format: 'I420', codedWidth: w, codedHeight: h, timestamp: at, colorSpace: { matrix: 'smpte170m', primaries: 'bt709', transfer: 'bt709', fullRange: false } });
     if (vwriter) { vwriter.write(frame).catch(() => {}); return; }
     // Of another size: the quality was changed just now, the next one fits.
     if (vcanvas.width === w && vcanvas.height === h) { vctx.drawImage(frame, 0, 0); drawn(); }
@@ -988,6 +1091,7 @@
     const ok = !call || call.safe;
     if (local) local.getAudioTracks().forEach((t) => { t.enabled = !muted && ok; });
     if (vtrack) vtrack.enabled = camOn && ok;
+    if (farCam) farCam.enabled = camOn && ok;
   }
 
   function tellPrint(mc, id) {
@@ -1123,7 +1227,7 @@
 
   async function giveFrame(frame, to) {
     try {
-      const HEAD = 24;
+      const HEAD = 32;
       const w = frame.visibleRect.width;
       const h = frame.visibleRect.height;
       const cw = (w + 1) >> 1;
@@ -1135,6 +1239,7 @@
       const buf = new ArrayBuffer(HEAD + (kind === 2 ? w * h * 4 : w * h + cw * ch * 2));
       const color = frame.colorSpace || {};
       new Int32Array(buf, 0, 6).set([w, h, ++frameNo, kind, color.matrix === 'bt709' ? 1 : 0, color.fullRange ? 1 : 0]);
+      new DataView(buf).setFloat64(24, frame.timestamp / 1000, true);
       await frame.copyTo(buf, options);
       const answer = await fetch(to, { method: 'POST', body: buf });
       if (!answer.ok && to === framesTo) throw answer.status;
@@ -1148,12 +1253,11 @@
     el.srcObject = remote;
     el.play().catch(() => {});
     const v = voice();
-    v.srcObject = new MediaStream(remote.getAudioTracks());
-    v.volume = cfg.volume == null ? 1 : cfg.volume;
+    loudly(v, new MediaStream(remote.getAudioTracks()));
     v.play().catch((e) => log('voice: ' + e));
+    hear();
     sound(null);
     if (mc.peerConnection) voiceFirst(mc.peerConnection);
-    if (!mc.halved) fitLine(mc);
     toGame({ t: 'callstate', s: 'active', peer: id });
     giveFrames();
     sendTo(id, { k: 'cam', on: camOn });
@@ -1170,7 +1274,8 @@
     giveFrames();
     const el = document.getElementById('remote');
     if (el) el.srcObject = null;
-    voice().srcObject = null;
+    loudly(voice(), null);
+    hear();
     stopMic();
     sound(null);
     toGame({ t: 'callstate', s: 'ended', peer: id, reason });
@@ -1423,7 +1528,17 @@
       // Who is here as well is moved over; the old link stays until the new one is there.
       for (const [id, l] of links) if (l.conn.open && !l.conn.relay && id !== callPeer) toGame({ t: 'relayopen', to: id });
     },
+    /** A server that carries calls where two computers can't reach each other; null: none. For connections from now on. */
+    between(server) {
+      if (!cfg) return;
+      const all = cfg.iceServers;
+      const at = all.findIndex((s) => s.between);
+      if (at >= 0) all.splice(at, 1);
+      if (server) all.push({ ...server, between: true });
+    },
     relayUp(id) {
+      // Closed at once, or they would wait for our greeting on a way that stays silent.
+      if (away) { toGame({ t: 'relayclose', to: id }); return; }
       const l = links.get(id);
       if (l && l.conn.relay && relayed.get(id) === l.conn) { if (!l.conn.open) l.conn.up(); return; }
       const conn = relayConn(id);
@@ -1468,6 +1583,40 @@
       backoff = 2000;
       connect();
     },
+    /** Off the network, until it is started again. */
+    stop() {
+      if (callPeer) this.hangup();
+      clearTimeout(retryTimer);
+      for (const id of [...links.keys()]) drop(id);
+      const p = peer;
+      peer = null;
+      if (p) { try { p.destroy(); } catch (e) {} }
+    },
+    /**
+     * Two with one number don't go: the app on the player's real phone gets ours while it calls by itself, and we take it
+     * back after that. Says whether the app may have it.
+     */
+    handOver(on) {
+      if (on) {
+        if (callPeer || !cfg) return false;
+        away = true;
+        const gone = [...links.keys()];
+        this.stop();
+        for (const id of gone) toGame({ t: 'closed', peer: id });
+        status('idtaken', net.host);
+        return true;
+      }
+      // Never during a call: that goes on without the server, and a new line to it would end it.
+      if (cfg && !callPeer && (away || net.s !== 'online')) {
+        away = false;
+        // The server needs a moment to notice that the other one is gone.
+        backoff = 1000;
+        status('connecting', net.host);
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(connect, 400);
+      }
+      return true;
+    },
     open,
     quick: sendQuick,
     send(id, d) { if (!sendTo(id, d)) toGame({ t: 'unsent', peer: id, d }); },
@@ -1484,6 +1633,7 @@
     },
     call(id, video) {
       if (callPeer) return;
+      if (away) { toGame({ t: 'callstate', s: 'ended', peer: id, reason: 'away' }); return; }
       callPeer = id;
       callVideo = !!video;
       muted = false;
@@ -1536,20 +1686,10 @@
     quality(w, h, rate) {
       vsize = { w, h, rate };
       if (vcanvas && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; }
-      if (call && call.peerConnection) voiceFirst(call.peerConnection, call.halved && call.halved());
+      if (call && call.peerConnection) voiceFirst(call.peerConnection);
     },
-    /** The newest picture for the outgoing video (I420), at that address. */
-    picture(url, w, h) {
-      // The next one does not wait until this one is here: now and then one takes longer than the time between two.
-      if (!vtrack || !camOn || picsUnder >= 3) return;
-      picsUnder++;
-      const no = ++picNo;
-      fetch(url).then((r) => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then((b) => {
-        if (no < picDone || !vtrack || !camOn) return;
-        picDone = no;
-        show(b, w, h);
-      }).catch(() => {}).finally(() => { picsUnder--; });
-    },
+    /** Where the game's pictures come from. */
+    pipe(from) { pipe(from); },
     mute(on) {
       muted = !!on;
       gate();
@@ -1560,7 +1700,7 @@
       changeMic().catch((e) => log('microphone: ' + e));
     },
     noteRecord, noteFinish, noteDrop, notePlay, noteStop,
-    filmStart, filmDrop, filmEnd, film: filmFrame, clipPlay, clipStop,
+    filmStart, filmDrop, filmEnd, clipPlay, clipStop,
     clipPause(on) { if (clip) { if (on) clip.v.pause(); else { if (clip.v.ended) clip.v.currentTime = 0; clip.v.play().catch(() => {}); } } },
     clipSeek(at) { if (clip) clip.v.currentTime = at; },
     notePause(on) { if (heard) { if (on) heard.a.pause(); else heard.a.play().catch(noteStop); } },
@@ -1581,10 +1721,6 @@
     },
     tryMic(on) { trialOn = !!on; if (on) trialStart(); else trialEnd(); },
     hearMic() { trialHear(); },
-    volume(v) {
-      cfg.volume = v;
-      voice().volume = v;
-    },
   };
 
   toGame({ t: 'ready' });

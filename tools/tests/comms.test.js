@@ -18,7 +18,8 @@ class Pc {
   constructor(mine, theirs) { this.l = {}; this.localDescription = mine; this.remoteDescription = theirs; }
   addEventListener(k, f) { (this.l[k] ??= []).push(f); }
   fire(k) { (this.l[k] || []).forEach((f) => f()); }
-  getSenders() { return []; }
+  getSenders() { return this.senders || []; }
+  async setRemoteDescription(d) { this.remoteDescription = d; }
   async getStats() { return new Map([['a', { type: 'inbound-rtp', packetsReceived: this.packets || 0 }]]); }
   createDataChannel() { return { readyState: 'connecting' }; }
 }
@@ -43,10 +44,10 @@ function page() {
     constructor(id) { super(); this.id = id; this.open = true; w.peer = this; }
     destroy() {}
     connect(id) { const c = new Conn(id, new Pc()); w.dialed.push(c); return c; }
-    call(id) { w.media = new Media(id); w.media.peerConnection = new Pc(null, null); return w.media; }
+    call(id, stream, options) { w.media = new Media(id); w.callOptions = options; w.media.peerConnection = new Pc(null, null); return w.media; }
   }
   const ctx = {
-    Peer, console, performance: { now: () => 0 }, MediaStream: Stream,
+    Peer, RTCPeerConnection: class extends Pc {}, console, performance: { now: () => 0 }, MediaStream: Stream,
     setTimeout: (f, ms) => { w.timers.push({ f, ms }); return w.timers.length; }, clearTimeout: (i) => { if (i) w.timers[i - 1] = null; },
     setInterval: () => 0, clearInterval() {},
     AudioContext: class { createOscillator() { return { frequency: {}, connect() {}, start() {}, stop() {} }; } createGain() { return { gain: { setValueAtTime() {} }, connect() {} }; } close() { return Promise.resolve(); } },
@@ -60,6 +61,7 @@ function page() {
   ctx.__dsSend = (s) => w.msgs.push(JSON.parse(s));
   vm.runInNewContext(SRC, ctx);
   w.pp = ctx.pp;
+  w.Pc = ctx.RTCPeerConnection;
   w.Stream = Stream;
   w.told = (t) => w.msgs.filter((m) => m.t === t);
   w.pp.start({ id: 'me', iceServers: [] });
@@ -78,6 +80,49 @@ test('the game is told both ends of the encryption of a link', () => {
   const w = page();
   w.link();
   assert.deepStrictEqual([w.told('open')[0].mine, w.told('open')[0].theirs], ['sha-256 me', 'sha-256 friend']);
+});
+
+test('the number is lent to the app, and taken back', () => {
+  const w = page();
+  w.peer.emit('open');
+  w.link();
+  assert.equal(w.pp.handOver(true), true);
+  assert.deepEqual(w.told('closed').map((m) => m.peer), ['friend']);
+  assert.equal(w.told('status').at(-1).s, 'idtaken');
+  const before = w.peer;
+  w.pp.call('friend', false);
+  assert.equal(w.told('callstate').at(-1).reason, 'away');
+  w.pp.open('friend');
+  assert.equal(w.dialed.length, 0);
+  w.pp.handOver(false);
+  w.timers.filter((t) => t && t.ms === 400).forEach((t) => t.f());
+  assert.notEqual(w.peer, before);
+  w.peer.emit('open');
+  assert.equal(w.told('status').at(-1).s, 'online');
+});
+
+test('a friend on the same server is turned away meanwhile, not left waiting', () => {
+  const w = page();
+  w.peer.emit('open');
+  w.pp.handOver(true);
+  w.pp.relayUp('friend');
+  assert.deepEqual(w.told('relayclose').map((m) => m.to), ['friend']);
+});
+
+test('an app that goes away does not end a call that lost the server', async () => {
+  const { w } = await placed(true);
+  w.peer.emit('disconnected');
+  const before = w.peer;
+  const waiting = w.timers.filter((t) => t && t.ms === 400).length;
+  w.pp.handOver(false);
+  assert.equal(w.timers.filter((t) => t && t.ms === 400).length, waiting);
+  assert.equal(w.peer, before);
+});
+
+test('but not during a call', async () => {
+  const { w } = await placed(true);
+  assert.equal(w.pp.handOver(true), false);
+  assert.notEqual(w.told('status').at(-1).s, 'idtaken');
 });
 
 test('a link that names two certificates has none', () => {
@@ -282,4 +327,34 @@ test('it goes on ringing when only the way through the server is lost', async ()
   w.pp.verified('friend', true, true);
   for (let i = 0; i < 5; i++) await look(w);
   assert.equal(w.told('callstate').some((m) => m.s === 'ended'), false);
+});
+
+const VIDEO = ['v=0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10', 'm=video 9 UDP/TLS/RTP/SAVPF 96 97 102', 'a=rtpmap:96 VP8/90000',
+  'a=rtpmap:97 rtx/90000', 'a=fmtp:97 apt=96', 'a=rtpmap:102 H264/90000', 'a=fmtp:102 packetization-mode=1;profile-level-id=42e01f', ''].join('\r\n');
+
+test('the picture of a call does not begin as if the line were slow', async () => {
+  const { w } = await placed(true);
+  const pc = new w.Pc();
+  await pc.setRemoteDescription({ type: 'offer', sdp: VIDEO });
+  for (const s of [pc.remoteDescription.sdp, w.callOptions.sdpTransform(VIDEO)]) {
+    assert.match(s, /^a=fmtp:96 x-google-start-bitrate=1500$/m);
+    assert.match(s, /^a=fmtp:102 .*;x-google-start-bitrate=1500$/m);
+    assert.match(s, /^a=fmtp:97 apt=96$/m);
+    assert.doesNotMatch(s, /^a=fmtp:111 .*x-google/m);
+    assert.equal(s.match(/x-google-start/g).length, 2);
+  }
+  const link = sdp('ME');
+  await pc.setRemoteDescription({ type: 'offer', ...link });
+  assert.equal(pc.remoteDescription.sdp, link.sdp);
+});
+
+test('on a poor line the picture gets smaller, but goes on moving', async () => {
+  const { w, c, pc } = await placed(true);
+  const p = { encodings: [{}] };
+  pc.senders = [{ track: w.cam, getParameters: () => p, setParameters: async () => {} }];
+  pc.remoteDescription = sdp('FRIEND2');
+  c.emit('data', { k: 'callfp', cid: 'mc_1', fp: 'sha-256 friend2' });
+  w.sounds();
+  await settle();
+  assert.equal(p.degradationPreference, 'maintain-framerate');
 });

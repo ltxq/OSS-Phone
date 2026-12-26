@@ -3,7 +3,12 @@ package dev.ossphone.tiktok.web;
 import java.nio.file.Path;
 import java.util.List;
 
-public record WebEngineOptions(Path dataDir, String browserPathOverride, List<String> extraArgs) {
+/** {@code components}: the browser may load more parts of itself, such as languages for translating. */
+public record WebEngineOptions(Path dataDir, String browserPathOverride, List<String> extraArgs, boolean components) {
+
+	public WebEngineOptions(Path dataDir, String browserPathOverride, List<String> extraArgs) {
+		this(dataDir, browserPathOverride, extraArgs, false);
+	}
 
 	public WebEngineOptions {
 		if (dataDir == null) {

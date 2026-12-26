@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.maps.Places;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
@@ -61,7 +62,7 @@ public final class WeatherApp implements PhoneApp {
       g.setPaint(new GradientPaint(0.0F, y, WeatherLook.top(w), 0.0F, y + 118.0F, WeatherLook.bottom(w)));
       g.fill(Ui.round(Ui.MARGIN, y, cw, 118.0F, 20.0F));
       Ui.text(g, nf, Color.WHITE, Ui.fit(g, nf, name, cw - 150.0F), Ui.MARGIN + 18.0F, y + 40.0F);
-      Ui.text(g, os.fonts.regular(17.0F), Color.WHITE, Ui.fit(g, os.fonts.regular(17.0F), w.biome() + (p != null && !w.dimension().equals(Device.get().world().dimension()) ? ", " + w.dimension() : ""), cw - 150.0F), Ui.MARGIN + 18.0F, y + 64.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Color.WHITE, Ui.fit(g, os.fonts.regular(17.0F), w.biome() + (p != null && !w.dimension().equals(Device.get().world().dimension()) ? ", " + Lang.known(w.dimension()) : ""), cw - 150.0F), Ui.MARGIN + 18.0F, y + 64.0F);
       Ui.text(g, os.fonts.semibold(18.0F), Color.WHITE, WeatherLook.label(w), Ui.MARGIN + 18.0F, y + 100.0F);
       Ui.right(g, os.fonts.light(62.0F), Color.WHITE, w.tempC() + "\u00b0", PhoneOS.W - Ui.MARGIN - 14.0F, y + 66.0F);
       WeatherLook.glyph(w).draw(g, PhoneOS.W - Ui.MARGIN - 34.0F, y + 94.0F, 28.0F, WeatherLook.glyphColor(w));
@@ -115,7 +116,7 @@ public final class WeatherApp implements PhoneApp {
       g.setPaint(new GradientPaint(0.0F, 0.0F, WeatherLook.top(w), 0.0F, PhoneOS.H, WeatherLook.bottom(w)));
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       float cx = PhoneOS.W * 0.5F;
-      Ui.center(g, os.fonts.semibold(16.0F), Color.WHITE, this.place == null ? "MY LOCATION" : w.biome().toUpperCase(java.util.Locale.ROOT), cx, 112.0F);
+      Ui.center(g, os.fonts.semibold(16.0F), Color.WHITE, this.place == null ? "MY LOCATION" : Lang.known(w.biome()).toUpperCase(java.util.Locale.ROOT), cx, 112.0F);
       java.awt.Font bf = os.fonts.thai(36.0F);
       Ui.center(g, bf, Color.WHITE, Ui.fit(g, bf, this.place == null ? w.biome() : this.place.name, PhoneOS.W - 60.0F), cx, 156.0F);
       Ui.center(g, os.fonts.light(120.0F), Color.WHITE, w.tempC() + "°", cx + 18.0F, 276.0F);
@@ -179,22 +180,11 @@ public final class WeatherApp implements PhoneApp {
       g.fill(Ui.round(x, y, w, 160.0F, 18.0F));
       Ui.text(g, os.fonts.semibold(15.0F), DIM, title, x + 16.0F, y + 32.0F);
       Ui.text(g, os.fonts.regular(36.0F), Color.WHITE, Ui.fit(g, os.fonts.regular(36.0F), value, w - 32.0F), x + 16.0F, y + 82.0F);
-      String[] words = note.split(" ");
-      StringBuilder line = new StringBuilder();
       float ly = y + 116.0F;
-
-      for (String word : words) {
-         String next = line.isEmpty() ? word : line + " " + word;
-         if (Ui.width(g, os.fonts.regular(16.0F), next) > w - 32.0F && !line.isEmpty()) {
-            Ui.text(g, os.fonts.regular(16.0F), Color.WHITE, line.toString(), x + 16.0F, ly);
-            ly += 21.0F;
-            line = new StringBuilder(word);
-         } else {
-            line = new StringBuilder(next);
-         }
+      for (String line : Ui.lines(g, os.fonts.regular(16.0F), Lang.known(note), w - 32.0F)) {
+         Ui.text(g, os.fonts.regular(16.0F), Color.WHITE, line, x + 16.0F, ly);
+         ly += 21.0F;
       }
-
-      Ui.text(g, os.fonts.regular(16.0F), Color.WHITE, line.toString(), x + 16.0F, ly);
    }
 
    @Override

@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
@@ -151,7 +152,7 @@ public final class ClockApp implements PhoneApp {
       List<String> cities = Reminders.cities();
       float y = this.listTop(186.0F, 116.0F * (cities.size() + 1));
       Device.World w = Device.get().world();
-      this.cityRow(g, os, y, "This World", "Day " + w.day() + ", " + w.biome(), w.clock());
+      this.cityRow(g, os, y, "This World", Lang.f("Day {}", w.day()) + ", " + w.biome(), w.clock());
       y += 116.0F;
       for (String zone : List.copyOf(cities)) {
          ZonedDateTime t = ZonedDateTime.now(ZoneId.of(zone));
@@ -215,7 +216,7 @@ public final class ClockApp implements PhoneApp {
       int i = Reminders.cities().indexOf(zone);
       Reminders.cities().remove(zone);
       Reminders.save();
-      os.undo(city(zone) + " removed", () -> {
+      os.undo(Lang.f("{} removed", city(zone)), () -> {
          Reminders.cities().add(Math.min(i, Reminders.cities().size()), zone);
          Reminders.save();
       });
@@ -279,7 +280,7 @@ public final class ClockApp implements PhoneApp {
             g.fillRect((int)Ui.MARGIN, (int)y, (int)(PhoneOS.W - Ui.MARGIN * 2.0F), 1);
             Ui.text(g, os.fonts.light(62.0F), ink, a.time(), Ui.MARGIN, y + 66.0F);
             Font f = os.fonts.thai(17.0F);
-            String about = (a.game ? "Minecraft time" : "Real time") + (a.daily ? ", every day" : ", once") + (a.label.isEmpty() ? "" : "  \u00b7  " + a.label);
+            String about = Lang.t(a.game ? a.daily ? "Minecraft time, every day" : "Minecraft time, once" : a.daily ? "Real time, every day" : "Real time, once") + (a.label.isEmpty() ? "" : "  \u00b7  " + a.label);
             Ui.text(g, f, a.on ? Ui.DARK_SECONDARY : new Color(110, 110, 114), Ui.fit(g, f, about, PhoneOS.W - 140.0F), Ui.MARGIN, y + 96.0F);
             this.hits.add(0.0F, y, PhoneOS.W - 110.0F, 112.0F, () -> this.edit(a, false));
             this.hits.hold(0.0F, y, PhoneOS.W, 112.0F, () -> new Menu().add("Edit", Icons.COMPOSE, () -> this.edit(a, false)).red("Delete", Icons.TRASH, () -> this.deleteAlarm(os, a)));
@@ -501,7 +502,7 @@ public final class ClockApp implements PhoneApp {
       Ui.largeTitle(g, os, others ? "New Timer" : "Timers", 160.0F, Color.WHITE);
       this.length.draw(g, os, 350.0F, Color.WHITE);
       float by = 620.0F;
-      Ui.circleButton(g, os, 92.0F, by, 54.0F, GRAY_BG, Color.WHITE, others ? "Cancel" : "Clear");
+      Ui.circleButton(g, os, 92.0F, by, 54.0F, GRAY_BG, Color.WHITE, others ? "Cancel" : Lang.of("Clear", "Clear (list)"));
       this.hits.add(38.0F, by - 54.0F, 108.0F, 108.0F, () -> {
          if (others) {
             this.setting = false;

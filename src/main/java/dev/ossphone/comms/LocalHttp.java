@@ -18,15 +18,23 @@ public final class LocalHttp {
    private static final Map<String, String> FILES = Map.of(
       "/comms.html", "text/html; charset=utf-8",
       "/comms.js", "text/javascript; charset=utf-8",
+      "/remote.js", "text/javascript; charset=utf-8",
       "/peerjs.min.js", "text/javascript; charset=utf-8",
-      "/tester.html", "text/html; charset=utf-8"
+      "/tester.html", "text/html; charset=utf-8",
+      "/translate.html", "text/html; charset=utf-8"
    );
    private final HttpServer server;
 
    public LocalHttp() throws IOException {
+      if (System.getProperty("sun.net.httpserver.nodelay") == null) {
+         // The last piece of a picture goes at once, too.
+         System.setProperty("sun.net.httpserver.nodelay", "true");
+      }
+
       this.server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 8);
       this.server.createContext("/", this::serve);
-      this.server.setExecutor(null);
+      // Pictures go both ways at the same time: on one thread each would wait for all the others.
+      this.server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool(Thread.ofPlatform().daemon(true).name("ossphone-http-", 1L).factory()));
       start(this.server);
    }
 
@@ -51,7 +59,20 @@ public final class LocalHttp {
       return "http://127.0.0.1:" + this.port() + "/" + file;
    }
 
+   /** Pictures for the page. */
+   public PagePipe pipe() {
+      return this.pipe;
+   }
+
+   String pipeUrl() {
+      return this.url(this.pipePath.substring(1));
+   }
+
+   private final PagePipe pipe = new PagePipe();
+   private final String pipePath = "/air/" + Identity.nonce();
+
    public void close() {
+      this.pipe.close();
       this.server.stop(0);
    }
 
@@ -115,6 +136,14 @@ public final class LocalHttp {
    }
 
    private void transfer(HttpExchange ex, String path) throws IOException {
+      if (path.equals(this.pipePath)) {
+         ex.getResponseHeaders().set("Cache-Control", "no-store");
+         // Longer than it will ever get: without a length it would go in pieces of 4 kB.
+         ex.sendResponseHeaders(200, 1L << 50);
+         this.pipe.run(ex.getResponseBody());
+         return;
+      }
+
       byte[] data = ex.getRequestMethod().equals("GET") ? this.outgoing.remove(path) : null;
       Incoming in = ex.getRequestMethod().equals("POST") ? this.incoming.remove(path) : null;
       java.util.function.Consumer<byte[]> stream = ex.getRequestMethod().equals("POST") ? this.streams.get(path) : null;

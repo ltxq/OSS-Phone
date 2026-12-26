@@ -365,7 +365,7 @@ public final class Pool {
          }
 
          if (this.now - this.askAt > 25_000L) {
-            this.refuse(this.ringing ? name + " is gone" : name + " is not online");
+            this.refuse(this.ringing ? dev.ossphone.os.Lang.f("{} is gone", name) : dev.ossphone.os.Lang.f("{} is not online", name));
          }
 
          return;
@@ -387,7 +387,7 @@ public final class Pool {
       }
 
       if (!this.ringing && this.now - this.linkedAt > 12_000L) {
-         this.refuse(name + " needs the newest OSS Phone");
+         this.refuse(dev.ossphone.os.Lang.f("{} needs the newest OSS Phone", name));
       } else if (this.now - this.askAt > GIVE_UP_MS) {
          this.send(this.asking, "bye", this.askId);
          this.refuse("No answer");
@@ -516,8 +516,8 @@ public final class Pool {
                this.start(with, g, true, d.has("modes") ? this.askMode : Mode.EIGHT);
                this.note(from, "Let's play " + this.game.mode.label);
             }
-            case "no" -> this.refuse(this.line.name(from) + " can't play now");
-            case "busy" -> this.refuse(this.line.name(from) + " is in a game");
+            case "no" -> this.refuse(dev.ossphone.os.Lang.f("{} can't play now", this.line.name(from)));
+            case "busy" -> this.refuse(dev.ossphone.os.Lang.f("{} is in a game", this.line.name(from)));
          }
 
          this.revision++;

@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
@@ -23,8 +24,8 @@ import java.util.Locale;
 
 /** Month view with the events of a day; those that are told beforehand are looked after by {@link Reminders}. */
 public final class CalendarApp implements PhoneApp {
-   private static final String[] WEEK = {"S", "M", "T", "W", "T", "F", "S"};
-   private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH);
+   private static final Lang.Dates MONTH = new Lang.Dates("MMMM");
+   private static final Lang.Dates LONG = new Lang.Dates("EEEE d MMMM yyyy");
    private final Hits hits = new Hits();
    private YearMonth month = YearMonth.now();
    private LocalDate selected = LocalDate.now();
@@ -161,11 +162,11 @@ public final class CalendarApp implements PhoneApp {
       Icons.CHEVRON_RIGHT.draw(g, PhoneOS.W - 30.0F, 96.0F, 26.0F, Ui.RED);
       this.hits.add(0.0F, 66.0F, 160.0F, 58.0F, () -> this.month = this.month.minusMonths(1));
       this.hits.add(PhoneOS.W - 120.0F, 66.0F, 120.0F, 58.0F, () -> this.month = this.month.plusMonths(1));
-      Ui.text(g, os.fonts.bold(40.0F), Ui.LABEL, this.month.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH), Ui.MARGIN, 170.0F);
+      Ui.text(g, os.fonts.bold(40.0F), Ui.LABEL, MONTH.format(this.month), Ui.MARGIN, 170.0F);
       float cell = (PhoneOS.W - 16.0F) / 7.0F;
 
       for (int i = 0; i < 7; i++) {
-         Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, WEEK[i], 8.0F + cell * (i + 0.5F), 212.0F);
+         Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, Lang.letter(i), 8.0F + cell * (i + 0.5F), 212.0F);
       }
 
       g.setColor(Ui.SEPARATOR);
@@ -205,7 +206,7 @@ public final class CalendarApp implements PhoneApp {
       float y = 270.0F + ((offset + days + 6) / 7) * rowH - 20.0F;
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, (int)y, PhoneOS.W, 1);
-      Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, this.selected.format(LONG), Ui.MARGIN, y + 44.0F);
+      Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, LONG.format(this.selected), Ui.MARGIN, y + 44.0F);
       this.listTop = y;
       List<Reminders.Event> events = on(this.selected);
       boolean game = this.selected.equals(today);
@@ -235,8 +236,8 @@ public final class CalendarApp implements PhoneApp {
          Device.World w = Device.get().world();
          g.setColor(Ui.GREEN);
          g.fill(Ui.round(Ui.MARGIN, ry + 6.0F, 5.0F, 46.0F, 2.5F));
-         Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, "Day " + w.day() + " in " + w.dimension(), Ui.MARGIN + 18.0F, ry + 26.0F);
-         Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "In-game time " + w.clock(), Ui.MARGIN + 18.0F, ry + 49.0F);
+         Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, Lang.f("Day {}", w.day()) + " \u00b7 " + Lang.known(w.dimension()), Ui.MARGIN + 18.0F, ry + 26.0F);
+         Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, Lang.f("In-game time {}", w.clock()), Ui.MARGIN + 18.0F, ry + 49.0F);
       } else if (events.isEmpty()) {
          Ui.text(g, os.fonts.regular(20.0F), Ui.SECONDARY, "No Events", Ui.MARGIN, ry + 30.0F);
       }

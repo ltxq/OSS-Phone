@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
@@ -545,7 +546,7 @@ public final class PoolApp implements PhoneApp {
 
          this.line(g, os, 402.0F, "How to play", () -> this.learn(Lesson.of(mode)));
          if (pool.game() != null) {
-            this.line(g, os, 454.0F, "Go on with " + pool.game().mode.label, () -> this.page = Page.GAME);
+            this.line(g, os, 454.0F, Lang.f("Go on with {}", Lang.t(pool.game().mode.label)), () -> this.page = Page.GAME);
          }
       }
 
@@ -766,7 +767,7 @@ public final class PoolApp implements PhoneApp {
       g.fill(new java.awt.geom.Rectangle2D.Float(-1.0F, -1.0F, PhoneOS.LW + 2.0F, PhoneOS.LH + 2.0F));
       this.chevron(g, LEFT + 6.0F, 74.0F);
       this.hits.add(LEFT - 20.0F, 40.0F, 60.0F, 64.0F, () -> this.page = Page.HOME);
-      Ui.text(g, os.fonts.bold(38.0F), Color.WHITE, this.mode().label + " with a friend", LEFT + 36.0F, 88.0F);
+      Ui.text(g, os.fonts.bold(38.0F), Color.WHITE, Lang.f("{} with a friend", Lang.t(this.mode().label)), LEFT + 36.0F, 88.0F);
       Comms comms = Comms.get();
       CommsStore store = comms.store();
       List<CommsStore.Contact> all = store == null ? List.of() : store.contacts();
@@ -898,7 +899,7 @@ public final class PoolApp implements PhoneApp {
       }
 
       if (pool.friendLeft()) {
-         this.sheet(g, os, game.friend + " left", null, 58.0F);
+         this.sheet(g, os, Lang.f("{} left", game.friend), null, 58.0F);
          this.button(g, os, "Done", 270.0F, true, this::goBack);
       } else if (game.phase == Game.Phase.OVER) {
          this.over(g, os, game, pool);
@@ -1180,7 +1181,7 @@ public final class PoolApp implements PhoneApp {
          this.sheet(g, os, "Cleared in " + clock(game.elapsed), best ? "Your best time!" : "Best " + clock(this.bestWas / 10.0), 60.0F);
       } else {
          int[] n = game.mode.points() ? game.score : game.wins;
-         this.sheet(g, os, game.winner == game.me ? "You win" : game.name(game.winner) + " wins", n[game.me] + " : " + n[1 - game.me], 66.0F);
+         this.sheet(g, os, game.winner == game.me ? "You win" : Lang.f("{} wins", game.name(game.winner)), n[game.me] + " : " + n[1 - game.me], 66.0F);
       }
 
       int again = pool.again();
@@ -1192,7 +1193,7 @@ public final class PoolApp implements PhoneApp {
 
       this.button(g, os, "Done", 354.0F, false, this::goBack);
       if (!game.bot() && again == 2) {
-         Ui.center(g, os.fonts.regular(18.0F), GOLD, game.friend + " wants to play again", MID, 452.0F);
+         Ui.center(g, os.fonts.regular(18.0F), GOLD, Lang.f("{} wants to play again", game.friend), MID, 452.0F);
       }
    }
 
@@ -1201,7 +1202,7 @@ public final class PoolApp implements PhoneApp {
    private void questions(Graphics2D g, PhoneOS os, Pool pool) {
       String asker = pool.askerName();
       if (asker != null) {
-         this.sheet(g, os, asker + " wants to play", pool.askerMode().label, 48.0F);
+         this.sheet(g, os, Lang.f("{} wants to play", asker), pool.askerMode().label, 48.0F);
          this.button(g, os, "Play", 270.0F, true, () -> {
             this.leaving = false;
             this.spinOpen = false;

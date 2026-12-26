@@ -203,6 +203,41 @@ public final class Mc {
    }
 
    /** Draws a target, larger or smaller, into another one. */
+   /** Used again and again: a new one for every picture is work for the graphics card. Render thread. */
+   private static final java.util.ArrayDeque<com.mojang.blaze3d.buffers.GpuBuffer> PIXELS = new java.util.ArrayDeque<>();
+
+   /**
+    * Render thread: brings the pixels of a target back, as the graphics card has them (red in the lowest byte, rows from
+    * the bottom). {@code done} is called on the render thread some frames later. The game's own way does it pixel by
+    * pixel, which costs a frame every time.
+    */
+   public static void pixels(RenderTarget from, Consumer<int[]> done) {
+      com.mojang.blaze3d.textures.GpuTexture texture = from.getColorTexture();
+      int n = from.width * from.height;
+      long need = (long)n * texture.getFormat().blockSize();
+      com.mojang.blaze3d.buffers.GpuBuffer had = PIXELS.poll();
+      while (had != null && had.size() != need) {
+         had.close();
+         had = PIXELS.poll();
+      }
+
+      com.mojang.blaze3d.buffers.GpuBuffer buffer = had != null ? had : RenderSystem.getDevice().createBuffer(() -> "ossphone pixels", 9, need);
+      RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L, () -> {
+         int[] all = dev.ossphone.camera.Spare.ints(n);
+         try (var view = buffer.map(true, false)) {
+            view.data().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer().get(0, all);
+         }
+
+         if (PIXELS.size() < 4) {
+            PIXELS.add(buffer);
+         } else {
+            buffer.close();
+         }
+
+         done.accept(all);
+      }, 0);
+   }
+
    public static void copyColor(RenderTarget from, TextureTarget to) {
       copy(from.getColorTextureView(), to, net.minecraft.client.renderer.RenderPipelines.TRACY_BLIT, com.mojang.blaze3d.textures.FilterMode.LINEAR);
    }
@@ -249,5 +284,10 @@ public final class Mc {
          pass.bindTexture("InSampler", from, RenderSystem.getSamplerCache().getClampToEdge(filter));
          pass.draw(3, 1, 0, 0);
       }
+   }
+
+   /** A page in the computer's own browser. */
+   public static void openLink(String url) {
+      net.minecraft.util.Util.getPlatform().openUri(url);
    }
 }

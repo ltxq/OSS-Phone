@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.kart.Kart;
 import dev.ossphone.kart.Paddock;
@@ -293,7 +294,7 @@ final class KartPages {
       float s = wide ? 52.0F : 58.0F;
       boolean bots = with == Match.Rival.BOT;
       if (bots) {
-         this.app.choice(g, os, "Rivals: " + SportsApp.LEVELS[this.app.level], null, x, y, half, s, SportsApp.PAPER, () -> this.app.level = (this.app.level + 1) % 3);
+         this.app.choice(g, os, Lang.f("Rivals: {}", Lang.t(SportsApp.LEVELS[this.app.level])), null, x, y, half, s, SportsApp.PAPER, () -> this.app.level = (this.app.level + 1) % 3);
       }
 
       this.app.choice(g, os, this.auto ? "Gas: Auto" : "Gas: W key", null, bots ? x + half + 10.0F : x, y, bots ? half : w, s, SportsApp.PAPER, () -> {

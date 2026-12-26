@@ -56,6 +56,12 @@ final class NeonIcons {
             this.light(keys, 0xFFC46B, 0xFF7A2F);
             this.next(disc(63.5, 65.5, 3.9), 0xFFFFFF, 0xFFFFFF);
          }
+         case "translate" -> {
+            Area front = bubble(16.0, 20.0, 46.0, 36.0, false);
+            Area back = bubble(38.0, 43.0, 46.0, 36.0, true);
+            this.light(minus(union(ring(back), Forms.letterThai(67.0, 62.0, 8.0, 4.0)), grow(front, 5.0)), 0x4FB8FF, 0x2A6BFF);
+            this.next(union(ring(front), Forms.letterA(39.0, 38.0, 8.5, 4.0)), 0x9CFFE3, 0x1FD6B4);
+         }
          case "phone" -> this.light(ring(union(move(handset(), -1.0, 1.5))), 0x8CFF9E, 0x1FCB5B);
          case "contacts" -> this.light(union(ring(disc(50.0, 36.5, 13.5)), ring(shoulders())), 0xFFCF9E, 0xFF8A4C);
          case "messages" -> {

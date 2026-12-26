@@ -832,7 +832,7 @@ final class HomeGrid {
 
    private void item(Graphics2D g, State s, Item i, float x, float y, boolean hover) {
       if (i.widget()) {
-         HomeWidgets.draw(g, this.os, i.look, i.w, i.h, x, y);
+         Lang.written(() -> HomeWidgets.draw(g, this.os, i.look, i.w, i.h, x, y));
          if (hover) {
             g.setColor(new Color(0, 0, 0, 26));
             g.fill(Ui.round(x, y, wide(i), high(i), Math.min(i.look.rad, high(i) * 0.5F)));

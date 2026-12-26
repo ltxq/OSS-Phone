@@ -1,5 +1,6 @@
 package dev.ossphone.cases;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
@@ -1609,8 +1610,10 @@ public final class Decorator {
 
    private void note(Page p, String... lines) {
       for (String s : lines) {
-         p.text(plain(12.5F), SOFT, s, 2.0F * IN, p.y + 13.0F);
-         p.y += 18.0F;
+         for (String line : Ui.lines(RULER, plain(12.5F), s, WIDE)) {
+            p.text(plain(12.5F), SOFT, line, 2.0F * IN, p.y + 13.0F);
+            p.y += 18.0F;
+         }
       }
 
       p.y += 6.0F;
@@ -1652,7 +1655,7 @@ public final class Decorator {
       p.y += 118.0F;
       if (l.cased()) {
          this.card(p, () -> {
-            this.slider(p, "See-through", 0.0, 1.0, 1.0 - l.solid, v -> v > 0.985 ? "Clear" : v < 0.015 ? "Solid" : Math.round(v * 100.0) + "%", v -> this.look.solid = 1.0F - (float)v);
+            this.slider(p, "See-through", 0.0, 1.0, 1.0 - l.solid, v -> v > 0.985 ? Lang.of("Clear", "See-through") : v < 0.015 ? "Solid" : Math.round(v * 100.0) + "%", v -> this.look.solid = 1.0F - (float)v);
             p.y += 6.0F;
             this.toggle(p, "Matte", null, l.matte, () -> this.look.matte = !this.look.matte);
          });
@@ -1908,7 +1911,7 @@ public final class Decorator {
       }
 
       p.y += one * (all.size() / across + 1);
-      p.text(plain(11.5F), FAINT, more + ": click the last one, or drop a file here.", 2.0F * IN, p.y + 10.0F);
+      p.text(plain(11.5F), FAINT, Lang.f("{}: click the last one, or drop a file here.", Lang.t(more)), 2.0F * IN, p.y + 10.0F);
       p.y += 14.0F;
    }
 
@@ -2145,7 +2148,7 @@ public final class Decorator {
             g.drawImage(t, at, null);
          });
          if (names != null) {
-            p.center(bold(12.0F), SOFT, names.get(i), x + one * 0.5F, y + high - 11.0F);
+            p.center(bold(12.0F), SOFT, names.get(i).equals("Clear") ? Lang.of("Clear", "See-through") : names.get(i), x + one * 0.5F, y + high - 11.0F);
          }
 
          p.hit(id, x, y, one, high, () -> {
@@ -2590,7 +2593,7 @@ public final class Decorator {
       }
 
       p.op(g -> g.setClip(null));
-      p.center(plain(11.0F), FAINT, beads.isEmpty() ? "Pick beads on the right to put them on the string" : pull && this.off ? "Let go to take it off" : beads.size() + " of " + Look.MAX_BEADS + "  ·  click to change, drag to move, pull off to remove", x + w * 0.5F, y + LANE - 7.0F);
+      p.center(plain(11.0F), FAINT, beads.isEmpty() ? "Pick beads on the right to put them on the string" : pull && this.off ? "Let go to take it off" : Lang.f("{} of {}  ·  click to change, drag to move, pull off to remove", beads.size(), Look.MAX_BEADS), x + w * 0.5F, y + LANE - 7.0F);
    }
 
    private void corner(Page p) {

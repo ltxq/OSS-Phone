@@ -190,4 +190,20 @@ final class Forms {
          default -> thick(width, line(cx - r, cy - r * 0.55, cx + r, cy - r * 0.55), line(cx - r, cy + r * 0.55, cx + r, cy + r * 0.55));
       };
    }
+
+   /** An A, {@code r} from its middle to the top. */
+   static Area letterA(double cx, double cy, double r, double width) {
+      double w = r * 0.82;
+      return thick(width, line(cx - w, cy + r, cx, cy - r), line(cx, cy - r, cx + w, cy + r), line(cx - w * 0.6, cy + r * 0.3, cx + w * 0.6, cy + r * 0.3));
+   }
+
+   /** The first letter of the Thai alphabet, a bird with its beak to the left. */
+   static Area letterThai(double cx, double cy, double r, double width) {
+      double l = cx - r * 0.75;
+      double e = cx + r * 0.75;
+      double top = cy - r;
+      double end = cy + r;
+      return thick(width, line(l, end, l, cy), line(l, cy, l + r * 0.35, cy - r * 0.25), line(l + r * 0.35, cy - r * 0.25, l - r * 0.05, cy - r * 0.5),
+         line(l - r * 0.05, cy - r * 0.5, l + r * 0.45, top), line(l + r * 0.45, top, e - r * 0.4, top), line(e - r * 0.4, top, e, cy - r * 0.55), line(e, cy - r * 0.55, e, end));
+   }
 }

@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.air.AirItem;
 import dev.ossphone.maps.PinLook;
 import dev.ossphone.maps.Places;
@@ -358,7 +359,7 @@ public final class MapsApp implements PhoneApp {
          this.renaming = true;
          this.typed = p.name;
       });
-      Ui.text(g, os.fonts.regular(18.0F), Ui.SECONDARY, Ui.fit(g, os.fonts.regular(18.0F), (p.from == null ? "" : "From " + p.from + " · ") + away(w, p), 270.0F), Ui.MARGIN, y + 28.0F);
+      Ui.text(g, os.fonts.regular(18.0F), Ui.SECONDARY, Ui.fit(g, os.fonts.regular(18.0F), (p.from == null ? "" : Lang.f("From {}", p.from) + " · ") + Lang.t(away(w, p)), 270.0F), Ui.MARGIN, y + 28.0F);
       Ui.text(g, os.fonts.regular(18.0F), Ui.SECONDARY, "X " + p.x + "   Y " + p.y + "   Z " + p.z, Ui.MARGIN, y + 54.0F);
       float bx = PhoneOS.W - Ui.MARGIN - 28.0F;
       this.round(g, bx, y - 6.0F, Icons.PLUS, Ui.GRAY, true, () -> this.select(null));
@@ -463,7 +464,7 @@ public final class MapsApp implements PhoneApp {
          if (y + rowH > listTop && y < listEnd) {
             PinLook.pin(g, p, Ui.MARGIN + 20.0F, y + 54.0F, 40.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, p.name, PhoneOS.W - 230.0F), Ui.MARGIN + 52.0F, y + 32.0F);
-            Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, "X " + p.x + "  Z " + p.z + (p.from == null ? "" : "  ·  from " + p.from), Ui.MARGIN + 52.0F, y + 56.0F);
+            Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, "X " + p.x + "  Z " + p.z + (p.from == null ? "" : "  ·  " + Lang.f("From {}", p.from)), Ui.MARGIN + 52.0F, y + 56.0F);
             Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, away(w, p), PhoneOS.W - Ui.MARGIN, y + 32.0F);
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)Ui.MARGIN + 52, (int)(y + rowH - 1.0F), PhoneOS.W, 1);
@@ -517,7 +518,7 @@ public final class MapsApp implements PhoneApp {
       long b = this.savedBytes;
       String size = b < 0L ? "…" : (b < 1_048_576L ? Math.max(b > 0L ? 1L : 0L, b / 1024L) + " KB" : String.format(java.util.Locale.ENGLISH, "%.1f MB", b / 1048576.0));
       Ui.text(g, os.fonts.semibold(18.0F), Ui.LABEL, "Saved map of this world", Ui.MARGIN, 984.0F);
-      Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, size + " · grows as you explore", Ui.MARGIN, 1008.0F);
+      Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, size + " · " + Lang.t("grows as you explore"), Ui.MARGIN, 1008.0F);
       if (b > 0L) {
          Ui.right(g, os.fonts.semibold(18.0F), Ui.RED, this.askForget ? "Erase it all?" : "Erase", PhoneOS.W - Ui.MARGIN, 996.0F);
          this.hits.add(PhoneOS.W - 150.0F, 960.0F, 150.0F, 62.0F, () -> {

@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>OSS Phone translate</title>
+<script>
+// Translates with what is built into the browser. The game (Java) asks with tr.ask and hears through __dsSend.
+(() => {
+  'use strict';
+  const toGame = (o) => {
+    try { window.__dsSend(JSON.stringify(o)); } catch (e) { /* the game is gone */ }
+  };
+  const made = new Map(); // "th>en" -> a promise of its translator
+  let last = 0;
+
+  const create = (key, from, to) => {
+    const it = Translator.create({
+      sourceLanguage: from,
+      targetLanguage: to,
+      monitor: (m) => m.addEventListener('downloadprogress', (e) => toGame({ t: 'got', id: last, p: e.loaded })),
+    });
+    made.set(key, it);
+    it.then(() => toGame({ t: 'here', from, to }), () => { if (made.get(key) === it) made.delete(key); });
+    return it;
+  };
+
+  window.tr = {
+    ask(id, from, to, text) {
+      last = id;
+      if (typeof Translator === 'undefined') {
+        toGame({ t: 'fail', id, why: 'old', more: navigator.userAgent });
+        return;
+      }
+
+      const key = from + '>' + to;
+      const old = made.has(key);
+      // Must begin right here: loading a language is only allowed as the answer to a click.
+      const it = made.get(key) || create(key, from, to);
+      const work = async (t) => {
+        // Line by line: in one piece the lines would run together.
+        const out = [];
+        for (const line of text.split('\n')) {
+          if (id !== last) return;
+          out.push(line.trim() ? await t.translate(line) : line);
+        }
+
+        toGame({ t: 'done', id, text: out.join('\n') });
+      };
+      it.then(work).catch((e) => {
+        if (!old || id !== last) throw e;
+        // The browser drops the translators it has made when it gets another language: once more with a new one.
+        if (made.get(key) === it) made.delete(key);
+        return (made.get(key) || create(key, from, to)).then(work);
+      }).catch((e) => toGame({
+        t: 'fail', id, more: String(e),
+        why: e.name === 'NotSupportedError' ? 'pair' : e.name === 'NetworkError' || e.name === 'OperationError' ? 'load' : 'other',
+      }));
+    },
+  };
+  toGame({ t: 'ready' });
+})();
+</script>

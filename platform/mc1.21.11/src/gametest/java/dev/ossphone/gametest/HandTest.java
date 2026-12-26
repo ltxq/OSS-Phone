@@ -87,6 +87,8 @@ public final class HandTest extends CallTest {
          });
          context.waitTicks(10);
          this.shot("hand_none");
+         // Made up, so nobody of the player list is near, and nothing else starts the phone's page.
+         context.runOnClient(mc -> Comms.get().wake());
          // Air forgets everybody when it starts in a world, which is as soon as the phone's page is there.
          this.check("Air has started", this.wait(600, () -> context.computeOnClient(mc -> field(Air.class, Comms.get().air(), "room") != null)));
          Air.Held right = new Air.Held(false, false, 0xFFC9CCD2, 0xFF3A5A8C);

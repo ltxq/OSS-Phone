@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Keys;
 
 import dev.ossphone.os.Device;
@@ -128,7 +129,7 @@ public final class CalculatorApp implements PhoneApp {
       }
 
       Device.get().copy(s);
-      os.undo("Copied " + s, null);
+      os.undo(Lang.f("Copied {}", s), null);
    }
 
    private void modes(PhoneOS os) {
@@ -295,7 +296,7 @@ public final class CalculatorApp implements PhoneApp {
             });
             this.hits.hold(0.0F, y, PhoneOS.W, rowH, () -> new Menu().add("Copy", Icons.COPY, () -> {
                Device.get().copy(s.result);
-               os.undo("Copied " + s.result, null);
+               os.undo(Lang.f("Copied {}", s.result), null);
             }).red("Delete", Icons.TRASH, () -> {
                List<Sum> next = new ArrayList<>(this.sums());
                next.remove(s);
@@ -318,7 +319,7 @@ public final class CalculatorApp implements PhoneApp {
       Ui.right(g, os.fonts.semibold(21.0F), OP_KEY, "Done", PhoneOS.W - Ui.MARGIN, 107.0F);
       this.hits.add(PhoneOS.W - 110.0F, 70.0F, 110.0F, 56.0F, () -> this.listing = false);
       if (!all.isEmpty()) {
-         Ui.text(g, os.fonts.regular(21.0F), OP_KEY, "Clear", Ui.MARGIN, 107.0F);
+         Ui.text(g, os.fonts.regular(21.0F), OP_KEY, Lang.of("Clear", "Clear (list)"), Ui.MARGIN, 107.0F);
          this.hits.add(0.0F, 70.0F, 110.0F, 56.0F, () -> this.swap(os, new ArrayList<>(), "History cleared"));
       }
    }

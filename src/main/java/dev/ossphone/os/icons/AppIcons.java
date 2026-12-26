@@ -74,7 +74,7 @@ public final class AppIcons {
    public static synchronized int revision() {
       Pack pack = pack();
       refresh(pack);
-      return ((pack.ordinal() * 31 + day) * 31 + (pack == Pack.CRAFT ? craft : 0)) * 31 + made;
+      return ((pack.ordinal() * 31 + day) * 31 + (pack == Pack.CRAFT ? craft : 0)) * 31 + made + dev.ossphone.os.Lang.changes() * 7919;
    }
 
    /** The same for all sets at once. */
@@ -91,7 +91,7 @@ public final class AppIcons {
    }
 
    private static int look(Pack pack) {
-      return pack == Pack.CRAFT ? day * 31 + craft : day;
+      return (pack == Pack.CRAFT ? day * 31 + craft : day) * 31 + dev.ossphone.os.Lang.changes();
    }
 
    /** Changes when icons that were being made are ready to be shown. */

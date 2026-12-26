@@ -108,8 +108,29 @@ public interface Device {
    default void snap(Consumer<BufferedImage> done) {
    }
 
-   /** Every frame of the viewfinder goes there too, one after the other, at least so high; null: no more. */
-   default void film(java.util.function.ObjLongConsumer<BufferedImage> to, int height) {
+   /** Takes the pictures of a video. */
+   interface Film {
+      /**
+       * Render thread: a picture for this time (nanoseconds) could be taken now, by a game that draws so many frames a
+       * second. Who gets it when it is here, on a thread of its own; null: not this one.
+       */
+      Consumer<BufferedImage> next(long at, double pace);
+
+      /** Pictures a second. */
+      int fps();
+
+      int width();
+
+      int height();
+   }
+
+   /** The game's view goes there until it is set back to null. */
+   default void film(Film to) {
+   }
+
+   /** The viewfinder with the time it shows, or null. */
+   default dev.ossphone.camera.Shot viewShot() {
+      return null;
    }
 
    /** Width / height of the photos takePhoto saves (3:4 upright, wider when the phone is sideways). */
@@ -123,6 +144,10 @@ public interface Device {
    Path dataDir();
 
    void copy(String text);
+
+   /** A page in the computer's own browser. */
+   default void openLink(String url) {
+   }
 
    /** Front camera: call every frame while wanted; it switches back on its own once calls stop. */
    default void requestSelfie() {

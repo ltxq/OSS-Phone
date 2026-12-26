@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
@@ -696,6 +697,9 @@ public final class SportsApp implements PhoneApp {
 
    /** Leaning letters. {@code how}: -1 from the left, 0 in the middle, 1 to the right. */
    static void lean(Graphics2D g, Font f, Color c, String s, float x, float y, int how) {
+      String english = s;
+      s = Lang.t(s);
+      f = s == english ? f : Ui.smaller(g, f, s, Ui.room(g, f, english));
       float w = Ui.width(g, f, s);
       AffineTransform at = g.getTransform();
       g.translate(how < 0 ? x : how == 0 ? x - w * 0.5F : x - w, y);
@@ -706,6 +710,9 @@ public final class SportsApp implements PhoneApp {
 
    /** Big leaning letters with a thick dark edge. */
    static void loud(Graphics2D g, Font f, Color c, String s, float cx, float y, double a) {
+      String english = s;
+      s = Lang.t(s);
+      f = s == english ? f : Ui.smaller(g, f, s, Ui.room(g, f, english));
       float w = Ui.width(g, f, s);
       AffineTransform at = g.getTransform();
       g.translate(cx - w * 0.5F, y);
@@ -1229,7 +1236,7 @@ public final class SportsApp implements PhoneApp {
          }
       } else if (sports().friendLeft()) {
          this.dim(g, 1.0);
-         loud(g, os.fonts.thaiBold(34.0F), Color.WHITE, Ui.fit(g, os.fonts.thaiBold(34.0F), m.friend + " left", 420.0F), this.vw * 0.5F, this.vh * 0.5F - 40.0F, 1.0);
+         loud(g, os.fonts.thaiBold(34.0F), Color.WHITE, Ui.fit(g, os.fonts.thaiBold(34.0F), Lang.f("{} left", m.friend), 420.0F), this.vw * 0.5F, this.vh * 0.5F - 40.0F, 1.0);
          this.choice(g, os, "OK", null, this.vw * 0.5F - 100.0F, this.vh * 0.5F, 200.0F, 62.0F, color(m.sport), this::leave);
       } else if (sports().friendAway()) {
          this.note(g, os, "Waiting for " + m.friend + "\u2026");
@@ -1293,7 +1300,7 @@ public final class SportsApp implements PhoneApp {
       float y = this.wide ? 120.0F : 380.0F;
       boolean two = m.players() == 2;
       Font big = os.fonts.thaiBold(62.0F);
-      String title = !two ? "Well played!" : m.winner == 0 ? "You win!" : m.winner == 1 ? this.name(m, 1) + " wins" : "A draw";
+      String title = !two ? "Well played!" : m.winner == 0 ? "You win!" : m.winner == 1 ? Lang.f("{} wins", this.name(m, 1)) : "A draw";
       loud(g, big, m.winner == 0 || !two ? GOLD : Color.WHITE, Ui.fit(g, big, title, 460.0F), cx - (1.0F - in) * 500.0F, y, 1.0);
       float sy = y + 40.0F;
       for (int i = 0; i < m.players(); i++) {
@@ -1914,12 +1921,12 @@ public final class SportsApp implements PhoneApp {
    private void questions(Graphics2D g, PhoneOS os, Sports s) {
       if (s.askerName() != null) {
          boolean far = Sports.far(s.askerSport(), s.askerPing());
-         this.sheet(g, os, s.askerName(), s.askerSport().label + "?" + (far ? "\nHigh ping (" + s.askerPing() + " ms): it may lag" : ""), "Not now", far ? "Play anyway" : "Play", () -> s.answer(false), () -> {
+         this.sheet(g, os, s.askerName(), Lang.t(s.askerSport().label) + "?" + (far ? "\n" + Lang.f("High ping ({} ms): it may lag", s.askerPing()) : ""), "Not now", far ? "Play anyway" : "Play", () -> s.answer(false), () -> {
             s.answer(true);
             this.page = Page.GAME;
          });
       } else if (s.askingUnsure()) {
-         this.sheet(g, os, "High ping: " + s.ping() + " ms", "You and " + s.askingName() + " are far apart.\n" + s.askingSport().label + " may lag. Play anyway?", "Cancel", "Play anyway", s::stopAsking, s::askAnyway);
+         this.sheet(g, os, "High ping: " + s.ping() + " ms", Lang.f("You and {} are far apart.", s.askingName()) + "\n" + Lang.f("{} may lag. Play anyway?", Lang.t(s.askingSport().label)), "Cancel", "Play anyway", s::stopAsking, s::askAnyway);
       } else if (s.askingName() != null) {
          this.sheet(g, os, s.askingName(), s.askingNote(), s.askingOver() ? "OK" : "Cancel", null, s::stopAsking, null);
       } else if (this.menu) {

@@ -68,7 +68,6 @@ public final class Comms {
       public String turnUrl = "";
       public String turnUser = "";
       public String turnPass = "";
-      public float volume = 1.0F;
       /** The microphone's name, or empty for the computer's usual one. */
       public String mic = "";
       /** Takes steady noise (fans, keys) out of our voice. */
@@ -122,7 +121,7 @@ public final class Comms {
    private WebEngine engine;
    private WebPage page;
    private LocalHttp http;
-   private Identity identity;
+   private volatile Identity identity;
    private final AccountProof accounts = new dev.ossphone.game.MojangAccount();
    private volatile JsonObject myProof;
    private final Air air = new Air(new AirHost());
@@ -168,7 +167,6 @@ public final class Comms {
    private volatile boolean incomingVideo;
    private final java.util.concurrent.atomic.AtomicBoolean encoding = new java.util.concurrent.atomic.AtomicBoolean();
    private Object lastSent;
-   private final java.util.Queue<String> pictureUrls = new java.util.concurrent.ConcurrentLinkedQueue<>();
    private volatile java.awt.image.BufferedImage localPreview;
    private boolean bigPage;
    /** The friend's picture in this call; each call begins with none. */
@@ -196,6 +194,8 @@ public final class Comms {
          return;
       }
 
+      // First of all: whatever else goes wrong below, hanging up works.
+      this.sureItIsOver();
       dev.ossphone.game.Quiet.tick(mc);
       dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body(), n.with()));
       if (this.engine == null) {
@@ -234,6 +234,7 @@ public final class Comms {
 
       this.line.tick(this.pageReady() && dev.ossphone.game.ServerWire.here(mc), this.me, this.shownNote == null ? null : this.shownNote.toString());
       this.tickGames();
+      this.remote.tick();
 
       if (this.airTicks % 100 == 0) {
          this.sessions.forEach(this::checkAccount);
@@ -249,6 +250,7 @@ public final class Comms {
          }
       }
 
+      this.lookAround(now);
       if (this.airTicks % 20 == 0) {
          this.photos.tick(this::verified);
       }
@@ -266,12 +268,58 @@ public final class Comms {
          // Should the two ever disagree, the phone would ring or be in a call forever.
          this.js("pp.still", this.at(with));
       }
+   }
 
+   private final Presence presence = new Presence();
+
+   /** Asks after the friends whose names are on the screen, so that it can say who is online. */
+   private void lookAround(long now) {
+      if (this.net != Net.ONLINE) {
+         this.presence.forget();
+         return;
+      }
+
+      if (this.call == CallState.IDLE) {
+         UUID id = this.presence.next(who -> this.verified(who) || this.store.blocked(who), now);
+         if (id != null) {
+            this.js("pp.open", this.at(id));
+         }
+      }
+
+      if (this.airTicks % 20 == 0 && this.presence.watched(now)) {
+         this.revision.incrementAndGet();
+      }
+   }
+
+   /** These friends are on the screen now: {@link #presence(UUID)} will know about them soon. */
+   public void showing(java.util.Collection<UUID> who) {
+      if (this.store != null) {
+         this.presence.shown(who.stream().map(this.store::now).toList(), System.currentTimeMillis());
+      }
+   }
+
+   /** Whether somebody has their game open now. */
+   public Presence.State presence(UUID id) {
+      if (this.store == null || this.store.blocked(id)) {
+         return Presence.State.UNKNOWN;
+      }
+
+      return this.presence.of(this.store.now(id), this.verified(id), System.currentTimeMillis());
+   }
+
+   private void sureItIsOver() {
       long hung = this.hungUpAt;
-      if (hung != 0L && now - hung > HANG_UP_MS) {
-         // The page does not answer: hanging up works all the same.
-         LOGGER.warn("OSS Phone: the call page did not end the call");
-         this.endCall("local");
+      if (hung == 0L || System.currentTimeMillis() - hung <= HANG_UP_MS) {
+         return;
+      }
+
+      // The page does not answer: hanging up works all the same. It may still be in the call and send our voice, so it
+      // begins anew.
+      LOGGER.warn("OSS Phone: the call page did not end the call");
+      this.endCall("local");
+      WebPage p = this.page;
+      if (p != null) {
+         p.reload();
       }
    }
 
@@ -315,7 +363,7 @@ public final class Comms {
          return false;
       }
 
-      if (!this.store.contacts().isEmpty() || !this.store.waiting().isEmpty()) {
+      if (!this.store.contacts().isEmpty() || !this.store.waiting().isEmpty() || this.remote != null && this.remote.on()) {
          return true;
       }
 
@@ -388,15 +436,25 @@ public final class Comms {
          return;
       }
 
+      if (this.remote.camera()) {
+         // They see the real one.
+         java.awt.image.BufferedImage real = this.remote.mirror();
+         this.localPreview = real != null ? real : realCameraSign();
+         this.lastSent = null;
+         return;
+      }
+
       VideoQuality q = VideoQuality.now();
       // Front camera: the character drawn on its own (the game view stays as it is); back camera: the game view.
       // Behind the player is not what the player sees.
       Scenery around = this.frontCam ? scenery() : null;
-      java.awt.image.BufferedImage view = this.frontCam ? null : Device.get().viewfinder();
+      dev.ossphone.camera.Shot taken = this.frontCam ? null : Device.get().viewShot();
+      java.awt.image.BufferedImage view = taken == null ? null : taken.image();
       java.awt.image.BufferedImage face = null;
       if (this.frontCam) {
          dev.ossphone.render.SelfieCam.request();
-         face = dev.ossphone.render.SelfieCam.latest();
+         taken = dev.ossphone.render.SelfieCam.shot();
+         face = taken == null ? null : taken.image();
       }
 
       // Nothing until the first selfie picture is there: the game view is not what the front camera sees.
@@ -408,20 +466,15 @@ public final class Comms {
 
       this.lastSent = marker;
       java.awt.image.BufferedImage faceNow = face;
+      long at = taken.at();
       Thread.ofVirtual().start(() -> {
          try {
             java.awt.image.BufferedImage frame = front ? selfieFrame(faceNow, around, q) : portrait(view, q);
             this.localPreview = frame;
             LocalHttp http = this.http;
             if (http != null && this.camOn) {
-               // The page may still be fetching the last few. One it was too busy for is not needed any more.
-               String url = http.offer(i420(frame));
-               this.pictureUrls.add(url);
-               if (this.pictureUrls.size() > 4) {
-                  http.forget(this.pictureUrls.poll());
-               }
-
-               this.js("pp.picture", url, frame.getWidth(), frame.getHeight());
+               // With the time when it was taken: the way there takes now longer, now shorter.
+               http.pipe().send(PagePipe.Kind.CALL, i420(frame), frame.getWidth(), frame.getHeight(), at / 1000L);
             }
          } catch (Exception e) {
             LOGGER.debug("video frame failed", e);
@@ -429,6 +482,24 @@ public final class Comms {
             this.encoding.set(false);
          }
       });
+   }
+
+   private static java.awt.image.BufferedImage realSign;
+
+   /** Our own small picture until the first one of the real camera is here. */
+   private static java.awt.image.BufferedImage realCameraSign() {
+      if (realSign == null) {
+         java.awt.image.BufferedImage b = new java.awt.image.BufferedImage(432, 768, java.awt.image.BufferedImage.TYPE_INT_RGB);
+         java.awt.Graphics2D g = b.createGraphics();
+         g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+         g.setColor(new java.awt.Color(44, 44, 46));
+         g.fillRect(0, 0, 432, 768);
+         dev.ossphone.os.Icons.VIDEO.draw(g, 216.0F, 384.0F, 150.0F, java.awt.Color.WHITE);
+         g.dispose();
+         realSign = b;
+      }
+
+      return realSign;
    }
 
    private final java.util.concurrent.atomic.AtomicBoolean trying = new java.util.concurrent.atomic.AtomicBoolean();
@@ -503,10 +574,13 @@ public final class Comms {
    }
 
    /** The character in front of what is behind it, as others see it: not turned over. */
-   static java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, Scenery around, VideoQuality q) {
+   static synchronized java.awt.image.BufferedImage selfieFrame(java.awt.image.BufferedImage face, Scenery around, VideoQuality q) {
       Behind b = behind;
-      if (b == null || b.of != around.image || b.blur != around.blur || b.q != q) {
-         java.awt.image.BufferedImage wide = surroundings(around.image, around.blur, q);
+      if (around.blur && around.image != null) {
+         b = soft(around.image, q);
+         behind = b;
+      } else if (b == null || b.of != around.image || b.blur != around.blur || b.q != q) {
+         java.awt.image.BufferedImage wide = surroundings(around.image, q);
          b = new Behind(around.image, around.blur, q, wide.getWidth(), pixels(wide));
          behind = b;
       }
@@ -535,8 +609,60 @@ public final class Comms {
       return out;
    }
 
+   private static final int SOFT_H = 48;
+   private static Object softOf;
+   private static int[] softTo;
+   private static float[] softNow;
+   private static int softW;
+   private static long softAt;
+
+   /**
+    * The blurred surroundings: they come only a few times a second, so each picture goes a part of the way to the newest
+    * ones. Changed all at once they would jerk behind the player.
+    */
+   private static Behind soft(java.awt.image.BufferedImage around, VideoQuality q) {
+      int w = Math.max(q.w, Math.round((float)around.getWidth() * q.h / around.getHeight()));
+      int sw = Math.max(1, Math.round((float)SOFT_H * w / q.h));
+      if (softOf != around || softW != sw) {
+         java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(sw, SOFT_H, java.awt.image.BufferedImage.TYPE_INT_RGB);
+         java.awt.Graphics2D g = small.createGraphics();
+         g.drawImage(around.getScaledInstance(sw, SOFT_H, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
+         g.dispose();
+         softOf = around;
+         softTo = pixels(small);
+      }
+
+      long now = System.nanoTime();
+      boolean fresh = softNow == null || softW != sw || now - softAt > 1_000_000_000L;
+      float part = fresh ? 1.0F : 1.0F - (float)Math.exp((softAt - now) / 1.1E8);
+      softAt = now;
+      softW = sw;
+      if (softNow == null || softNow.length != softTo.length * 3) {
+         softNow = new float[softTo.length * 3];
+      }
+
+      java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(sw, SOFT_H, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      int[] px = pixels(small);
+      for (int i = 0, k = 0; i < px.length; i++) {
+         int out = 0;
+         for (int s = 16; s >= 0; s -= 8, k++) {
+            softNow[k] += ((softTo[i] >> s & 255) - softNow[k]) * part;
+            out |= Math.round(softNow[k]) << s;
+         }
+
+         px[i] = out;
+      }
+
+      java.awt.image.BufferedImage wide = new java.awt.image.BufferedImage(w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      java.awt.Graphics2D g = wide.createGraphics();
+      g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      g.drawImage(small, 0, 0, w, q.h, null);
+      g.dispose();
+      return new Behind(around, true, q, w, pixels(wide));
+   }
+
    /** As high as the call's picture, and at least as wide. */
-   private static java.awt.image.BufferedImage surroundings(java.awt.image.BufferedImage around, boolean blur, VideoQuality q) {
+   private static java.awt.image.BufferedImage surroundings(java.awt.image.BufferedImage around, VideoQuality q) {
       int w = around == null ? q.w : Math.max(q.w, Math.round((float)around.getWidth() * q.h / around.getHeight()));
       java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, q.h, java.awt.image.BufferedImage.TYPE_INT_RGB);
       java.awt.Graphics2D g = out.createGraphics();
@@ -544,19 +670,8 @@ public final class Comms {
          g.setPaint(new java.awt.GradientPaint(0, 0, new java.awt.Color(120, 168, 255), 0, q.h, new java.awt.Color(70, 110, 60)));
          g.fillRect(0, 0, w, q.h);
       } else {
-         java.awt.image.BufferedImage view = around;
-         if (blur) {
-            // Shrink a lot, then stretch back up.
-            int sw = Math.max(1, Math.round(48.0F * w / q.h));
-            java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(sw, 48, java.awt.image.BufferedImage.TYPE_INT_RGB);
-            java.awt.Graphics2D sg = small.createGraphics();
-            sg.drawImage(view.getScaledInstance(sw, 48, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
-            sg.dispose();
-            view = small;
-         }
-
          g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-         g.drawImage(view, 0, 0, w, q.h, null);
+         g.drawImage(around, 0, 0, w, q.h, null);
       }
 
       g.dispose();
@@ -588,13 +703,14 @@ public final class Comms {
     * Brightness for each pixel, then blue and red for each four, as a video has them (I420, BT.601): the page puts that
     * into the call as it is. Less than half of what the plain colours are, which now and then did not arrive in time.
     */
-   static byte[] i420(java.awt.image.BufferedImage img) {
-      int[] from = pixels(img);
-      int w = img.getWidth();
-      int h = img.getHeight();
+   public static byte[] i420(java.awt.image.BufferedImage img) {
+      return i420(pixels(img), img.getWidth(), img.getHeight());
+   }
+
+   static byte[] i420(int[] from, int w, int h) {
       int blue = w * h;
       int red = blue + w * h / 4;
-      byte[] to = new byte[w * h * 3 / 2];
+      byte[] to = dev.ossphone.camera.Spare.bytes(w * h * 3 / 2);
       for (int y = 0; y < h; y += 2) {
          for (int x = 0; x < w; x += 2) {
             int r = 0;
@@ -633,6 +749,7 @@ public final class Comms {
             this.revision.incrementAndGet();
          });
          this.config = this.loadConfig();
+         this.remote = new Remote(this, this.dir);
       } catch (Exception e) {
          LOGGER.error("OSS Phone calls could not start", e);
          this.net = Net.OFFLINE;
@@ -889,6 +1006,13 @@ public final class Comms {
       JsonObject o = new JsonObject();
       o.addProperty("id", this.myId);
       o.add("hosts", GSON.toJsonTree(this.config.hosts));
+      o.add("iceServers", this.ownServers());
+      o.addProperty("mic", this.config.mic == null ? "" : this.config.mic);
+      o.addProperty("noise", this.config.quietNoise);
+      return o;
+   }
+
+   private JsonArray ownServers() {
       JsonArray ice = new JsonArray();
       for (String s : this.config.stun) {
          JsonObject e = new JsonObject();
@@ -904,11 +1028,96 @@ public final class Comms {
          ice.add(t);
       }
 
-      o.add("iceServers", ice);
-      o.addProperty("volume", this.config.volume);
-      o.addProperty("mic", this.config.mic == null ? "" : this.config.mic);
-      o.addProperty("noise", this.config.quietNoise);
+      return ice;
+   }
+
+   /** All that help to find a way to somebody now, the server of the game among them. */
+   JsonArray iceServers() {
+      JsonArray all = this.ownServers();
+      JsonObject b = this.between;
+      if (b != null) {
+         all.add(b);
+      }
+
+      return all;
+   }
+
+   /** What the app on the player's own phone needs to call their contacts while the game is closed. */
+   JsonObject forCalls() {
+      JsonObject o = new JsonObject();
+      o.addProperty("id", this.myId);
+      o.addProperty("name", this.myName);
+      o.addProperty("pub", this.identity.publicKey());
+      o.addProperty("key", this.identity.secret());
+      if (this.identity.before() != null) {
+         o.add("was", this.identity.before());
+      }
+
+      // Not the proof of the account: with it a phone that was removed could go on as this one until the proof runs out.
+      // Friends know the key already.
+      JsonArray all = new JsonArray();
+      for (CommsStore.Contact c : this.store.contacts()) {
+         UUID who = UUID.fromString(c.uuid);
+         if (this.store.blocked(who)) {
+            continue;
+         }
+
+         JsonObject e = new JsonObject();
+         e.addProperty("id", this.at(who));
+         e.addProperty("name", c.shown());
+         if (c.key != null) {
+            e.addProperty("key", c.key);
+         }
+
+         all.add(e);
+      }
+
+      o.add("contacts", all);
+      o.add("iceServers", this.ownServers());
+      o.add("hosts", GSON.toJsonTree(this.config.hosts));
       return o;
+   }
+
+   /** Whoever had a copy of this phone's key can't use it any longer with friends who have met the new one. */
+   void renewIdentity() {
+      try {
+         this.identity = this.identity.renew(this.dir.resolve("identity.json"), WebEngineOptions.defaultDataDir().resolveSibling("OssPhone").resolve("Keys"), this.me);
+         this.myProof = null;
+         this.shownNote = null;
+         this.shownAs = null;
+         this.proofAt = 0L;
+         this.proofWait = 5000L;
+         if (this.page != null && this.call == CallState.IDLE) {
+            this.sendStart();
+         }
+      } catch (Exception e) {
+         LOGGER.error("OSS Phone: could not make a new key", e);
+      }
+   }
+
+   private volatile Remote remote;
+
+   /** The app on a real phone; null until calls have started. */
+   public Remote remote() {
+      return this.remote;
+   }
+
+   String playerName() {
+      return this.myName;
+   }
+
+   String nameOf(UUID who) {
+      return this.store.name(who);
+   }
+
+   void changed() {
+      this.revision.incrementAndGet();
+   }
+
+   void eval(String code) {
+      if (this.page != null) {
+         this.page.eval(code);
+      }
    }
 
    private void sendStart() {
@@ -919,6 +1128,8 @@ public final class Comms {
       this.line.reset();
       this.page.eval("pp.start(" + this.startArgs() + ")");
       this.js("pp.relay", this.line.ready());
+      this.page.eval("pp.between(" + this.between + ")");
+      this.remote.start();
    }
 
    // ------------------------------------------------------------ a server that carries for the phones (OSS Link)
@@ -935,6 +1146,13 @@ public final class Comms {
    /** The server we are on carries what phones say to each other. */
    public boolean throughServer() {
       return this.line.ready();
+   }
+
+   /** The server that carries calls, as the page wants it; or null. */
+   private volatile JsonObject between;
+
+   public boolean callsThroughServer() {
+      return this.between != null;
    }
 
    private final class LineEvents implements ServerLine.Events {
@@ -961,6 +1179,30 @@ public final class Comms {
       public void ready(boolean on) {
          LOGGER.info(on ? "OSS Phone: this server carries for the phones" : "OSS Phone: no server carries for the phones any more");
          Comms.this.js("pp.relay", on);
+         if (on) {
+            Comms.this.line.askCalls(dev.ossphone.game.ServerWire.address());
+         } else {
+            this.calls(null, "", "");
+         }
+
+         Comms.this.revision.incrementAndGet();
+      }
+
+      @Override
+      public void calls(java.net.InetSocketAddress at, String name, String password) {
+         JsonObject o = null;
+         if (at != null) {
+            String host = at.getAddress().getHostAddress();
+            o = new JsonObject();
+            o.addProperty("urls", "turn:" + (host.contains(":") ? "[" + host.replaceAll("%.*", "") + "]" : host) + ":" + at.getPort() + "?transport=udp");
+            o.addProperty("username", name);
+            o.addProperty("credential", password);
+            LOGGER.info("OSS Phone: this server carries calls too");
+         }
+
+         Comms.this.between = o;
+         Comms.this.page.eval("pp.between(" + o + ")");
+         Comms.this.remote.iceChanged();
          Comms.this.revision.incrementAndGet();
       }
 
@@ -1037,7 +1279,7 @@ public final class Comms {
       return this.http;
    }
 
-   private void js(String fn, Object... args) {
+   void js(String fn, Object... args) {
       WebPage p = this.page;
       if (p == null) {
          return;
@@ -1069,10 +1311,13 @@ public final class Comms {
             case "ready" -> {
                // A page that starts anew knows nothing of a call the old one had.
                this.endCall("hangup");
+               this.js("pp.pipe", this.http.pipeUrl());
+               this.remote.pageGone();
                this.sendStart();
                this.air.pageReady();
             }
             case "air" -> this.air.onPage(o);
+            case "remote" -> this.remote.onPage(o);
             case "status" -> this.onStatus(o.get("s").getAsString(), o.has("host") ? o.get("host").getAsString() : "");
             case "open" -> {
                if (peer != null) {
@@ -1092,6 +1337,7 @@ public final class Comms {
             }
             case "unavailable" -> {
                if (peer != null) {
+                  this.presence.absent(this.store.now(peer));
                   this.onUnavailable(peer);
                }
             }
@@ -1262,7 +1508,7 @@ public final class Comms {
             // "own": the message is theirs.
             boolean mine = !d.get("own").getAsBoolean();
             if (s.verified && (e.isEmpty() || dev.ossphone.os.Emoji.is(e)) && this.store.mark(peer, d.get("id").getAsString(), mine, e.isEmpty() ? null : e, false) && mine && !e.isEmpty()) {
-               this.notifyChat(peer, "Reacted " + e + " to your message");
+               this.notifyChat(peer, dev.ossphone.os.Lang.f("Reacted {} to your message", e));
             }
 
             if (s.verified && s.bound) {
@@ -1760,6 +2006,7 @@ public final class Comms {
                : "Couldn't connect (check the TURN server)";
             case "mic" -> "Microphone unavailable";
             case "error" -> "Call failed";
+            case "away" -> "Your real phone is using your number";
             case "missed" -> "Missed call";
             default -> "Call ended";
          };
@@ -1955,7 +2202,7 @@ public final class Comms {
       }
    }
 
-   private void say(String text) {
+   void say(String text) {
       this.notice = text;
       this.noticeAt = System.currentTimeMillis();
       this.revision.incrementAndGet();
@@ -2096,8 +2343,24 @@ public final class Comms {
       this.call(id, false);
    }
 
+   /** Asked for by the player's real phone, which only knows the contacts by the names on the network. */
+   void callContact(UUID at, boolean video) {
+      for (CommsStore.Contact c : this.store.contacts()) {
+         UUID id = UUID.fromString(c.uuid);
+         if (this.at(id).equals(id(at))) {
+            this.call(id, video);
+            return;
+         }
+      }
+   }
+
    public void call(UUID id, boolean video) {
       if (this.store == null || this.call != CallState.IDLE) {
+         return;
+      }
+
+      if (this.net == Net.ID_TAKEN) {
+         this.say("Your number is in use elsewhere");
          return;
       }
 
@@ -2107,13 +2370,13 @@ public final class Comms {
       }
 
       if (this.store.blocked(id)) {
-         this.say("Unblock " + this.store.name(id) + " first");
+         this.say(dev.ossphone.os.Lang.f("Unblock {} first", this.store.name(id)));
          return;
       }
 
       CommsStore.Contact c = this.store.contact(id);
       if (c != null && c.newKey != null) {
-         this.say("Check " + c.name + "'s new identity key first");
+         this.say(dev.ossphone.os.Lang.f("Check {}'s new identity key first", c.name));
          return;
       }
 
@@ -2285,21 +2548,6 @@ public final class Comms {
 
    public String micTest() {
       return this.micTest;
-   }
-
-   public float volume() {
-      return this.config == null ? 1.0F : this.config.volume;
-   }
-
-   public void setVolume(float v) {
-      if (this.config == null) {
-         return;
-      }
-
-      this.config.volume = Math.max(0.0F, Math.min(1.0F, v));
-      this.saveConfig(this.config);
-      this.js("pp.volume", this.config.volume);
-      this.revision.incrementAndGet();
    }
 
    /** Saves the message and sends it now, or as soon as the other side is online. */

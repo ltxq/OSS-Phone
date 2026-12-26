@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
@@ -343,15 +344,15 @@ public final class MeTubeApp implements PhoneApp {
             if (player.downloadFailed()) {
                message(g, os, cx, cy - 58.0F, "The download stopped", "Tap Download to go on from there");
             } else {
-               message(g, os, cx, cy - 58.0F, "Full videos need a player", "Downloaded once, " + size);
+               message(g, os, cx, cy - 58.0F, "Full videos need a player", Lang.f("Downloaded once, {}", size));
             }
 
-            button(g, os, cx, cy, RED, "Download (" + size + ")");
+            button(g, os, cx, cy, RED, Lang.f("Download ({})", size));
             button(g, os, cx, cy + OFFER_STEP, new Color(60, 60, 60), "Use a Chrome window");
          }
          case DOWNLOADING -> {
             float p = player.downloadProgress();
-            message(g, os, cx, cy - 20.0F, "Getting the player: " + (int)(p * 100.0F) + "%", "You can go on playing");
+            message(g, os, cx, cy - 20.0F, Lang.f("Getting the player: {}", (int)(p * 100.0F) + "%"), "You can go on playing");
             g.setColor(new Color(255, 255, 255, 60));
             g.fill(Ui.round(cx - 150.0F, cy + 26.0F, 300.0F, 6.0F, 6.0F));
             g.setColor(RED);

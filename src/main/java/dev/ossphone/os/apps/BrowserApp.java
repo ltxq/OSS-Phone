@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
@@ -582,7 +583,7 @@ public final class BrowserApp implements PhoneApp {
       Ui.right(g, os.fonts.semibold(21.0F), Ui.BLUE, "Done", PhoneOS.W - Ui.MARGIN, 104.0F);
       this.hits.add(PhoneOS.W - 110.0F, 68.0F, 110.0F, 54.0F, () -> this.over = Over.NONE);
       if (!all.isEmpty()) {
-         Ui.text(g, os.fonts.regular(21.0F), Ui.RED, "Clear", Ui.MARGIN, 104.0F);
+         Ui.text(g, os.fonts.regular(21.0F), Ui.RED, Lang.of("Clear", "Clear (list)"), Ui.MARGIN, 104.0F);
          this.hits.add(0.0F, 68.0F, 110.0F, 54.0F, () -> os.undo("History cleared", browser.forgetAll()));
       }
    }
@@ -612,7 +613,7 @@ public final class BrowserApp implements PhoneApp {
       }
 
       if (browser.visited()) {
-         this.row(g, os, 890.0F, "Back to " + PhoneBrowser.hostOf(browser.url()), Ui.BLUE, () -> this.home = false);
+         this.row(g, os, 890.0F, Lang.f("Back to {}", PhoneBrowser.hostOf(browser.url())), Ui.BLUE, () -> this.home = false);
       }
 
       int n = browser.tabs().size();

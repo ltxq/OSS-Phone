@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
@@ -364,7 +365,7 @@ final class HoldPage {
             g.draw(Ui.round(x + 1.0F, 501.0F, 110.0F, 84.0F, 15.0F));
          }
 
-         Ui.center(g, os.fonts.regular(15.0F), Ui.LABEL, p.label, x + 56.0F, 575.0F);
+         Ui.center(g, os.fonts.regular(15.0F), Ui.LABEL, p == Preset.CLOSE ? Lang.of(p.label, "Close (near)") : p.label, x + 56.0F, 575.0F);
          this.hits.add(x, 500.0F, 112.0F, 86.0F, () -> this.set(w, true));
       }
    }

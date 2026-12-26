@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Keys;
 
 import com.google.gson.Gson;
@@ -29,6 +30,7 @@ import java.util.Locale;
 
 /** Notes you type with the keyboard; saved in ossphone/notes.json. */
 public final class NotesApp implements PhoneApp {
+   private static final Lang.Dates EDITED = new Lang.Dates("d MMMM yyyy 'at' HH:mm");
    private static final Color ACCENT = new Color(227, 168, 0);
    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d/M/yy", Locale.ENGLISH);
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
@@ -211,7 +213,7 @@ public final class NotesApp implements PhoneApp {
                move(n, name);
             }
          }));
-         to.add(n.folder != null, "Out of \u201c" + n.folder + "\u201d", Icons.BACK, () -> move(n, null));
+         to.add(n.folder != null, Lang.f("Out of \u201c{}\u201d", n.folder), Icons.BACK, () -> move(n, null));
          os.show(to, 150.0F, 330.0F);
       });
       m.add("Copy Text", Icons.COPY, () -> Device.get().copy(n.text));
@@ -232,7 +234,7 @@ public final class NotesApp implements PhoneApp {
       this.close();
       n.gone = System.currentTimeMillis();
       save();
-      os.undo("\u201c" + (t.length() > 22 ? t.substring(0, 21) + "\u2026" : t) + "\u201d deleted", () -> {
+      os.undo(Lang.f("{} deleted", "\u201c" + (t.length() > 22 ? t.substring(0, 21) + "\u2026" : t) + "\u201d"), () -> {
          n.gone = 0L;
          save();
       });
@@ -318,7 +320,7 @@ public final class NotesApp implements PhoneApp {
          }
 
          Ui.text(g, tf, Ui.LABEL, Ui.fit(g, tf, title(n), PhoneOS.W - 82.0F - tx), tx, ry + 36.0F);
-         String stamp = this.bin ? Math.max(1L, (KEPT - System.currentTimeMillis() + n.gone) / 86_400_000L) + " days left" : when(n.edited);
+         String stamp = this.bin ? Lang.f("{} days left", Math.max(1L, (KEPT - System.currentTimeMillis() + n.gone) / 86_400_000L)) : when(n.edited);
          Ui.text(g, pf, Ui.LABEL, stamp, Ui.INSET + 18.0F, ry + 66.0F);
          float px = Ui.INSET + 30.0F + Ui.width(g, pf, stamp);
          Ui.text(g, pf, Ui.SECONDARY, Ui.fit(g, pf, preview(n), PhoneOS.W - Ui.INSET - 18.0F - px), px, ry + 66.0F);
@@ -386,7 +388,7 @@ public final class NotesApp implements PhoneApp {
       g.fillRect(0, 976, PhoneOS.W, PhoneOS.H - 976);
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 976, PhoneOS.W, 1);
-      Ui.center(g, os.fonts.regular(15.0F), Ui.LABEL, all.size() + (all.size() == 1 ? " Note" : " Notes"), PhoneOS.W * 0.5F, 1016.0F);
+      Ui.center(g, os.fonts.regular(15.0F), Ui.LABEL, Lang.f(all.size() == 1 ? "{} Note" : "{} Notes", all.size()), PhoneOS.W * 0.5F, 1016.0F);
       if (!this.bin) {
          Icons.COMPOSE.draw(g, PhoneOS.W - 44.0F, 1010.0F, 30.0F, ACCENT);
          this.hits.add(PhoneOS.W - 90.0F, 976.0F, 90.0F, 64.0F, () -> {
@@ -603,7 +605,7 @@ public final class NotesApp implements PhoneApp {
       Note n = this.editing;
       Icons.MORE.draw(g, PhoneOS.W - 116.0F, 96.0F, 28.0F, ACCENT);
       this.hits.add(PhoneOS.W - 144.0F, 66.0F, 54.0F, 58.0F, () -> os.show(this.noteMenu(os, n), PhoneOS.W - 60.0F, 112.0F));
-      Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, DateTimeFormatter.ofPattern("d MMMM yyyy 'at' HH:mm", Locale.ENGLISH).format(Instant.ofEpochMilli(this.editing.edited).atZone(ZoneId.systemDefault())), PhoneOS.W * 0.5F, 150.0F);
+      Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, EDITED.format(Instant.ofEpochMilli(this.editing.edited).atZone(ZoneId.systemDefault())), PhoneOS.W * 0.5F, 150.0F);
    }
 
    private Menu textMenu() {

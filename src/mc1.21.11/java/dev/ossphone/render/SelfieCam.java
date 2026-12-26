@@ -4,15 +4,14 @@ import dev.ossphone.mc.Mc;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.ossphone.OssPhone;
+import dev.ossphone.camera.Shot;
 import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.CachedPerspectiveProjectionMatrixBuffer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -31,86 +30,49 @@ public final class SelfieCam {
    private static int w;
    private static int h;
    /** Cleared to this colour, then keyed out: the copy back from the GPU comes without transparency. */
-   private static final int KEY_RGB = 0xFF00FF;
+   private static final int KEY_RGB = SelfieShots.KEY_RGB;
    private static TextureTarget target;
    private static CachedPerspectiveProjectionMatrixBuffer projection;
    /** Where the lens is for the picture being drawn. */
    private static SelfieAngle angle = SelfieAngle.USUAL;
    private static boolean drawing;
-   private static volatile boolean wanted;
-   private static volatile boolean pending;
-   private static volatile long pendingSince;
-   private static long lastAt;
    private static boolean errorLogged;
-   private static volatile BufferedImage image;
 
    private SelfieCam() {
    }
 
    /** Any thread: asks for a new picture (ask again for each one). */
    public static void request() {
-      wanted = true;
+      SelfieShots.want();
    }
 
    /** The newest picture: the character on a transparent background, or null. */
    public static BufferedImage latest() {
-      return image;
+      Shot s = SelfieShots.newest();
+      return s == null ? null : s.image();
+   }
+
+   /** The same, with the time it shows. */
+   public static Shot shot() {
+      return SelfieShots.newest();
    }
 
    /** Render thread, once per frame after the GUI. */
    public static void renderFrame(Minecraft mc) {
-      long now = System.currentTimeMillis();
-      if (pending && now - pendingSince > 1500L) {
-         pending = false;
-      }
-
-      long gap = dev.ossphone.comms.VideoQuality.now().gap();
-      if (!wanted || pending || mc.player == null || mc.level == null || now - lastAt < gap - 8L) {
+      long at = SelfieShots.due(mc);
+      if (at < 0L) {
          return;
       }
 
-      wanted = false;
-      lastAt = Math.max(lastAt + gap, now - 8L);
       try {
          draw(mc, mc.player);
-         pending = true;
-         pendingSince = now;
-         Screenshot.takeScreenshot(target, SelfieCam::receive);
+         SelfieShots.take(target, at);
       } catch (RuntimeException | LinkageError e) {
-         pending = false;
          if (!errorLogged) {
             errorLogged = true;
             OssPhone.LOGGER.warn("OSS Phone front camera failed", e);
          }
       }
-   }
-
-   private static void receive(NativeImage native_) {
-      int iw = native_.getWidth();
-      int ih = native_.getHeight();
-      int[] px;
-      try (native_) {
-         px = native_.getPixels();
-      }
-
-      // The rest does not need the game's thread.
-      Thread.ofVirtual().start(() -> {
-         try {
-            for (int i = 0; i < px.length; i++) {
-               if ((px[i] & 0xFFFFFF) == KEY_RGB) {
-                  px[i] = 0;
-               } else {
-                  px[i] |= 0xFF000000;
-               }
-            }
-
-            BufferedImage img = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_ARGB);
-            System.arraycopy(px, 0, ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData(), 0, iw * ih);
-            image = img;
-         } finally {
-            pending = false;
-         }
-      });
    }
 
    /** Where the lens is for that picture. */
@@ -195,10 +157,12 @@ public final class SelfieCam {
       float headO = p.yHeadRotO;
       float xRot = p.getXRot();
       float xRotO = p.xRotO;
+      // Between two ticks, as the game draws everybody else: with the ticks alone every fifth picture would stand still.
+      float part = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
       try {
          float face = 180.0F;
          // A little of the real head turn (relative to the body) so the picture feels alive.
-         float turn = Math.max(-30.0F, Math.min(30.0F, net.minecraft.util.Mth.wrapDegrees(head - body))) * 0.5F + angle.side();
+         float turn = Math.max(-30.0F, Math.min(30.0F, net.minecraft.util.Mth.wrapDegrees(net.minecraft.util.Mth.rotLerp(part, headO, head) - net.minecraft.util.Mth.rotLerp(part, bodyO, body)))) * 0.5F + angle.side();
          p.yBodyRot = face;
          p.yBodyRotO = face;
          p.setYRot(face + turn);
@@ -206,10 +170,10 @@ public final class SelfieCam {
          p.yHeadRot = face + turn;
          p.yHeadRotO = face + turn;
          // Looking straight ahead is looking into the lens, wherever it is held.
-         float pitch = Math.max(-35.0F, Math.min(35.0F, xRot)) * 0.7F - angle.up() * 0.8F;
+         float pitch = Math.max(-35.0F, Math.min(35.0F, net.minecraft.util.Mth.lerp(part, xRotO, xRot))) * 0.7F - angle.up() * 0.8F;
          p.setXRot(pitch);
          p.xRotO = pitch;
-         EntityRenderState state = mc.getEntityRenderDispatcher().getRenderer(p).createRenderState(p, 1.0F);
+         EntityRenderState state = mc.getEntityRenderDispatcher().getRenderer(p).createRenderState(p, part);
          state.shadowPieces.clear();
          state.outlineColor = 0;
          // Lit like a phone camera's own exposure: the face stays clear at night and in caves.

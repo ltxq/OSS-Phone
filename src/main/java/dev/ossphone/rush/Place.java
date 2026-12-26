@@ -1,5 +1,7 @@
 package dev.ossphone.rush;
 
+import dev.ossphone.os.Lang;
+
 /** Where a stretch of the track lies. The places follow each other, with a portal between two, and then start over. */
 public enum Place {
    RAVINE("Ravine", 450, 0x5E9BE8, 0xC3DDF8, 45.0F, 90.0F, "block/gravel", "block.gravel.step", 0x6FC24A, "music_disc.cat", "music_disc.blocks", "music_disc.otherside"),
@@ -32,6 +34,11 @@ public enum Place {
       this.step = step;
       this.color = new java.awt.Color(color);
       this.songs = songs;
+   }
+
+   /** Its name in the language of the menus. "Mine" alone would also mean "my own". */
+   public String title() {
+      return this == MINE ? Lang.of(this.label, "Mine (Rush)") : Lang.t(this.label);
    }
 
    /** Under a roof of rock. */

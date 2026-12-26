@@ -4,14 +4,13 @@ import com.google.gson.JsonObject;
 import dev.ossphone.OssPhone;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.LocalHttp;
-import dev.ossphone.comms.Pictures;
+import dev.ossphone.comms.PagePipe;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.PhotoRoll;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -25,12 +24,16 @@ public final class Clips {
    public enum State { IDLE, RECORDING, SAVING }
 
    public static final int MOST_SECS = 180;
-   public static final int FPS = 24;
-   /** A time-lapse takes one picture in this time, and shows 24 of them in a second. */
-   public static final long LAPSE_MS = 500L;
-   private static final int LAPSE_MOST = MOST_SECS * FPS;
-   private static final int BITRATE = 5_000_000;
-   private static final int MOST_BYTES = 200 << 20;
+   /** Pictures a second; a computer that does not manage them, or a zoomed picture, gets half of that. */
+   public static final int FPS = 60;
+   /** A time-lapse takes this many pictures a second, and shows 24 of them in one. */
+   private static final int LAPSE_TAKEN = 2;
+   private static final int LAPSE_FPS = 24;
+   /** Pictures between the camera and the encoder; more than these would only fill the memory. */
+   private static final int MOST_UNDER = 16;
+   private static final int LAPSE_MOST = MOST_SECS * LAPSE_FPS;
+   private static final int BITRATE = 9_000_000;
+   private static final int MOST_BYTES = 260 << 20;
    private static final long SAVE_MS = 90_000L;
    private static final Clips INSTANCE = new Clips();
 
@@ -42,7 +45,11 @@ public final class Clips {
    private Supplier<Float> zoom;
    private UnaryOperator<BufferedImage> look;
    private long began;
-   private long lastFrame;
+   private long beganNano;
+   private volatile long lastFrame;
+   private volatile int fps;
+   private final Speed speed = new Speed(FPS);
+   private final java.util.concurrent.atomic.AtomicInteger under = new java.util.concurrent.atomic.AtomicInteger();
    private volatile int frames;
    private int taken;
    private CompletableFuture<Void> line = CompletableFuture.completedFuture(null);
@@ -75,7 +82,7 @@ public final class Clips {
 
    /** How long the video is up to now. */
    public double secs() {
-      return this.lapse ? (double)this.frames / FPS : this.lastTime / 1.0E6;
+      return this.lapse ? (double)this.frames / LAPSE_FPS : this.lastTime / 1.0E6;
    }
 
    /** How long it has been recording. */
@@ -136,10 +143,14 @@ public final class Clips {
       this.first = null;
       this.message = null;
       this.began = System.currentTimeMillis();
+      this.beganNano = System.nanoTime();
+      this.fps = lapse ? LAPSE_TAKEN : FPS;
+      this.speed.restart();
+      this.under.set(0);
       this.sound = null;
       this.state = State.RECORDING;
-      Comms.get().page("pp.filmStart", this.w, this.h, FPS, BITRATE);
-      Device.get().film(this::frame, (int)(Math.max(this.h, 960)));
+      Comms.get().page("pp.filmStart", this.w, this.h, lapse ? LAPSE_FPS : FPS, BITRATE);
+      Device.get().film(this.film);
       if (!lapse) {
          GameSound s = new GameSound();
          this.sound = s;
@@ -149,56 +160,86 @@ public final class Clips {
       return true;
    }
 
-   /** Each on a thread of its own, some at the same time: only the sending is one after the other. */
-   private void frame(BufferedImage all, long now) {
-      CompletableFuture<Void> before;
+   private final Device.Film film = new Device.Film() {
+      @Override
+      public java.util.function.Consumer<BufferedImage> next(long at, double pace) {
+         return Clips.this.next(at, pace);
+      }
+
+      @Override
+      public int fps() {
+         return Clips.this.fps > 30 && Clips.this.zoom.get() > 1.05F ? 30 : Clips.this.fps;
+      }
+
+      @Override
+      public int width() {
+         return Clips.this.w;
+      }
+
+      @Override
+      public int height() {
+         return Clips.this.h;
+      }
+   };
+
+   /** Render thread. The pictures are worked on at the same time; only the sending is one after the other, as they were taken. */
+   private synchronized java.util.function.Consumer<BufferedImage> next(long at, double pace) {
+      if (this.state != State.RECORDING) {
+         return null;
+      }
+
+      if (!this.lapse) {
+         this.fps = this.speed.next(at, pace);
+      }
+
+      this.lastFrame = System.currentTimeMillis();
+      if (this.under.get() >= MOST_UNDER) {
+         return null;
+      }
+
+      this.under.incrementAndGet();
+      long time = this.lapse ? this.taken * 1_000_000L / LAPSE_FPS : Math.max(0L, at - this.beganNano) / 1000L;
+      this.taken++;
+      CompletableFuture<Void> before = this.line;
       CompletableFuture<Void> mine = new CompletableFuture<>();
-      long time;
-      synchronized (this) {
-         if (this.state != State.RECORDING || now <= this.lastFrame || this.lapse && this.taken > 0 && now - this.lastFrame < LAPSE_MS) {
-            return;
+      // One that never comes back must not hold up the others for good.
+      this.line = mine.completeOnTimeout(null, 2L, java.util.concurrent.TimeUnit.SECONDS);
+      return image -> {
+         try {
+            this.send(image, time, before);
+         } finally {
+            this.under.decrementAndGet();
+            mine.complete(null);
          }
 
-         time = this.lapse ? this.taken * 1_000_000L / FPS : Math.max(0L, now - this.began) * 1000L;
-         this.taken++;
-         this.lastFrame = now;
-         before = this.line;
-         this.line = mine;
-      }
-
-      try {
-         this.send(all, time, before);
-      } finally {
-         mine.complete(null);
-      }
-
-      if (this.lapse ? this.frames >= LAPSE_MOST : time >= MOST_SECS * 1_000_000L) {
-         this.stop();
-      }
+         if (this.lapse ? this.frames >= LAPSE_MOST : time >= MOST_SECS * 1_000_000L) {
+            this.stop();
+         }
+      };
    }
 
    private void send(BufferedImage all, long time, CompletableFuture<Void> before) {
-
-      BufferedImage img = Looks.cut(all, Looks.middle(all.getWidth(), all.getHeight(), this.aspect, this.zoom.get()), this.w, this.h);
+      BufferedImage img = all.getWidth() == this.w && all.getHeight() == this.h ? all
+         : Looks.cut(all, Looks.middle(all.getWidth(), all.getHeight(), this.aspect, this.zoom.get()), this.w, this.h);
       img = this.look.apply(img);
-      try {
-         String jpeg = Base64.getEncoder().encodeToString(Pictures.jpeg(img, 0.86F));
-         before.join();
-         synchronized (this) {
-            if (this.state != State.RECORDING) {
-               return;
-            }
-
-            if (this.first == null) {
-               this.first = img;
-            }
-
-            Comms.get().page("pp.film", jpeg, time);
-            this.frames++;
-            this.lastTime = time;
+      byte[] colours = Comms.i420(img);
+      before.join();
+      synchronized (this) {
+         if (this.state != State.RECORDING || this.frames > 0 && time <= this.lastTime) {
+            return;
          }
-      } catch (IOException e) {
-         OssPhone.LOGGER.warn("OSS Phone: a picture of a video was lost", e);
+
+         if (this.first == null) {
+            this.first = img;
+         }
+
+         if (!Comms.get().http().pipe().send(PagePipe.Kind.FILM, colours, this.w, this.h, time)) {
+            // The page is much too busy.
+            return;
+         }
+
+         this.frames++;
+         this.lastTime = time;
       }
    }
 
@@ -208,12 +249,12 @@ public final class Clips {
          return;
       }
 
-      Device.get().film(null, 0);
+      Device.get().film(null);
       GameSound s = this.sound;
       this.sound = null;
       this.state = State.SAVING;
       this.savingSince = System.currentTimeMillis();
-      double secs = this.lapse ? (double)this.frames / FPS : this.lastTime / 1.0E6 + 1.0 / FPS;
+      double secs = this.lapse ? (double)this.frames / LAPSE_FPS : this.lastTime / 1.0E6 + 1.0 / this.fps;
       if (this.frames < 2) {
          if (s != null) {
             Minecraft.getInstance().execute(s::stop);
@@ -254,7 +295,7 @@ public final class Clips {
             return true;
          });
          this.soundUrl = pcm == null ? "" : http.offer(pcm);
-         Comms.get().page("pp.filmEnd", this.soundUrl, GameSound.RATE, this.fileUrl);
+         Comms.get().page("pp.filmEnd", this.soundUrl, GameSound.RATE, this.fileUrl, this.frames);
       }
    }
 
@@ -291,7 +332,7 @@ public final class Clips {
    }
 
    private synchronized void over(String text) {
-      Device.get().film(null, 0);
+      Device.get().film(null);
       Comms.get().http().forget(this.fileUrl);
       if (this.soundUrl != null && !this.soundUrl.isEmpty()) {
          Comms.get().http().forget(this.soundUrl);

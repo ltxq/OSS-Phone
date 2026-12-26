@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.air.AirItem;
 import dev.ossphone.camera.ClipPlayer;
 import dev.ossphone.os.Hits;
@@ -33,7 +34,7 @@ public final class PhotosApp implements PhoneApp {
    private static final int COLS = 3;
    private static final float GAP = 3.0F;
    private static final float CELL = (PhoneOS.W - GAP * (COLS - 1)) / COLS;
-   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMMM yyyy  HH:mm", Locale.ENGLISH);
+   private static final Lang.Dates DATE = new Lang.Dates("d MMMM yyyy  HH:mm");
    private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "ossphone-photos");
       t.setDaemon(true);
@@ -57,8 +58,8 @@ public final class PhotosApp implements PhoneApp {
    private Map<Path, Long> times = Map.of();
    /** Photos that are chosen; null while nothing is being chosen. */
    private java.util.Set<Path> chosen;
-   private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
-   private static final DateTimeFormatter YEAR = DateTimeFormatter.ofPattern("yyyy", Locale.ENGLISH);
+   private static final Lang.Dates MONTH = new Lang.Dates("MMMM yyyy");
+   private static final Lang.Dates YEAR = new Lang.Dates("yyyy");
    private BufferedImage full;
    private Path fullPath;
    private volatile int loaded;
@@ -109,7 +110,7 @@ public final class PhotosApp implements PhoneApp {
       List<Path> away = PhotoRoll.delete(which);
       this.chosen = null;
       this.after();
-      os.undo(away.isEmpty() ? "Could not delete" : many(away.size()) + " deleted", away.isEmpty() ? null : () -> {
+      os.undo(away.isEmpty() ? "Could not delete" : Lang.f("{} deleted", Lang.t(many(away.size()))), away.isEmpty() ? null : () -> {
          PhotoRoll.putBack(away);
          this.after();
       });
@@ -119,12 +120,12 @@ public final class PhotosApp implements PhoneApp {
       List<Path> back = PhotoRoll.putBack(which);
       this.chosen = null;
       this.after();
-      os.undo(many(back.size()) + " put back", null);
+      os.undo(Lang.f("{} put back", Lang.t(many(back.size()))), null);
    }
 
    /** Asks once more: this cannot be undone. */
    private void destroy(PhoneOS os, List<Path> which, float x, float y) {
-      os.show(new Menu().red("Delete " + many(which.size()) + " for Good", Icons.TRASH, () -> {
+      os.show(new Menu().red(Lang.f("Delete {} for Good", Lang.t(many(which.size()))), Icons.TRASH, () -> {
          ClipPlayer.get().stop();
          PhotoRoll.destroy(which);
          this.chosen = null;
@@ -199,7 +200,7 @@ public final class PhotosApp implements PhoneApp {
    }
 
    private List<Group> groups() {
-      DateTimeFormatter f = this.by == YEARS ? YEAR : MONTH;
+      Lang.Dates f = this.by == YEARS ? YEAR : MONTH;
       List<Group> out = new java.util.ArrayList<>();
       for (int i = 0; i < this.files.size(); i++) {
          String name = f.format(Instant.ofEpochMilli(this.times.getOrDefault(this.files.get(i), 0L)).atZone(ZoneId.systemDefault()));
@@ -633,7 +634,7 @@ public final class PhotosApp implements PhoneApp {
          float w = img.getWidth() * scale;
          float h = img.getHeight() * scale;
          g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-         g.drawImage(img, (int)((PhoneOS.LW - w) * 0.5F + this.dragDx), (int)((PhoneOS.LH - h) * 0.5F), (int)w, (int)h, null);
+         show(g, img, (int)((PhoneOS.LW - w) * 0.5F + this.dragDx), (int)((PhoneOS.LH - h) * 0.5F), (int)w, (int)h);
       }
 
       if (land) {
@@ -654,7 +655,7 @@ public final class PhotosApp implements PhoneApp {
          float w = img.getWidth() * scale;
          float h = img.getHeight() * scale;
          g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-         g.drawImage(img, (int)((PhoneOS.W - w) * 0.5F + this.dragDx), (int)(546.0F - h * 0.5F), (int)w, (int)h, null);
+         show(g, img, (int)((PhoneOS.W - w) * 0.5F + this.dragDx), (int)(546.0F - h * 0.5F), (int)w, (int)h);
       }
 
       String when = DATE.format(Instant.ofEpochMilli(modified(p)).atZone(ZoneId.systemDefault()));
@@ -664,7 +665,7 @@ public final class PhotosApp implements PhoneApp {
       this.hits.add(0.0F, 66.0F, 110.0F, 70.0F, this::leave);
       if (video) {
          this.videoControls(g, os, p, false);
-         Ui.center(g, os.fonts.regular(14.0F), Ui.DARK_SECONDARY, (this.album == Album.DELETED ? "" : "In the screenshots folder: ") + p.getFileName(), PhoneOS.W * 0.5F, 1026.0F);
+         Ui.center(g, os.fonts.regular(14.0F), Ui.DARK_SECONDARY, this.album == Album.DELETED ? p.getFileName().toString() : Lang.f("In the screenshots folder: {}", p.getFileName()), PhoneOS.W * 0.5F, 1026.0F);
       }
 
       if (this.album == Album.DELETED) {
@@ -883,6 +884,15 @@ public final class PhotosApp implements PhoneApp {
    public int hover(float mx, float my) {
       PhotoEditor e = this.editor;
       return e == null ? 0 : e.hover(mx, my);
+   }
+
+   private static void show(Graphics2D g, BufferedImage img, int x, int y, int w, int h) {
+      dev.ossphone.camera.Scaler.draw(g, img, x, y, x + w, y + h, 0, 0, img.getWidth(), img.getHeight());
+   }
+
+   @Override
+   public boolean moving() {
+      return ClipPlayer.get().runs();
    }
 
    @Override

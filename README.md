@@ -48,7 +48,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 ## Apps
 - **Phone**: recent calls, contacts, network status; voice and video calls; delete calls, block people
 - **Contacts**: add players by their Minecraft name, or with one tap from the players on your server; give them another name
-- **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online. A message or a chat can be deleted on your side
+- **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online. A green dot marks friends who are online now, a gray one those who are not. A message or a chat can be deleted on your side
 - **Camera**: photos, selfies, portraits with a blurred background, panoramas, bursts (hold the shutter), videos with the
   sounds of the game and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
   the place and the in-game time. Videos are MP4 files of up to 3 minutes and need the same Chrome or Edge as calls
@@ -115,6 +115,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Calendar**: events, also every week, month or year, with a notification before
 - **Notes**: folders, search, pinned notes, and Recently Deleted for 30 days
 - **Calculator**: with a history; it also counts stacks, shulker boxes and chests, and finds the other end of a Nether portal
+- **Translate**: 39 languages. It uses the translator that is part of Google Chrome 138 and later, hidden in the background: each language is loaded once (about 80 MB), then it works without the internet, and what you write is not sent anywhere
 - **Weather**: in the world, where you are and at your pins in Maps
 - **Settings**, and **Store**, where the optional apps are installed and removed
 
@@ -145,15 +146,21 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   lens, and no phone is in it. Settings ▸ Video Call Angle sets how high, how far to a side, how far away and how close up,
   on a live picture you can drag.
 - Settings ▸ Video Quality, or a tap on "You send" under your own picture in a call: how sharp and smooth the picture you
-  send is (Low 288x512 at 15 a second, Medium 432x768 at 20, High 576x1024 at 24). What you see of a friend is set on
+  send is (Low 288x512 at 20 a second, Medium 432x768 at 30, High 576x1024 at 30). What you see of a friend is set on
   their phone. It keeps its size on a slow line, and is halved only where it would stand still otherwise.
 - Settings has a search field (English or Thai words, such as "ringtone" or "โหมดมืด").
+- Settings ▸ Real Phone: with the app of [OSS Link](https://github.com/ltxq/OSS-Link) your own Android phone shows this phone and
+  controls it, at home or outside. In calls you can talk on it and use its real camera. "Calls from the App" lets it call
+  your contacts by itself, with the game open or closed: it gets a copy of this phone's key and contacts for that. Remove,
+  or switching it off, makes a new key. Up to four phones.
+- Settings ▸ Language: the menus in English, Thai, Russian, Spanish, Portuguese, German, French or Japanese, or the same as
+  Minecraft. Messages, names and web pages stay as they are.
 - Settings ▸ Appearance: light, dark, or automatic (dark at night in your world).
 - Settings ▸ Do Not Disturb: off, on, or only in fights (near a boss, or against another player). Calls do not ring, messages
   stay silent and what came in shows afterwards; people you choose may still call. A moon in the status bar says it is on.
 - Settings ▸ Notifications: calls and messages show **on the phone** (it comes up by itself when someone calls and goes
   down again if they give up) or **on the screen** as a small card while the phone is put away. Keys to answer and to hang
-  up can be set there too (or in Key Binds); they have none at first.
+  up can be set there too (or in Key Binds). **H** hangs up from the start, unless you use that key for something else.
 - Video calls: behind your own picture the surroundings are blurred. Settings ▸ Blur Selfie Background off shows the real
   place behind you, but the game then draws the world twice and runs slower
 - A banner on the phone opens its app with a tap; pull it up or to a side and it is gone
@@ -180,7 +187,7 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - "While Open" (default): strangers see you only while Air is open, friends any time. "Everyone" and "Off" are the other
   two. Invisible players and spectators are never shown, and Air tells no distance or direction.
 - Players see the phone in each other's hands: the raised arm, the phone in its colour, upright or sideways, but never what
-  is on it. Settings > Hold Phone In says who sees yours: friends (default), everyone nearby or nobody. Both need OSS Phone
+  is on it. Settings > Hold Phone In says who sees yours: everyone nearby (default), friends or nobody. Both need OSS Phone
   0.7.0-beta.5 or newer, and Air not switched off. It takes about a second to show.
 
 ## Build

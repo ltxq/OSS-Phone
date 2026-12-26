@@ -22,7 +22,7 @@ public final class OssPhone implements ClientModInitializer {
    public static final Logger LOGGER = LoggerFactory.getLogger("ossphone");
    public static KeyMapping openKey;
    public static KeyMapping holdKey;
-   /** Not set until the player chooses keys for them. */
+   /** Not set until the player chooses a key for it. */
    public static KeyMapping answerKey;
    public static KeyMapping backKey;
    public static KeyMapping hangUpKey;
@@ -55,7 +55,7 @@ public final class OssPhone implements ClientModInitializer {
       rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
       backKey = Mc.key("key.ossphone.back", InputConstants.UNKNOWN.getValue());
       answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
-      hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.UNKNOWN.getValue());
+      hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.KEY_H);
       replyKey = Mc.key("key.ossphone.reply", InputConstants.KEY_RETURN);
       Device.set(DEVICE);
       dev.ossphone.os.icons.AppIcons.warm();
@@ -72,8 +72,43 @@ public final class OssPhone implements ClientModInitializer {
    /** Keys while no screen is open (the phone screen handles them itself while it is open). */
    private static int ticks;
 
+   /**
+    * Up to 0.7.5 there was no key to hang up, and the game keeps "none" in its options. While one plays the phone's red
+    * button can be seen but not clicked, so everybody gets the key once, unless H does something else already.
+    */
+   private static void hangUpKeyOnce(Minecraft mc) {
+      if (keysLooked) {
+         return;
+      }
+
+      keysLooked = true;
+      if (!OssConfig.get().firstHangUpKey()) {
+         return;
+      }
+
+      InputConstants.Key h = hangUpKey.getDefaultKey();
+      for (KeyMapping k : mc.options.keyMappings) {
+         // The game's own debug keys only count together with F3.
+         if (k.saveString().equals(h.getName()) && !k.getName().startsWith("key.debug.")) {
+            return;
+         }
+      }
+
+      if (hangUpKey.isUnbound()) {
+         hangUpKey.setKey(h);
+         KeyMapping.resetMapping();
+         mc.options.save();
+      }
+   }
+
+   private static boolean keysLooked;
+
    private static void tick(Minecraft mc) {
+      hangUpKeyOnce(mc);
+      dev.ossphone.os.Lang.follow(OssConfig.get().language(), mc.options.languageCode);
       DEVICE.tick(mc);
+      // Also while the phone is away: its Chrome closes after a rest.
+      dev.ossphone.translate.ChromeTranslator.get().tick();
       dev.ossphone.headphones.Headphones.tick(mc);
       if (mc.player != null && dev.ossphone.os.icons.AppIcons.ahead()) {
          PhoneRenderer.os().warm();

@@ -59,7 +59,7 @@ public final class FaceTest extends PhoneTest {
       this.ctx.runOnClient(mc -> dev.ossphone.render.PhoneRenderer.os().scroll(256.0F, 600.0F, -20.0));
       this.ctx.waitTicks(5);
       this.shot("settings_angle_row");
-      this.tap(256.0F, 1016.0F - 244.0F + 58.0F * 1.5F);
+      this.tap(256.0F, 1016.0F - 326.0F + 58.0F * 1.5F);
       this.ctx.waitTicks(25);
       this.shot("angle_page");
       BufferedImage one = this.ctx.computeOnClient(mc -> dev.ossphone.os.Device.get().callPicture());

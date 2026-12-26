@@ -1,10 +1,12 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Keys;
 
 import dev.ossphone.comms.AccountProof;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
+import dev.ossphone.comms.Presence;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Menu;
@@ -31,7 +33,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 public final class PhoneCallApp implements PhoneApp {
    private static final Color ACCENT = Ui.BLUE;
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+   private static final Lang.Dates DAY = new Lang.Dates("d MMM");
    private static final float LIST_TOP = 230.0F;
    private static final float LIST_BOTTOM = 950.0F;
    private static final float CALL_ROW = 76.0F;
@@ -130,7 +132,7 @@ public final class PhoneCallApp implements PhoneApp {
    private void remove(PhoneOS os, CommsStore store, UUID id) {
       String name = store.name(id);
       this.detail = null;
-      os.undo(name + " removed", store.remove(id));
+      os.undo(Lang.f("{} removed", name), store.remove(id));
    }
 
    @Override
@@ -142,7 +144,7 @@ public final class PhoneCallApp implements PhoneApp {
 
    private static String when(long millis) {
       var t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
-      return t.toLocalDate().equals(LocalDate.now()) ? t.format(TIME) : t.format(DAY);
+      return t.toLocalDate().equals(LocalDate.now()) ? t.format(TIME) : DAY.format(t);
    }
 
    static void avatar(Graphics2D g, PhoneOS os, String name, float cx, float cy, float r) {
@@ -151,6 +153,21 @@ public final class PhoneCallApp implements PhoneApp {
       g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
       String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase();
       Ui.center(g, os.fonts.semibold(r * 0.95F), Color.WHITE, initial, cx, cy + r * 0.34F);
+   }
+
+   /** The same with a dot at its edge: green if they are online, gray if not, none while that is not known. */
+   static void avatar(Graphics2D g, PhoneOS os, String name, float cx, float cy, float r, UUID id) {
+      avatar(g, os, name, cx, cy, r);
+      Presence.State s = comms().presence(id);
+      if (s != Presence.State.UNKNOWN) {
+         float d = r * 0.56F;
+         float x = cx + r * 0.7F - d * 0.5F;
+         float y = cy + r * 0.7F - d * 0.5F;
+         g.setColor(Ui.PAGE);
+         g.fill(new Ellipse2D.Float(x - 2.5F, y - 2.5F, d + 5.0F, d + 5.0F));
+         g.setColor(s == Presence.State.ONLINE ? Ui.GREEN : Ui.GRAY);
+         g.fill(new Ellipse2D.Float(x, y, d, d));
+      }
    }
 
    /** How sure the phone is that a contact is who the name says. */
@@ -251,7 +268,7 @@ public final class PhoneCallApp implements PhoneApp {
             String name = store.name(id);
             Font nf = os.fonts.thaiBold(22.0F);
             Ui.text(g, nf, c.missed ? Ui.RED : Ui.LABEL, Ui.fit(g, nf, name, PhoneOS.W - 200), Ui.MARGIN + 30, y + 34);
-            String sub = (c.video ? "Video · " : "") + (c.out ? "Outgoing" : (c.missed ? "Missed" : "Incoming")) + (c.seconds > 0 ? String.format(" · %d:%02d", c.seconds / 60, c.seconds % 60) : "");
+            String sub = (c.video ? Lang.t("Video") + " · " : "") + Lang.t(c.out ? "Outgoing" : (c.missed ? "Missed" : "Incoming")) + (c.seconds > 0 ? String.format(" · %d:%02d", c.seconds / 60, c.seconds % 60) : "");
             Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, sub, Ui.MARGIN + 30, y + 60);
             if (c.out || c.video) {
                (c.video ? Icons.VIDEO : Icons.HANDSET).draw(g, Ui.MARGIN + 10, y + 30, 16.0F, Ui.SECONDARY);
@@ -275,7 +292,7 @@ public final class PhoneCallApp implements PhoneApp {
 
       this.header(g, os, "Recents");
       if (!calls.isEmpty()) {
-         Ui.right(g, os.fonts.regular(22.0F), ACCENT, "Clear", PhoneOS.W - Ui.MARGIN, 104.0F);
+         Ui.right(g, os.fonts.regular(22.0F), ACCENT, Lang.of("Clear", "Clear (list)"), PhoneOS.W - Ui.MARGIN, 104.0F);
          this.hits.add(PhoneOS.W - 110.0F, 66.0F, 110.0F, 58.0F, () -> os.undo("Recents cleared", store.forget(calls)));
       }
    }
@@ -287,6 +304,7 @@ public final class PhoneCallApp implements PhoneApp {
       }
 
       List<CommsStore.Contact> all = store.contacts();
+      comms().showing(all.stream().map(c -> UUID.fromString(c.uuid)).toList());
       for (CommsStore.Contact c : all) {
          if (y > LIST_BOTTOM) {
             break;
@@ -294,7 +312,7 @@ public final class PhoneCallApp implements PhoneApp {
 
          if (y + CALL_ROW > LIST_TOP) {
             UUID id = UUID.fromString(c.uuid);
-            avatar(g, os, c.shown(), Ui.MARGIN + 26, y + CALL_ROW / 2, 24);
+            avatar(g, os, c.shown(), Ui.MARGIN + 26, y + CALL_ROW / 2, 24, id);
             boolean blocked = store.blocked(id);
             Font nf = os.fonts.thaiBold(22.0F);
             Ui.text(g, nf, blocked ? Ui.SECONDARY : Ui.LABEL, Ui.fit(g, nf, c.shown(), PhoneOS.W - 160), Ui.MARGIN + 64, y + 34);
@@ -386,7 +404,7 @@ public final class PhoneCallApp implements PhoneApp {
                Icons.PLUS.draw(g, PhoneOS.W - Ui.MARGIN - 14, y + 28, 22.0F, ACCENT);
                this.hits.add(0, y, PhoneOS.W, 52, () -> {
                   comms().addByName(name, r -> {});
-                  this.addStatus = "Added " + name;
+                  this.addStatus = Lang.f("Added {}", name);
                });
             }
 
@@ -405,9 +423,9 @@ public final class PhoneCallApp implements PhoneApp {
          return;
       }
 
-      this.addStatus = "Looking up " + name + "…";
+      this.addStatus = Lang.f("Looking up {}…", name);
       comms().addByName(name, found -> {
-         this.addStatus = found == null ? "No Minecraft player called " + name : "Added " + found;
+         this.addStatus = found == null ? Lang.f("No Minecraft player called {}", name) : Lang.f("Added {}", found);
          this.hits.bump();
       });
       this.buffer = "";
@@ -473,7 +491,7 @@ public final class PhoneCallApp implements PhoneApp {
          Ui.text(g, os.fonts.semibold(20.0F), Ui.RED, "Identity key changed", Ui.INSET + 56, y + 44);
          Font sf = os.fonts.regular(16.0F);
          Ui.text(g, sf, Ui.LABEL, c.account ? "This phone could not show the Minecraft account" : "This may be a new install, or someone else using", Ui.INSET + 18, y + 76);
-         Ui.text(g, sf, Ui.LABEL, c.account ? "of " + Ui.fit(g, sf, c.name, 140) + ". It is probably someone else." : "their number. Ask " + Ui.fit(g, sf, c.name, 140) + " in game before trusting.", Ui.INSET + 18, y + 98);
+         Ui.text(g, sf, Ui.LABEL, c.account ? Lang.f("of {}. It is probably someone else.", Ui.fit(g, sf, c.name, 140)) : Lang.f("their number. Ask {} in game before trusting.", Ui.fit(g, sf, c.name, 140)), Ui.INSET + 18, y + 98);
          g.setColor(Ui.RED);
          g.fill(Ui.round(Ui.INSET + 18, y + 108, 190, 34, 10));
          Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, "Trust new key", Ui.INSET + 113, y + 131);
@@ -482,7 +500,7 @@ public final class PhoneCallApp implements PhoneApp {
       } else {
          Trust trust = Trust.of(store, c);
          Font tf = os.fonts.regular(16.0F);
-         List<String> lines = trust.more == null ? List.of() : wrap(g, tf, trust.more, PhoneOS.W - Ui.INSET * 2 - 74);
+         List<String> lines = trust.more == null ? List.of() : Ui.lines(g, tf, trust.more, PhoneOS.W - Ui.INSET * 2 - 74);
          float h = 50 + lines.size() * 22;
          Ui.card(g, y, h, Ui.GROUPED_BG);
          if (trust == Trust.ACCOUNT) {
@@ -522,23 +540,6 @@ public final class PhoneCallApp implements PhoneApp {
       this.hits.add(PhoneOS.W / 2.0F, y, PhoneOS.W / 2.0F, 50, () -> block(os, store, id));
    }
 
-   static List<String> wrap(Graphics2D g, Font f, String text, float max) {
-      List<String> out = new java.util.ArrayList<>();
-      String line = "";
-      for (String word : text.split(" ")) {
-         String next = line.isEmpty() ? word : line + " " + word;
-         if (!line.isEmpty() && Ui.width(g, f, next) > max) {
-            out.add(line);
-            line = word;
-         } else {
-            line = next;
-         }
-      }
-
-      out.add(line);
-      return out;
-   }
-
    private void action(Graphics2D g, PhoneOS os, float x, float y, float w, Icons.Glyph glyph, String label, Runnable run) {
       g.setColor(Ui.GROUPED_BG);
       g.fill(Ui.round(x, y, w, 96, 16));
@@ -562,7 +563,7 @@ public final class PhoneCallApp implements PhoneApp {
       Font sf = os.fonts.regular(16.0F);
       String host = c.netHost();
       Ui.text(g, sf, Ui.SECONDARY, c.throughServer() ? "This server carries chat and games  ·  voice goes straight to them"
-         : "Call server: " + (host.isEmpty() ? "-" : host) + "  ·  voice goes straight between players", Ui.MARGIN + 2, y);
+         : Lang.f("Call server: {}  ·  voice goes straight between players", host.isEmpty() ? "-" : host), Ui.MARGIN + 2, y);
       y += 44;
       Ui.caption(g, os, "TURN server (optional)", y, false);
       Font hf = os.fonts.regular(15.0F);

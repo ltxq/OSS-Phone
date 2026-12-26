@@ -186,19 +186,56 @@ public final class Lens {
       take(from, done);
    }
 
-   private static void take(RenderTarget from, Consumer<BufferedImage> done) {
-      Screenshot.takeScreenshot(from, image -> {
-         int w = image.getWidth();
-         int h = image.getHeight();
-         int[] px;
-         try (image) {
-            px = image.getPixels();
-         }
+   private static TextureTarget part;
 
+   /** Render thread: the middle of the frame, cut and scaled to exactly this size on the graphics card. */
+   public static void middle(int w, int h, Consumer<BufferedImage> done) {
+      part = sized(part, "ossphone video", w, h);
+      Mc.copyMiddle(Mc.mainTarget(), part);
+      take(part, done);
+   }
+
+   /** The frame is wide enough for {@link #middle} to cut a picture of this shape out of it. */
+   public static boolean wideEnough(float aspect) {
+      RenderTarget main = Mc.mainTarget();
+      return (float)main.width / main.height >= aspect;
+   }
+
+   private static void take(RenderTarget from, Consumer<BufferedImage> done) {
+      pixels(from, () -> {
+      }, (rgb, w, h) -> {
+         // The pixels themselves, not a copy.
+         var model = new java.awt.image.DirectColorModel(24, 0xFF0000, 0xFF00, 0xFF);
+         var raster = java.awt.image.Raster.createPackedRaster(new java.awt.image.DataBufferInt(rgb, rgb.length), w, h, w, model.getMasks(), null);
+         done.accept(new BufferedImage(model, raster, false, null));
+      });
+   }
+
+   /** The colours without transparency, rows from the top. */
+   public interface Pixels {
+      void accept(int[] rgb, int w, int h);
+   }
+
+   /** Render thread: {@code back} is called there when they are here, {@code done} on a thread of its own. */
+   public static void pixels(RenderTarget from, Runnable back, Pixels done) {
+      int w = from.width;
+      int h = from.height;
+      Mc.pixels(from, all -> {
+         back.run();
          Thread.ofVirtual().start(() -> {
-            BufferedImage all = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-            System.arraycopy(px, 0, ((java.awt.image.DataBufferInt)all.getRaster().getDataBuffer()).getData(), 0, w * h);
-            done.accept(all);
+            // Turned over and red and blue exchanged, two rows at a time.
+            for (int y = 0; y < (h + 1) / 2; y++) {
+               int a = y * w;
+               int b = (h - 1 - y) * w;
+               for (int x = 0; x < w; x++, a++, b++) {
+                  int up = all[a];
+                  int down = all[b];
+                  all[a] = (down & 0xFF) << 16 | down & 0xFF00 | down >>> 16 & 0xFF;
+                  all[b] = (up & 0xFF) << 16 | up & 0xFF00 | up >>> 16 & 0xFF;
+               }
+            }
+
+            done.accept(all, w, h);
          });
       });
    }

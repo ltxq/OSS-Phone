@@ -50,6 +50,16 @@ public final class HangTest extends CallTest {
       }
    }
 
+   private static void set(Class<?> in, Object of, String name, Object to) {
+      try {
+         java.lang.reflect.Field f = in.getDeclaredField(name);
+         f.setAccessible(true);
+         f.set(of, to);
+      } catch (ReflectiveOperationException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
    private void out(boolean video) {
       this.ctx.runOnClient(mc -> Comms.get().call(this.other, video));
    }
@@ -119,6 +129,32 @@ public final class HangTest extends CallTest {
          this.tap(256.0F, END);
          this.ended("end while it rings there");
 
+         // The mouse belongs to the game: the red button can be seen, but only a key hangs up.
+         context.runOnClient(mc -> {
+            OssPhone.hangUpKey.setKey(InputConstants.UNKNOWN);
+            set(OssConfig.class, OssConfig.get(), "hangUpKeyGiven", false);
+            set(OssPhone.class, null, "keysLooked", false);
+         });
+         context.waitTicks(3);
+         this.check("a player who had no key to hang up gets one", !OssPhone.hangUpKey.isUnbound());
+         for (int video = 0; video < 2; video++) {
+            this.ring(video == 1);
+            context.runOnClient(mc -> Comms.get().answer());
+            this.is(Comms.CallState.ACTIVE, 200);
+            context.waitTicks(20);
+            this.check("the game has the mouse", context.computeOnClient(mc -> mc.screen == null && PhoneRenderer.state().held()));
+            this.shot("keys_in_the_hand" + video);
+            for (String c : new String[]{"th", "de"}) {
+               context.runOnClient(mc -> OssConfig.get().setLanguage(c));
+               context.waitTicks(10);
+               this.shot("keys_in_the_hand" + video + "_" + c);
+            }
+
+            context.runOnClient(mc -> OssConfig.get().setLanguage(""));
+            this.key(InputConstants.KEY_H, 5);
+            this.ended("hang up with the key " + video);
+         }
+
          // At once, while the microphone is being opened.
          for (int ticks = 0; ticks < 4; ticks++) {
             this.ring(false);
@@ -146,8 +182,10 @@ public final class HangTest extends CallTest {
          this.phonePage().eval("window.__was=pp.hangup,pp.hangup=()=>{}");
          context.runOnClient(mc -> Comms.get().hangUp());
          this.check("hang up without the page", this.is(Comms.CallState.IDLE, 60));
-         this.phonePage().eval("pp.hangup=window.__was,pp.hangup()");
-         this.ended("the page is back");
+         this.check("they are told as well", this.wait(900, () -> !this.js("$('callstate').textContent").startsWith("active")));
+         this.check("the page is back", this.wait(400, () -> Comms.get().net() == Comms.Net.ONLINE));
+         this.js("$('connect').click()");
+         context.waitTicks(100);
 
          // It starts anew in the middle of a call.
          this.ring(false);

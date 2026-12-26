@@ -1,5 +1,6 @@
 package dev.ossphone.game;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.OssPhone;
 import dev.ossphone.comms.Comms;
@@ -100,7 +101,7 @@ public final class ScreenAlerts {
       Comms.get().send(n.with, draft);
       if (note == n) {
          // A moment longer, to see that it went out.
-         note = new Note((Comms.get().verified(n.with) ? "Sent to " : "Goes out later: ") + n.title, draft.strip(), null, System.currentTimeMillis() - STAY_MS + 1800L);
+         note = new Note(Lang.f(Comms.get().verified(n.with) ? "Sent to {}" : "Goes out later: {}", n.title), draft.strip(), null, System.currentTimeMillis() - STAY_MS + 1800L);
       }
 
       return true;
@@ -158,7 +159,7 @@ public final class ScreenAlerts {
                OssPhone.hangUpKey.isUnbound() ? "" : key(OssPhone.hangUpKey, "Decline"));
          } else {
             int s = comms.callSeconds();
-            card(g, width, GREEN, name, state == Comms.CallState.ACTIVE ? String.format("In a call  %d:%02d", s / 60, s % 60) : "Calling...", key(OssPhone.openKey, "Open phone"),
+            card(g, width, GREEN, name, state == Comms.CallState.ACTIVE ? dev.ossphone.os.Lang.f("In a call  {}", String.format("%d:%02d", s / 60, s % 60)) : "Calling...", key(OssPhone.openKey, "Open phone"),
                OssPhone.hangUpKey.isUnbound() ? "" : key(OssPhone.hangUpKey, "Hang up"));
          }
 
@@ -190,14 +191,19 @@ public final class ScreenAlerts {
    }
 
    private static String key(KeyMapping key, String what) {
-      return "[" + keyName(key) + "] " + what;
+      return "[" + keyName(key) + "] " + Lang.t(what);
    }
 
    private static void card(Painter g, int width, int color, String title, String body, String left, String right) {
       net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
       int most = Math.max(120, Math.min(220, width / 2));
-      String t = fit(font, title, most);
-      String b = fit(font, body, most);
+      String[] own = new String[2];
+      Lang.written(() -> {
+         own[0] = Lang.t(title);
+         own[1] = Lang.t(body);
+      });
+      String t = fit(font, own[0], most);
+      String b = fit(font, own[1], most);
       int gap = right.isEmpty() ? 0 : 10;
       int w = Math.max(110, Math.max(Math.max(font.width(t), font.width(b)), font.width(left) + gap + font.width(right)));
       int x = width - w - 18;
@@ -230,7 +236,7 @@ public final class ScreenAlerts {
       // The end of it, as much as fits.
       String shown = font.width(line) <= w - 8 ? line : font.plainSubstrByWidth(line, w - 8, true);
       if (draft.isEmpty()) {
-         g.text("Reply...", x + 3, y + 36, 0xFF7C828F);
+         g.text(Lang.t("Reply..."), x + 3, y + 36, 0xFF7C828F);
       } else {
          g.text(shown, x + 3, y + 36, 0xFFFFFFFF);
       }
@@ -240,8 +246,8 @@ public final class ScreenAlerts {
          g.fill(cx, y + 34, cx + 1, y + 46, 0xFFFFFFFF);
       }
 
-      g.text("[Enter] Send", x, y + 53, draft.isBlank() ? 0xFF7C828F : BLUE);
-      g.text("[Esc] Close", x + font.width("[Enter] Send") + 10, y + 53, 0xFFC7CBD4);
+      g.text("[Enter] " + Lang.t("Send"), x, y + 53, draft.isBlank() ? 0xFF7C828F : BLUE);
+      g.text("[Esc] " + Lang.t("Close"), x + font.width("[Enter] " + Lang.t("Send")) + 10, y + 53, 0xFFC7CBD4);
    }
 
    private static String fit(net.minecraft.client.gui.Font font, String text, int most) {

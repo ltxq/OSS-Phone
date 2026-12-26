@@ -111,6 +111,10 @@ public final class Ui {
    // ------------------------------------------------------------------ text
 
    public static float width(Graphics2D g, Font f, String s) {
+      return wide(g, f, Lang.t(s));
+   }
+
+   private static float wide(Graphics2D g, Font f, String s) {
       if (Emoji.on() && Emoji.maybe(s)) {
          float w = 0.0F;
          for (Emoji.Part p : Emoji.parts(s)) {
@@ -132,7 +136,35 @@ public final class Ui {
       return parts == null ? g.getFontMetrics(f).stringWidth(s) : Letters.width(g, parts, s);
    }
 
+   /** The menus are made for English words; longer ones of another language get smaller letters instead of running over. */
+   private static final float SMALLEST = 0.66F;
+
+   public static Font smaller(Graphics2D g, Font f, String s, float most) {
+      float w = wide(g, f, s);
+      if (w <= most || most <= 0.0F) {
+         return f;
+      }
+
+      // In steps, for what is kept of every font.
+      float k = Math.max(SMALLEST, (float)Math.floor(most / w * 50.0F) / 50.0F);
+      return f.deriveFont(f.getSize2D() * k);
+   }
+
+   /** How wide a text in the middle of something may get when the English one had room there. */
+   public static float room(Graphics2D g, Font f, String english) {
+      return wide(g, f, english) * 1.25F + 22.0F;
+   }
+
    public static void text(Graphics2D g, Font f, Color c, String s, float x, float y) {
+      String t = Lang.t(s);
+      if (t != s && x < PhoneOS.W && x + wide(g, f, s) <= PhoneOS.W) {
+         f = smaller(g, f, t, PhoneOS.W - 14.0F - x);
+      }
+
+      letters(g, f, c, t, x, y);
+   }
+
+   private static void letters(Graphics2D g, Font f, Color c, String s, float x, float y) {
       if (Emoji.on() && Emoji.maybe(s)) {
          float size = emojiSize(f);
          for (Emoji.Part p : Emoji.parts(s)) {
@@ -176,15 +208,32 @@ public final class Ui {
    }
 
    public static void center(Graphics2D g, Font f, Color c, String s, float cx, float y) {
-      text(g, f, c, s, cx - width(g, f, s) * 0.5F, y);
+      String t = Lang.t(s);
+      if (t != s) {
+         float most = room(g, f, s);
+         float half = Math.min(cx, PhoneOS.W - cx) - 8.0F;
+         if (half * 2.0F >= wide(g, f, s)) {
+            most = Math.min(most, half * 2.0F);
+         }
+
+         f = smaller(g, f, t, most);
+      }
+
+      letters(g, f, c, t, cx - wide(g, f, t) * 0.5F, y);
    }
 
    public static void right(Graphics2D g, Font f, Color c, String s, float rx, float y) {
-      text(g, f, c, s, rx - width(g, f, s), y);
+      String t = Lang.t(s);
+      if (t != s) {
+         f = smaller(g, f, t, room(g, f, s));
+      }
+
+      letters(g, f, c, t, rx - wide(g, f, t), y);
    }
 
    /** Cuts text with "..." to fit a width. */
    public static String fit(Graphics2D g, Font f, String s, float max) {
+      s = Lang.t(s);
       if (width(g, f, s) <= max) {
          return s;
       } else {
@@ -202,7 +251,7 @@ public final class Ui {
    /** Big bold page title, left aligned. */
    /** The lines of a text, broken so that none is wider, also between Thai words. */
    public static java.util.List<String> lines(Graphics2D g, Font f, String s, float max) {
-      return HomeWidgets.lines(g, f, s, max);
+      return HomeWidgets.lines(g, f, Lang.t(s), max);
    }
 
    public static void largeTitle(Graphics2D g, PhoneOS os, String title, float y, Color c) {
@@ -214,7 +263,8 @@ public final class Ui {
       g.setColor(c);
       g.setStroke(new BasicStroke(4.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       g.draw(PhoneOS.chevron(14.0F, 94.0F, 26.0F));
-      text(g, os.fonts.regular(22.0F), c, label, 36.0F, 102.0F);
+      String t = Lang.t(label);
+      letters(g, t == label ? os.fonts.regular(22.0F) : smaller(g, os.fonts.regular(22.0F), t, 136.0F), c, t, 36.0F, 102.0F);
    }
 
    public static boolean backHit(float x, float y) {
@@ -248,8 +298,23 @@ public final class Ui {
          x += 54.0F;
       }
 
-      text(g, os.fonts.regular(22.0F), dark ? Color.WHITE : LABEL, title, x, y + ROW * 0.5F + 8.0F);
       float rx = PhoneOS.W - INSET - 18.0F;
+      Font left = os.fonts.regular(22.0F);
+      Font end = left;
+      String says = Lang.t(title);
+      String is = value == null ? null : Lang.t(value);
+      if (says != title || is != value) {
+         // Both share the row: the one that needs less keeps its size.
+         float room = rx - x - (chevron ? 22.0F : 0.0F) - (is == null ? 0.0F : 14.0F);
+         float a = wide(g, left, says);
+         float b = is == null ? 0.0F : wide(g, end, is);
+         if (a + b > room) {
+            left = smaller(g, left, says, Math.max(room - b, room * 0.62F));
+            end = is == null ? end : smaller(g, end, is, Math.max(room - wide(g, left, says), room * 0.3F));
+         }
+      }
+
+      letters(g, left, dark ? Color.WHITE : LABEL, says, x, y + ROW * 0.5F + 8.0F);
       if (chevron) {
          g.setColor(dark ? new Color(235, 235, 245, 76) : TERTIARY);
          g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -262,7 +327,7 @@ public final class Ui {
       }
 
       if (value != null) {
-         right(g, os.fonts.regular(22.0F), dark ? DARK_SECONDARY : SECONDARY, value, rx, y + ROW * 0.5F + 8.0F);
+         letters(g, end, dark ? DARK_SECONDARY : SECONDARY, is, rx - wide(g, end, is), y + ROW * 0.5F + 8.0F);
       }
 
       if (separator) {
@@ -273,7 +338,8 @@ public final class Ui {
 
    /** Small grey caption above a group. */
    public static void caption(Graphics2D g, PhoneOS os, String text, float y, boolean dark) {
-      text(g, os.fonts.regular(17.0F), dark ? DARK_SECONDARY : SECONDARY, text.toUpperCase(), INSET + 18.0F, y);
+      String t = Lang.t(text).toUpperCase(Lang.locale());
+      letters(g, smaller(g, os.fonts.regular(17.0F), t, PhoneOS.W - INSET * 2.0F - 24.0F), dark ? DARK_SECONDARY : SECONDARY, t, INSET + 18.0F, y);
    }
 
    /** On/off switch, 66 x 40, top-left at (x, y). */
@@ -313,7 +379,9 @@ public final class Ui {
          Color c = i == selected ? accent : (dark ? new Color(152, 152, 157) : new Color(153, 153, 153));
          float cx = w * i + w * 0.5F;
          glyphs[i].draw(g, cx, top + 30.0F, 30.0F, c);
-         center(g, os.fonts.semibold(13.5F), c, labels[i], cx, top + 66.0F);
+         String t = Lang.t(labels[i]);
+         Font f = smaller(g, os.fonts.semibold(13.5F), t, w - 6.0F);
+         letters(g, f, c, t, cx - wide(g, f, t) * 0.5F, top + 66.0F);
       }
    }
 
@@ -329,7 +397,9 @@ public final class Ui {
       g.setStroke(new BasicStroke(2.5F));
       g.setColor(Color.BLACK);
       g.draw(new Ellipse2D.Float(cx - r + 4.0F, cy - r + 4.0F, r * 2.0F - 8.0F, r * 2.0F - 8.0F));
-      center(g, os.fonts.regular(22.0F), textColor, label, cx, cy + 8.0F);
+      String t = Lang.t(label);
+      Font f = smaller(g, os.fonts.regular(22.0F), t, r * 1.8F);
+      letters(g, f, textColor, t, cx - wide(g, f, t) * 0.5F, cy + 8.0F);
    }
 
    public static Color alpha(Color c, int a) {

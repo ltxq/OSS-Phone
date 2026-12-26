@@ -1,5 +1,6 @@
 package dev.ossphone.headphones;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.cases.Art;
 import dev.ossphone.cases.Pane;
 import dev.ossphone.music.NowPlaying;
@@ -604,15 +605,9 @@ public final class Fitting {
 
    private void note(Page p, String s) {
       Font f = plain(12.5F);
-      StringBuilder line = new StringBuilder();
-      for (String word : (s + " \n").split(" ")) {
-         if (word.equals("\n") || Ui.width(RULER, f, line + " " + word) > WIDE + 8.0F) {
-            p.text(f, SOFT, line.toString(), 2.0F * IN - 4.0F, p.y + 13.0F);
-            p.y += 17.5F;
-            line.setLength(0);
-         }
-
-         line.append(line.isEmpty() ? "" : " ").append(word);
+      for (String line : Ui.lines(RULER, f, s, WIDE + 8.0F)) {
+         p.text(f, SOFT, line, 2.0F * IN - 4.0F, p.y + 13.0F);
+         p.y += 17.5F;
       }
 
       p.y += 8.0F;
@@ -875,7 +870,7 @@ public final class Fitting {
             }
          });
          if (this.look.over()) {
-            this.ranged(p, "Headband", "band", 0.1, s.band, v -> v < 2.8 ? "Round" : v < 3.9 ? "Soft" : "Close", v -> s.band = (float)v);
+            this.ranged(p, "Headband", "band", 0.1, s.band, v -> v < 2.8 ? "Round" : v < 3.9 ? "Soft" : Lang.of("Close", "Close (tight)"), v -> s.band = (float)v);
             this.ranged(p, "Headband height", "rise", 0.05, s.rise, Fitting::num, v -> s.rise = (float)v);
          } else {
             this.ranged(p, "Cord length", "length", 0.05, s.length, Fitting::percent, v -> s.length = (float)v);
@@ -952,7 +947,7 @@ public final class Fitting {
       this.card(p, () -> {
          this.colors(p, this.look.over() ? "Cup" : this.look.clip() ? "Metal" : "Earphone", e.bud, c -> this.paintEar(false, c));
          p.y += 14.0F;
-         this.colors(p, this.look.over() ? "Cushion, ring and buttons" : this.look.clip() ? "Hook and ring" : "Ring", e.tip, c -> this.paintEar(true, c));
+         this.colors(p, this.look.over() ? "Cushion, ring and buttons" : this.look.clip() ? "Hook and ring" : Lang.of("Ring", "Ring (hoop)"), e.tip, c -> this.paintEar(true, c));
          if (!this.look.over()) {
             p.y += 14.0F;
             this.colors(p, "Cord", s.cord, c -> s.cord = c);
@@ -977,7 +972,7 @@ public final class Fitting {
             p.ring(x + 1.0F, y + 1.0F, one - 2.0F, 33.0F, 11.0F, 1.6F, BLUE);
          }
 
-         p.center(bold(12.5F), on ? TEXT : SOFT, SPOTS[i], x + one * 0.5F, y + 22.0F);
+         p.center(bold(12.5F), on ? TEXT : SOFT, i < 2 ? Lang.of(SPOTS[i], SPOTS[i] + " (body)") : SPOTS[i], x + one * 0.5F, y + 22.0F);
          p.hit("spot " + spot, x, y, one, 35.0F, () -> {
             float[] s = HeadLook.start(spot);
             this.place(spot, s[0], s[1]);
@@ -1033,7 +1028,7 @@ public final class Fitting {
       this.card(p, () -> {
          p.text(bold(12.5F), SOFT, "Try it", 2.0F * IN, p.y + 12.0F);
          p.y += 20.0F;
-         this.choice(p, "try", new String[]{"Play", "Pause", "Off"}, this.trying == NowPlaying.State.PLAYING ? 0 : this.trying == NowPlaying.State.PAUSED ? 1 : this.trying == NowPlaying.State.OFF ? 2 : -1, 2.0F * IN, WIDE, i -> {
+         this.choice(p, "try", new String[]{Lang.of("Play", "Play (music)"), "Pause", "Off"}, this.trying == NowPlaying.State.PLAYING ? 0 : this.trying == NowPlaying.State.PAUSED ? 1 : this.trying == NowPlaying.State.OFF ? 2 : -1, 2.0F * IN, WIDE, i -> {
             this.trying = i == 0 ? NowPlaying.State.PLAYING : i == 1 ? NowPlaying.State.PAUSED : NowPlaying.State.OFF;
             Headphones.tryOut(this.trying);
             this.panel.dirty = true;

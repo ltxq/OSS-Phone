@@ -65,8 +65,8 @@ public class CallTest extends PhoneTest {
       // The rows below the edge: the page is pulled up as far as it goes.
       this.ctx.runOnClient(mc -> PhoneRenderer.os().scroll(256.0F, 600.0F, -20.0));
       this.ctx.waitTicks(5);
-      float sounds = 934.0F - 244.0F;
-      this.tap(256.0F, 1016.0F - 244.0F + 58.0F * 0.5F);
+      float sounds = 934.0F - 326.0F;
+      this.tap(256.0F, 1016.0F - 326.0F + 58.0F * 0.5F);
       this.ctx.waitTicks(10);
       this.shot("settings_video");
       this.tap(256.0F, 194.0F + 58.0F * 0.5F);
@@ -226,7 +226,11 @@ public class CallTest extends PhoneTest {
       this.check("the answer key answers a video call", this.wait(200, () -> Comms.get().callState() == Comms.CallState.ACTIVE));
       this.check("the camera is on", this.ctx.computeOnClient(mc -> Comms.get().cameraOn()));
       this.check("they get a picture", this.wait(300, () -> !this.js("$('remote').videoWidth").equals("0")));
-      this.check("sharp from the start: " + this.js("$('remote').videoWidth"), this.wait(60, () -> this.js("$('remote').videoWidth").equals("576")));
+      // It begins smaller, so that it moves at once, and grows as soon as the line turns out to be good.
+      String first = this.js("$('remote').videoWidth");
+      long began = System.nanoTime();
+      boolean sharp = this.wait(160, () -> this.js("$('remote').videoWidth").equals("576"));
+      this.check("sharp within seconds: from " + first + " after " + (System.nanoTime() - began) / 1000000L + " ms", sharp);
       this.ctx.waitTicks(20);
       this.shot("video_call_start");
       this.key(InputConstants.KEY_J, 20);

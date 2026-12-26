@@ -43,6 +43,7 @@ public final class PhoneChecks {
       set("locked", false);
       banner();
       picture();
+      scaler();
       System.exit(bad == 0 ? 0 : 1);
    }
 
@@ -126,8 +127,8 @@ public final class PhoneChecks {
 
    private static byte[] frame(int number, int w, int h, int kind, int hd, int y, int u, int v) {
       int half = (w + 1) / 2 * ((h + 1) / 2);
-      ByteBuffer b = ByteBuffer.allocate(24 + w * h + half * 2).order(ByteOrder.LITTLE_ENDIAN);
-      b.putInt(w).putInt(h).putInt(number).putInt(kind).putInt(hd).putInt(0);
+      ByteBuffer b = ByteBuffer.allocate(32 + w * h + half * 2).order(ByteOrder.LITTLE_ENDIAN);
+      b.putInt(w).putInt(h).putInt(number).putInt(kind).putInt(hd).putInt(0).putDouble(System.nanoTime() / 1.0E6);
       for (int i = 0; i < w * h; i++) {
          b.put((byte)y);
       }
@@ -172,9 +173,55 @@ public final class PhoneChecks {
       var make = Class.forName("dev.ossphone.comms.Comms").getDeclaredMethod("i420", BufferedImage.class);
       make.setAccessible(true);
       byte[] sent = (byte[])make.invoke(null, mine);
-      byte[] got = Arrays.copyOf(frame(6, 6, 4, 0, 0, 0, 0, 0), 24 + sent.length);
-      System.arraycopy(sent, 0, got, 24, sent.length);
+      byte[] got = Arrays.copyOf(frame(6, 6, 4, 0, 0, 0, 0, 0), 32 + sent.length);
+      System.arraycopy(sent, 0, got, 32, sent.length);
       p.take(got);
       check("what we send has the colours it had", near(p.latest(), 200, 60, 40));
+   }
+
+   /** Our own way to draw a picture in another size looks like the one of Java. */
+   private static void scaler() {
+      BufferedImage img = new BufferedImage(90, 160, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = img.createGraphics();
+      g.setPaint(new java.awt.GradientPaint(0.0F, 0.0F, java.awt.Color.RED, 90.0F, 160.0F, java.awt.Color.CYAN));
+      g.fillRect(0, 0, 90, 160);
+      g.setPaint(new java.awt.GradientPaint(10.0F, 0.0F, java.awt.Color.WHITE, 60.0F, 0.0F, java.awt.Color.BLUE));
+      g.fillOval(10, 20, 50, 70);
+      g.dispose();
+      double worst = 0.0;
+      for (boolean mirrored : new boolean[]{false, true}) {
+         for (double k : new double[]{0.7, 1.0, 1.25, 2.0}) {
+            BufferedImage[] both = new BufferedImage[2];
+            for (int i = 0; i < 2; i++) {
+               both[i] = new BufferedImage(300, 400, BufferedImage.TYPE_INT_ARGB);
+               Graphics2D to = both[i].createGraphics();
+               to.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+               to.scale(k, k);
+               int x1 = mirrored ? 120 : 20;
+               int x2 = mirrored ? 20 : 120;
+               if (i == 0) {
+                  to.drawImage(img, x1, 20, x2, 180, 5, 10, 85, 150, null);
+               } else {
+                  dev.ossphone.camera.Scaler.draw(to, img, x1, 20, x2, 180, 5, 10, 85, 150);
+               }
+
+               check("it leaves the drawing as it was", to.getTransform().getScaleX() == k);
+               to.dispose();
+            }
+
+            long sum = 0L;
+            for (int y = 0; y < 400; y++) {
+               for (int x = 0; x < 300; x++) {
+                  int a = both[0].getRGB(x, y);
+                  int b = both[1].getRGB(x, y);
+                  sum += Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255));
+               }
+            }
+
+            worst = Math.max(worst, sum / (100.0 * 160.0 * k * k * 3.0));
+         }
+      }
+
+      check("a picture in another size looks the same: off by " + worst, worst < 2.0);
    }
 }

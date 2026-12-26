@@ -24,6 +24,10 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -89,6 +93,37 @@ public final class Identity {
 
    private static final int MOST_BEFORE = 6;
 
+   /**
+    * A new key in place of this one, which signs for it: for when another device has had a copy and should not any more.
+    * Friends take the new one over at the next link, and from then on the old one is a stranger's.
+    */
+   Identity renew(Path file, Path common, UUID account) throws Exception {
+      KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+      Identity one = new Identity(pair.getPrivate(), Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()));
+      JsonObject o = new JsonObject();
+      o.addProperty("pub", this.publicKey);
+      o.addProperty("sig", this.signText(handOver(this.publicKey, one.publicKey)));
+      one.before.add(o);
+      // Friends who were away meanwhile know one from before that: it signed for this one, and this one for the next.
+      for (JsonElement e : this.before) {
+         if (one.before.size() < MOST_BEFORE) {
+            one.before.add(e);
+         }
+      }
+
+      try (FileChannel c = FileChannel.open(common.resolve("keys.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock lock = c.lock()) {
+         one.save(common.resolve(account + ".json"));
+         one.save(file);
+      }
+
+      return one;
+   }
+
+   /** For the player's own phone, over the link that was paired (see {@link Remote}): the key itself. */
+   String secret() {
+      return Base64.getEncoder().encodeToString(this.secret.getEncoded());
+   }
+
    private static String handOver(String from, String to) {
       return "ossphone-newkey|" + from + "|" + to;
    }
@@ -104,11 +139,33 @@ public final class Identity {
          return false;
       }
 
-      int n = 0;
+      List<String[]> was = new ArrayList<>();
       for (JsonElement e : greeting.getAsJsonArray("was")) {
-         if (n++ < MOST_BEFORE && e.isJsonObject() && e.getAsJsonObject().has("pub") && e.getAsJsonObject().has("sig")
-            && known.equals(e.getAsJsonObject().get("pub").getAsString()) && verifyText(known, e.getAsJsonObject().get("sig").getAsString(), handOver(known, now))) {
-            return true;
+         if (was.size() < MOST_BEFORE && e.isJsonObject() && e.getAsJsonObject().has("pub") && e.getAsJsonObject().has("sig")) {
+            was.add(new String[]{e.getAsJsonObject().get("pub").getAsString(), e.getAsJsonObject().get("sig").getAsString()});
+         }
+      }
+
+      // From the one we know to the next, and so on: each was signed for by the one before it.
+      Set<String> reached = new HashSet<>();
+      reached.add(known);
+      for (boolean more = true; more; ) {
+         more = false;
+         for (String[] w : was) {
+            if (!reached.contains(w[0])) {
+               continue;
+            }
+
+            if (verifyText(w[0], w[1], handOver(w[0], now))) {
+               return true;
+            }
+
+            for (String[] next : was) {
+               if (!reached.contains(next[0]) && verifyText(w[0], w[1], handOver(w[0], next[0]))) {
+                  reached.add(next[0]);
+                  more = true;
+               }
+            }
          }
       }
 

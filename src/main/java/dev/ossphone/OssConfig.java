@@ -29,12 +29,18 @@ public final class OssConfig {
    private int font = 0;
    /** Where calls and messages show: 0 = on the phone, 1 = on the game's own screen. */
    private int alerts = 0;
-   /** Who sees the phone in the player's hand: 0 = friends, 1 = everyone near, 2 = nobody (Air.Shown). */
+   /** Up to 0.7.5, where 0 (friends) was what everybody had who never chose. Only "nobody" is still taken from it. */
    private int shownTo = 0;
+   /** Who sees the phone in the player's hand: 0 = friends, 1 = everyone near, 2 = nobody (Air.Shown); null: not chosen. */
+   private Integer handSeenBy;
    public static final int RING = 0;
    public static final int VIBRATE = 1;
    public static final int SILENT = 2;
    private int soundMode = RING;
+   /** The language of the menus (os/Lang), empty: the one Minecraft is in. */
+   private String language = "";
+   /** The key to hang up was looked at: it has one, or the player wants none. */
+   private boolean hangUpKeyGiven;
    /** The apps' colors: 0 = light, 1 = dark, 2 = dark at night in the game. */
    private int look = 0;
    /** Do Not Disturb: 0 = off, 1 = on, 2 = during fights (game/Quiet). */
@@ -101,7 +107,7 @@ public final class OssConfig {
    /** App ids on the home screen; null means the default set (everything except TikTok). */
    private java.util.List<String> installed;
    /** Apps that come with the phone; the rest are installed from the App Store. */
-   public static final java.util.List<String> DEFAULT_APPS = java.util.List.of("weather", "maps", "notes", "calculator", "air");
+   public static final java.util.List<String> DEFAULT_APPS = java.util.List.of("weather", "maps", "notes", "calculator", "translate", "air");
 
    public static OssConfig get() {
       if (instance == null) {
@@ -197,6 +203,26 @@ public final class OssConfig {
       this.hand = hand;
       this.leftHand = null;
       this.save();
+   }
+
+   public String language() {
+      return this.language == null ? "" : this.language;
+   }
+
+   public void setLanguage(String code) {
+      this.language = code;
+      this.save();
+   }
+
+   /** Once, and never again. */
+   public boolean firstHangUpKey() {
+      boolean first = !this.hangUpKeyGiven;
+      if (first) {
+         this.hangUpKeyGiven = true;
+         this.save();
+      }
+
+      return first;
    }
 
    public int soundMode() {
@@ -346,11 +372,15 @@ public final class OssConfig {
    }
 
    public int shownTo() {
-      return this.shownTo >= 0 && this.shownTo <= 2 ? this.shownTo : 0;
+      if (this.handSeenBy == null) {
+         return this.shownTo == 2 ? 2 : 1;
+      }
+
+      return this.handSeenBy >= 0 && this.handSeenBy <= 2 ? this.handSeenBy : 0;
    }
 
    public void setShownTo(int who) {
-      this.shownTo = who;
+      this.handSeenBy = who;
       this.save();
    }
 

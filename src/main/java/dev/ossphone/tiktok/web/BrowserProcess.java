@@ -51,10 +51,14 @@ final class BrowserProcess {
 	}
 
 	/** Headless with a DevTools port; the tree never outlives this JVM. */
-	static BrowserProcess launchHeadless(Path executable, Path profile, List<String> extraArgs) throws IOException {
+	static BrowserProcess launchHeadless(Path executable, Path profile, List<String> extraArgs, boolean components) throws IOException {
 		Files.createDirectories(profile);
 		Files.deleteIfExists(profile.resolve("DevToolsActivePort"));
-		return launch(executable, headlessArgs(Os.current(), profile, extraArgs), true);
+		List<String> args = headlessArgs(Os.current(), profile, extraArgs);
+		if (components) {
+			args.remove("--disable-component-update");
+		}
+		return launch(executable, args, true);
 	}
 
 	/** An ordinary browser window. It survives this JVM so that a game crash can not cost the user their session. */

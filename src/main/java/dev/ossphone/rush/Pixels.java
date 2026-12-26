@@ -98,6 +98,20 @@ public final class Pixels {
 
    /** @param k the size of one dot; capitals are 7 dots high */
    public float width(Graphics2D g, String text, float k) {
+      String other = dev.ossphone.os.Lang.t(text);
+      if (other != text) {
+         return dev.ossphone.os.Ui.width(g, this.smooth(g, text, other, k), other);
+      }
+
+      return this.dots(g, text, k);
+   }
+
+   /** The game's dots only know English letters: a text in another language is drawn with the phone's own, as wide at most. */
+   private Font smooth(Graphics2D g, String english, String other, float k) {
+      return dev.ossphone.os.Ui.smaller(g, this.plain.apply(k * 7.6F), other, this.dots(g, english, k) * 1.15F + 10.0F);
+   }
+
+   private float dots(Graphics2D g, String text, float k) {
       if (this.sheet == null) {
          return g.getFontMetrics(this.plain.apply(k * 8.4F)).stringWidth(text);
       }
@@ -111,6 +125,12 @@ public final class Pixels {
    }
 
    public void text(Graphics2D g, String text, float x, float y, float k, Color color) {
+      String other = dev.ossphone.os.Lang.t(text);
+      if (other != text) {
+         dev.ossphone.os.Ui.text(g, this.smooth(g, text, other, k), color, other, x, y + k * 6.6F);
+         return;
+      }
+
       if (this.sheet == null) {
          g.setFont(this.plain.apply(k * 8.4F));
          g.setColor(color);

@@ -390,6 +390,48 @@ public final class PhoneRenderer {
       return new Vector2f(-1000.0F, -1000.0F);
    }
 
+   private static volatile boolean watched;
+
+   /** The app on a real phone shows the screen. */
+   public static boolean watched() {
+      return watched;
+   }
+
+   /** Client thread. {@code to} gets each new picture, ARGB; null: nobody watches any more. */
+   public static void watch(Watching to, java.util.function.IntSupplier rate, java.util.function.Consumer<PhoneOS> before) {
+      watched = to != null;
+      if (to != null) {
+         OS.out(true);
+         CANVAS.watch(OS, new ScreenCanvas.Watcher() {
+            @Override
+            public boolean on() {
+               return watched;
+            }
+
+            @Override
+            public void before(PhoneOS os) {
+               before.accept(os);
+            }
+
+            @Override
+            public int rate() {
+               return rate.getAsInt();
+            }
+
+            @Override
+            public void picture(int[] argb, int w, int h) {
+               to.picture(argb, w, h);
+            }
+         });
+      } else if (!STATE.held()) {
+         OS.out(false);
+      }
+   }
+
+   public interface Watching {
+      void picture(int[] argb, int w, int h);
+   }
+
    private static float lerp(float t, float a, float b) {
       return a + (b - a) * t;
    }
@@ -408,7 +450,10 @@ public final class PhoneRenderer {
 
       public void raise() {
          if (!this.held) {
-            OS.post(OS::lock);
+            if (!watched()) {
+               OS.post(OS::lock);
+            }
+
             OS.out(true);
          }
 
@@ -417,7 +462,7 @@ public final class PhoneRenderer {
       }
 
       public void putAway() {
-         if (this.held) {
+         if (this.held && !watched()) {
             OS.out(false);
          }
 

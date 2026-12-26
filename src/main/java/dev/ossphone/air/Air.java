@@ -41,8 +41,12 @@ public final class Air {
    /** Pictures of one's own on a case: asked for, and given to one player, at most this often. */
    private static final long WANT_GAP_MS = 12_000L;
    private static final long GIVE_GAP_MS = 1_500L;
-   /** Who has no phone is not told about ours for this long. */
+   /**
+    * Who has no phone is not told about ours for this long. At first much shorter: two who meet or join at the same time are
+    * not both on the network at once, and would not see each other's phone for half a minute.
+    */
    private static final long NOBODY_MS = 30_000L;
+   private static final long NOBODY_FIRST_MS = 2_000L;
    private static final int MAX_OFFERS = 5;
 
    /** Who may see this phone. */
@@ -182,9 +186,15 @@ public final class Air {
       long gaveAt;
       long toldAt;
       long nobodyAt;
+      int nobodies;
 
       Person(String air) {
          this.air = air;
+      }
+
+      /** Not there a moment ago: not asked again yet. */
+      boolean silent(long now) {
+         return this.nobodies > 0 && now - this.nobodyAt <= Math.min(NOBODY_MS, NOBODY_FIRST_MS << Math.min(4, this.nobodies - 1));
       }
    }
 
@@ -278,6 +288,10 @@ public final class Air {
          }
       }
 
+      if (this.online && scene.phoneOut() && this.host.shown() == Shown.FRIENDS) {
+         this.greetFriends(now);
+      }
+
       if (this.online) {
          this.showHand(scene.phoneOut() ? scene.phone() : null, now);
       }
@@ -292,7 +306,7 @@ public final class Air {
       for (Person p : this.people.values()) {
          Held theirs = to == Shown.EVERYONE || to == Shown.FRIENDS && this.known(p) ? phone : null;
          boolean news = !java.util.Objects.equals(theirs, p.told);
-         if ((news ? now - p.toldAt > HOLD_GAP_MS : theirs != null && now - p.toldAt > GREET_MS) && now - p.nobodyAt > NOBODY_MS) {
+         if ((news ? now - p.toldAt > HOLD_GAP_MS : theirs != null && now - p.toldAt > GREET_MS) && !p.silent(now)) {
             JsonObject o = body("hold");
             o.addProperty("n", now);
             if (theirs != null) {
@@ -312,6 +326,22 @@ public final class Air {
             if (++told >= GREETINGS_AT_ONCE) {
                return;
             }
+         }
+      }
+   }
+
+   /**
+    * On a server that does not check accounts its ids say nothing about who is a friend, and two who only show their phone to
+    * friends would wait for each other's first word for ever. So whoever goes by a friend's name is greeted: the answer has to
+    * be signed with the key we know before they are told anything about the phone.
+    */
+   private void greetFriends(long now) {
+      int greeted = 0;
+      for (Person p : this.people.values()) {
+         if (p.key == null && p.near.id().version() != 4 && now - p.greetedAt > (p.nobodies > 0 ? NOBODY_FIRST_MS : GREET_MS) && !p.silent(now)
+            && greeted < GREETINGS_AT_ONCE && this.host.store().contacts().stream().anyMatch(c -> c.key != null && c.name != null && c.name.equalsIgnoreCase(p.near.name()))) {
+            greeted++;
+            this.greet(p, now);
          }
       }
    }
@@ -537,6 +567,7 @@ public final class Air {
                Person p = o.has("from") ? this.people.get(o.get("from").getAsString()) : null;
                if (p != null) {
                   p.nobodyAt = System.currentTimeMillis();
+                  p.nobodies++;
                   p.told = null;
                }
             }
@@ -572,6 +603,7 @@ public final class Air {
             return;
          }
 
+         p.nobodies = 0;
          this.handle(p, b, b.get("k").getAsString(), now);
       } catch (RuntimeException e) {
          Comms.LOGGER.debug("OSS Phone: bad note from {}", from, e);

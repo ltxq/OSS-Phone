@@ -17,9 +17,8 @@ import net.minecraft.world.level.biome.Biome;
 
 /** The phone's view of the running game: weather, the ground for Maps, and the camera. */
 public final class GameDevice implements Device {
-   private volatile BufferedImage view;
+   private volatile dev.ossphone.camera.Shot view;
    private long viewRequested;
-   private volatile boolean viewPending;
    // Photo: hide the phone and HUD, wait for clean frames, then grab.
    private int photoStage;
    private boolean hudWasHidden;
@@ -262,10 +261,11 @@ public final class GameDevice implements Device {
    private volatile boolean viewWanted;
    private volatile float viewZoom = 1.0F;
    private volatile long cameraAppAt;
-   private volatile java.util.function.ObjLongConsumer<BufferedImage> film;
-   private final java.util.concurrent.atomic.AtomicInteger filming = new java.util.concurrent.atomic.AtomicInteger();
-   private long filmDue;
-   private volatile int filmHeight;
+   private volatile Film film;
+   private final dev.ossphone.camera.Beat filmBeat = new dev.ossphone.camera.Beat();
+   private final dev.ossphone.camera.Beat viewBeat = new dev.ossphone.camera.Beat();
+   /** Pictures of the view on their way back from the graphics card. */
+   private final java.util.concurrent.atomic.AtomicInteger viewing = new java.util.concurrent.atomic.AtomicInteger();
    private volatile Consumer<BufferedImage> snap;
 
    public GameDevice() {
@@ -274,8 +274,21 @@ public final class GameDevice implements Device {
 
    @Override
    public BufferedImage viewfinder() {
+      dev.ossphone.camera.Shot s = this.viewShot();
+      return s == null ? null : s.image();
+   }
+
+   @Override
+   public dev.ossphone.camera.Shot viewShot() {
       this.viewWanted = true;
       return this.view;
+   }
+
+   /** One that comes late does not take the place of a newer one. */
+   private synchronized void seen(BufferedImage image, long at) {
+      if (this.view == null || at > this.view.at()) {
+         this.view = new dev.ossphone.camera.Shot(image, at);
+      }
    }
 
    @Override
@@ -301,9 +314,7 @@ public final class GameDevice implements Device {
    }
 
    @Override
-   public void film(java.util.function.ObjLongConsumer<BufferedImage> to, int height) {
-      this.filming.set(0);
-      this.filmHeight = height;
+   public void film(Film to) {
       this.film = to;
    }
 
@@ -312,8 +323,8 @@ public final class GameDevice implements Device {
       dev.ossphone.comms.Comms.get().sendPicture();
       long now = System.currentTimeMillis();
       // A copy that never came back (should not happen) must not stop the preview for good.
-      if (this.viewPending && now - this.viewRequested > 1500L) {
-         this.viewPending = false;
+      if (this.viewing.get() > 0 && now - this.viewRequested > 1500L) {
+         this.viewing.set(0);
       }
 
       if (this.photoStage != 0) {
@@ -327,44 +338,49 @@ public final class GameDevice implements Device {
             Lens.grab(Integer.MAX_VALUE, one);
          }
 
-         java.util.function.ObjLongConsumer<BufferedImage> to = this.film;
+         long nano = System.nanoTime();
+         Film to = this.film;
          boolean app = now - this.cameraAppAt < 500L;
          dev.ossphone.comms.Comms comms = dev.ossphone.comms.Comms.get();
-         // The back camera of a call is as smooth as its quality says.
-         long gap = app ? 48L : 80L;
-         if (!app && comms.cameraOn()) {
-            // Behind the front camera it is only a blur.
-            gap = comms.frontCamera() ? 400L : dev.ossphone.comms.VideoQuality.now().gap();
+         if (to != null) {
+            long at = this.filmBeat.due(nano, to.fps());
+            Consumer<BufferedImage> taker = at < 0L ? null : to.next(at, this.filmBeat.pace());
+            if (taker != null) {
+               float zoom = app ? this.viewZoom : 1.0F;
+               Consumer<BufferedImage> both = image -> {
+                  this.seen(image, at);
+                  taker.accept(image);
+               };
+               if (zoom == 1.0F && Lens.wideEnough((float)to.width() / to.height())) {
+                  Lens.middle(to.width(), to.height(), both);
+               } else {
+                  Lens.grab(Math.round(Math.max(to.height(), 960) * zoom), both);
+               }
+            }
+         } else {
+            this.filmBeat.restart();
          }
 
-         if (to != null) {
-            // Evenly, 24 times a second; the next one does not wait until the last has come back.
-            if (now >= this.filmDue && this.filming.get() < 4) {
-               this.filmDue = Math.max(this.filmDue + 41L, now - 20L);
+         // What is filmed is seen as well; only a time-lapse is much too slow for that.
+         if (this.viewWanted && (to == null || to.fps() < 10)) {
+            // The back camera of a call is as smooth as its quality says; behind the front camera it is only a blur.
+            boolean call = !app && comms.cameraOn();
+            double fps = app ? (this.viewBeat.pace() > 85.0 ? 60.0 : 30.0) : !call ? 12.0 : comms.frontCamera() ? 10.0 : dev.ossphone.comms.VideoQuality.now().fps;
+            long at = this.viewBeat.due(nano, fps);
+            if (at >= 0L && this.viewing.get() < 4) {
                this.viewWanted = false;
-               this.filming.incrementAndGet();
-               Lens.grab(Math.round(this.filmHeight * (app ? this.viewZoom : 1.0F)), image -> {
-                  this.view = image;
-                  try {
-                     to.accept(image, now);
-                  } finally {
-                     this.filming.decrementAndGet();
-                  }
-               });
-            }
-         } else if (this.viewWanted && !this.viewPending && now - this.viewRequested >= gap - 8L) {
-            this.viewWanted = false;
-            this.viewRequested = Math.max(this.viewRequested + gap, now - 8L);
-            this.viewPending = true;
-            // 720 pixels tall is as sharp as the camera needs it; a zoomed view or a video takes more.
-            Consumer<BufferedImage> keep = image -> {
-               this.view = image;
-               this.viewPending = false;
-            };
-            if (comms.cameraOn() && !app) {
-               Lens.upright(comms.viewHeight(), keep);
-            } else {
-               Lens.grab(app ? Math.max(720, Math.round(720.0F * this.viewZoom)) : 720, keep);
+               this.viewRequested = now;
+               this.viewing.incrementAndGet();
+               // 720 pixels tall is as sharp as the camera needs it; a zoomed view takes more.
+               Consumer<BufferedImage> keep = image -> {
+                  this.seen(image, at);
+                  this.viewing.updateAndGet(n -> Math.max(0, n - 1));
+               };
+               if (call) {
+                  Lens.upright(comms.viewHeight(), keep);
+               } else {
+                  Lens.grab(app ? Math.max(720, Math.round(720.0F * this.viewZoom)) : 720, keep);
+               }
             }
          }
       } catch (RuntimeException e) {
@@ -373,7 +389,7 @@ public final class GameDevice implements Device {
             OssPhone.LOGGER.warn("Camera preview capture failed", e);
          }
 
-         this.viewPending = false;
+         this.viewing.set(0);
       }
    }
 
@@ -843,5 +859,10 @@ public final class GameDevice implements Device {
    @Override
    public void copy(String text) {
       inGame(() -> mc().keyboardHandler.setClipboard(text));
+   }
+
+   @Override
+   public void openLink(String url) {
+      inGame(() -> dev.ossphone.mc.Mc.openLink(url));
    }
 }

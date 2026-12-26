@@ -321,7 +321,7 @@ public final class WebEngine implements AutoCloseable {
 		LOGGER.info("Starting {} headless", browser.kind().label);
 		BrowserProcess started;
 		try {
-			started = BrowserProcess.launchHeadless(browser.path(), profile, options.extraArgs());
+			started = BrowserProcess.launchHeadless(browser.path(), profile, options.extraArgs(), options.components());
 		} catch (IOException e) {
 			LOGGER.warn("Could not start {}", browser.kind().label, e);
 			launchFailed(null, browser, message(e));

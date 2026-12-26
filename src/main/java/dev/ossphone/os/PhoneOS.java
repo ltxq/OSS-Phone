@@ -112,6 +112,7 @@ public final class PhoneOS {
       this.add("calendar", "Calendar", new CalendarApp(), false);
       this.add("notes", "Notes", new NotesApp(), true);
       this.add("calculator", "Calculator", new CalculatorApp(), true);
+      this.add("translate", "Translate", new dev.ossphone.os.apps.TranslateApp(), true);
       this.add("phone", "Phone", new dev.ossphone.os.apps.PhoneCallApp(), false);
       this.add("contacts", "Contacts", new dev.ossphone.os.apps.PhoneCallApp(true), false);
       this.add("messages", "Messages", new dev.ossphone.os.apps.MessagesApp(), false);
@@ -293,7 +294,7 @@ public final class PhoneOS {
                this.renderLandscape(g, shown, mx, my);
                return;
             } else if (fullApp) {
-               shown.app().render(g, mx, my, this);
+               this.app(shown, g, mx, my);
             } else {
                this.drawAppWindow(g, shown, t, scale);
             }
@@ -332,7 +333,7 @@ public final class PhoneOS {
       this.renderingLandscape = true;
 
       try {
-         shown.app().render(g, H - my, mx, this);
+         this.app(shown, g, H - my, mx);
       } finally {
          this.renderingLandscape = false;
       }
@@ -657,7 +658,7 @@ public final class PhoneOS {
       Graphics2D g = layerGraphics(img, scale);
       g.setColor(Ui.PAGE);
       g.fillRect(0, 0, W, H);
-      e.app().render(g, -1000.0F, -1000.0F, this);
+      this.app(e, g, -1000.0F, -1000.0F);
       g.dispose();
       return img;
    }
@@ -825,7 +826,22 @@ public final class PhoneOS {
       return areaW > W ? 16.0F : BANNER_Y;
    }
 
+   /** The apps that show what people wrote. */
+   private static final java.util.Set<String> WRITTEN = java.util.Set.of("messages", "notes", "music", "metube", "browser", "translate", "calendar", "phone");
+
+   private void app(AppEntry e, Graphics2D g, float mx, float my) {
+      if (WRITTEN.contains(e.id)) {
+         Lang.written(() -> e.app().render(g, mx, my, this));
+      } else {
+         e.app().render(g, mx, my, this);
+      }
+   }
+
    private void drawBanner(Graphics2D g, float areaW) {
+      Lang.written(() -> this.banner(g, areaW));
+   }
+
+   private void banner(Graphics2D g, float areaW) {
       float drop = this.bannerDrop(System.nanoTime());
       Note note = this.banner;
       if (note != null && drop > 0.0F) {
@@ -1753,7 +1769,7 @@ public final class PhoneOS {
       if (e != null && e.optional) {
          m.red("Remove App", Icons.TRASH, () -> {
             this.setInstalled(e.id, false);
-            this.undo(e.name() + " removed", () -> this.setInstalled(e.id, true));
+            this.undo(Lang.f("{} removed", Lang.t(e.name())), () -> this.setInstalled(e.id, true));
          });
       }
 
@@ -2282,6 +2298,12 @@ public final class PhoneOS {
       return this.callScreen.showsFriend();
    }
 
+   /** Pictures that come by a clock of their own are on the screen: it looks for them more often. */
+   public boolean moving() {
+      AppEntry o = this.open;
+      return this.showsFriend() || o != null && o.app().moving();
+   }
+
    public synchronized int stateHash() {
       this.takeMotion();
       long now = System.nanoTime();
@@ -2407,7 +2429,8 @@ public final class PhoneOS {
 
       /** Changes when the letters do. */
       public int revision() {
-         return PixelFont.revision();
+         // The language too: whatever keeps a finished picture of some text asks here.
+         return PixelFont.revision() * 31 + Lang.changes();
       }
 
       /** Minecraft's letters if they are chosen and ready, or else null. */

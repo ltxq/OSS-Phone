@@ -63,10 +63,17 @@ public class ServerTest extends TalkTest {
       mc.getSingleplayerServer().setUsesAuthentication(false);
       for (Method m : mc.getSingleplayerServer().getClass().getMethods()) {
          Class<?>[] p = m.getParameterTypes();
-         if (m.getName().equals("publishServer") && p.length == 3) {
+         if (m.getName().equals("publishServer") && (p.length == 3 || p.length == 4)) {
             try {
                Object[] all = p[0].getEnumConstants();
-               m.invoke(mc.getSingleplayerServer(), all[all.length - 1], true, 25599);
+               Object scope = all[all.length - 1];
+               if (p.length == 4) {
+                  // 26.2 also asks for the game mode.
+                  m.invoke(mc.getSingleplayerServer(), scope, mc.getSingleplayerServer().getDefaultGameType(), true, 25599);
+               } else {
+                  m.invoke(mc.getSingleplayerServer(), scope, true, 25599);
+               }
+
                OssPhone.LOGGER.info("[PHONETEST] open to others: {} of {}", all[all.length - 1], List.of(all));
                return;
             } catch (ReflectiveOperationException e) {

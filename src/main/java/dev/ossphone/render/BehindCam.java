@@ -90,7 +90,7 @@ public final class BehindCam {
 
       // Never more than a small part of the game's time, however slow the computer.
       long cost = (System.nanoTime() - began) / 1_000_000L;
-      next = now + Math.max(still ? 400L : mc.getFps() < 45 ? 250L : 120L, cost * 14L);
+      next = now + Math.max(still ? 400L : mc.getFps() < 45 ? 250L : mc.getFps() < 90 ? 120L : 60L, cost * 14L);
    }
 
    private static void draw(Minecraft mc, LocalPlayer p) {

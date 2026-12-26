@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.air.Air;
 import dev.ossphone.air.AirItem;
 import dev.ossphone.comms.Comms;
@@ -274,7 +275,7 @@ public final class AirApp implements PhoneApp {
    private void me(Graphics2D g, PhoneOS os, Air.Mode mode) {
       String name = Device.get().world().player();
       PhoneCallApp.avatar(g, os, name, PhoneOS.W * 0.5F, 972.0F, 26.0F);
-      Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, mode == Air.Mode.OFF ? "Hidden" : "You are seen as " + name, PhoneOS.W * 0.5F, 1022.0F);
+      Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, mode == Air.Mode.OFF ? "Hidden" : Lang.f("You are seen as {}", name), PhoneOS.W * 0.5F, 1022.0F);
    }
 
    /** The last thing sent or received, above the bottom. */
@@ -294,7 +295,7 @@ public final class AirApp implements PhoneApp {
       String state = switch (m.stage) {
          case OFFERED -> "Waiting for them to accept";
          case MOVING -> m.part <= 0.0F ? "Connecting…" : (m.out ? "Sending " : "Receiving ") + Math.round(m.part * 100.0F) + "%";
-         case DONE -> m.out ? "Sent" : "Saved in " + appName(m.kind);
+         case DONE -> m.out ? "Sent" : Lang.f("Saved in {}", Lang.t(appName(m.kind)));
          case DECLINED -> "Declined";
          case FAILED -> m.why;
       };
@@ -467,7 +468,7 @@ public final class AirApp implements PhoneApp {
    private void picker(Graphics2D g, PhoneOS os, Air air) {
       float top = 150.0F;
       this.panel(g, top, () -> this.picking = null);
-      Ui.text(g, os.fonts.bold(26.0F), Ui.LABEL, "Share " + this.picking.words, Ui.MARGIN, top + 58.0F);
+      Ui.text(g, os.fonts.bold(26.0F), Ui.LABEL, Lang.f("Share {}", Lang.t(this.picking.words)), Ui.MARGIN, top + 58.0F);
       Ui.right(g, os.fonts.semibold(20.0F), Ui.BLUE, "Cancel", PhoneOS.W - Ui.MARGIN, top + 56.0F);
       this.hits.add(PhoneOS.W - 120.0F, top + 14.0F, 120.0F, 66.0F, () -> this.picking = null);
       float listTop = top + 84.0F;
@@ -548,7 +549,7 @@ public final class AirApp implements PhoneApp {
       // The oldest first; new ones wait their turn.
       Air.Move m = air.moves().reversed().stream().filter(o -> !o.out && o.stage == Air.Stage.OFFERED).findFirst().orElse(null);
       if (m != null) {
-         float y = this.question(g, os, m.name, "would like to share " + m.kind.words, 330.0F);
+         float y = this.question(g, os, m.name, Lang.f("would like to share {}", Lang.t(m.kind.words)), 330.0F);
          // What a stranger wrote stays unread until it is accepted.
          Font f = os.fonts.thaiBold(18.0F);
          String size = m.size < 1024 ? m.size + " bytes" : (m.size < 1 << 20 ? m.size / 1024 + " KB" : String.format(Locale.ENGLISH, "%.1f MB", m.size / 1048576.0));

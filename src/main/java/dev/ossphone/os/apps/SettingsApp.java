@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
@@ -28,6 +29,7 @@ public final class SettingsApp implements PhoneApp {
    private final HoldPage holdPage = new HoldPage(this.hits);
    private final AnglePage anglePage = new AnglePage(this.hits);
    private final SoundsPage soundsPage = new SoundsPage(this.hits);
+   private final RemotePage remotePage = new RemotePage(this.hits);
    private String page = "main";
 
    private static OssConfig cfg() {
@@ -66,10 +68,15 @@ public final class SettingsApp implements PhoneApp {
             this.header(g, os, "Video Call Angle");
             this.anglePage.render(g, os);
          }
+         case "remote" -> {
+            this.header(g, os, "Real Phone");
+            this.remotePage.render(g, os);
+         }
          case "wallpaper" -> this.wallpaperPage(g, os);
          case "quality" -> this.videoPage(g, os);
          case "icons" -> this.iconsPage(g, os);
          case "font" -> this.fontPage(g, os);
+         case "language" -> this.languagePage(g, os);
          case "alerts" -> this.alertsPage(g, os);
          case "sounds" -> {
             Ui.back(g, os, this.soundsPage.backTo(), Ui.BLUE);
@@ -85,7 +92,7 @@ public final class SettingsApp implements PhoneApp {
    // ------------------------------------------------------------ first page and search
 
    /** The rows of the first page, card by card. */
-   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"about"}};
+   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font", "language"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"remote"}, {"about"}};
    private static final String[] LOOK = {"Light", "Dark", "Automatic"};
    private static final String[] QUIET = {"Off", "On", "In Fights"};
    private float mainScroll;
@@ -107,9 +114,11 @@ public final class SettingsApp implements PhoneApp {
          case "hand" -> new String[]{"Off Hand", "Right", "Left"}[safe(() -> cfg().hand(), 0)];
          case "position" -> HoldPage.summary();
          case "angle" -> AnglePage.summary();
+         case "remote" -> RemotePage.summary();
          case "wallpaper" -> cfg().customWallpaper(false) ? "Photo" : Wallpapers.NAMES[cfg().wallpaper()];
          case "icons" -> AppIcons.pack().label;
          case "font" -> FONT[safe(() -> cfg().font(), 0)];
+         case "language" -> cfg().language().isEmpty() ? "Automatic" : language(cfg().language());
          case "quiet" -> QUIET[cfg().quiet()];
          case "alerts" -> ALERTS[cfg().alerts()];
          case "sounds" -> SoundsPage.summary();
@@ -129,6 +138,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Wallpaper", "background picture photo lock home screen \u0e27\u0e2d\u0e25\u0e40\u0e1b\u0e40\u0e1b\u0e2d\u0e23\u0e4c \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07 \u0e23\u0e39\u0e1b", "wallpaper", null),
       new Find("App Icons", "glass craft neon pack \u0e44\u0e2d\u0e04\u0e2d\u0e19", "icons", null),
       new Find("Font", "letters text minecraft \u0e1f\u0e2d\u0e19\u0e15\u0e4c \u0e15\u0e31\u0e27\u0e2d\u0e31\u0e01\u0e29\u0e23", "font", null),
+      new Find("Language", "\u0e20\u0e32\u0e29\u0e32 \u0e44\u0e17\u0e22 \u0e41\u0e1b\u0e25 \u044f\u0437\u044b\u043a idioma lingua sprache langue \u8a00\u8a9e english thai russian spanish portuguese german french japanese translate menu", "language", null),
       new Find("Hold Phone In", "hand left right \u0e21\u0e37\u0e2d \u0e16\u0e37\u0e2d", "hand", null),
       new Find("Who Sees My Phone", "friends everyone nobody privacy others \u0e04\u0e19\u0e2d\u0e37\u0e48\u0e19\u0e40\u0e2b\u0e47\u0e19 \u0e04\u0e27\u0e32\u0e21\u0e40\u0e1b\u0e47\u0e19\u0e2a\u0e48\u0e27\u0e19\u0e15\u0e31\u0e27", "hand", null),
       new Find("Phone Position", "tilt lean size move sideways upright \u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07 \u0e40\u0e2d\u0e35\u0e22\u0e07 \u0e02\u0e19\u0e32\u0e14", "position", null),
@@ -148,6 +158,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Video Quality", "calls toktok low medium high \u0e04\u0e38\u0e13\u0e20\u0e32\u0e1e\u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d \u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d\u0e04\u0e2d\u0e25", "quality", null),
       new Find("Video Call Angle", "facetime selfie front camera arm height distance zoom มุมกล้อง เฟซไทม์ วิดีโอคอล แขน ซูม", "angle", null),
       new Find("Blur Selfie Background", "camera call \u0e40\u0e1a\u0e25\u0e2d \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07", "blur", null),
+      new Find("Real Phone", "remote control android app link pair qr code camera มือถือจริง รีโมต ควบคุม แอป กล้องจริง", "remote", null),
       new Find("About", "version software owner name \u0e40\u0e01\u0e35\u0e48\u0e22\u0e27\u0e01\u0e31\u0e1a \u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e0a\u0e31\u0e19", "about", null)
    };
 
@@ -156,14 +167,14 @@ public final class SettingsApp implements PhoneApp {
       String[] words = typed.strip().toLowerCase(java.util.Locale.ROOT).split("\\s+");
       java.util.List<Find> out = new java.util.ArrayList<>();
       for (Find f : FINDS) {
-         String all = (f.title + " " + f.words).toLowerCase(java.util.Locale.ROOT);
+         String all = (Lang.search(f.title) + " " + f.words).toLowerCase(java.util.Locale.ROOT);
          if (java.util.Arrays.stream(words).allMatch(all::contains)) {
             out.add(f);
          }
       }
 
       out.sort(java.util.Comparator.comparingInt(f -> {
-         String title = f.title.toLowerCase(java.util.Locale.ROOT);
+         String title = Lang.search(f.title);
          return title.startsWith(words[0]) ? 0 : title.contains(words[0]) ? 1 : 2;
       }));
       return out;
@@ -174,11 +185,12 @@ public final class SettingsApp implements PhoneApp {
          case "case" -> Ui.PINK;
          case "headphones" -> Ui.GREEN;
          case "color" -> Ui.ORANGE;
-         case "hand", "angle" -> Ui.BLUE;
+         case "hand", "angle", "remote" -> Ui.BLUE;
          case "position", "alerts" -> Ui.RED;
          case "wallpaper", "blur" -> Ui.TEAL;
          case "look", "icons", "quiet" -> Ui.INDIGO;
          case "font" -> Ui.GREEN;
+         case "language" -> Ui.BLUE;
          case "quality", "sounds" -> Ui.PINK;
          default -> Ui.GRAY;
       };
@@ -195,11 +207,13 @@ public final class SettingsApp implements PhoneApp {
          case "wallpaper" -> Icons.WALLPAPER;
          case "icons" -> Icons.GRID;
          case "font" -> Icons.LETTERS;
+         case "language" -> GLOBE;
          case "quiet" -> MOON;
          case "alerts" -> Icons.ALARM;
          case "sounds" -> Icons.SPEAKER;
          case "quality" -> Icons.VIDEO;
          case "blur" -> Icons.PERSON;
+         case "remote" -> RemotePage.PHONE;
          default -> Icons.INFO;
       };
    }
@@ -319,7 +333,7 @@ public final class SettingsApp implements PhoneApp {
          java.util.List<Find> found = find(this.typed);
          if (found.isEmpty()) {
             Ui.center(g, os.fonts.semibold(23.0F), Ui.LABEL, "No Results", PhoneOS.W * 0.5F, 230.0F);
-            Ui.center(g, os.fonts.thai(18.0F), Ui.SECONDARY, "Nothing in Settings fits \u201c" + Ui.fit(g, os.fonts.thai(18.0F), this.typed.strip(), 180.0F) + "\u201d.", PhoneOS.W * 0.5F, 262.0F);
+            Ui.center(g, os.fonts.thai(18.0F), Ui.SECONDARY, Lang.f("Nothing in Settings fits \u201c{}\u201d.", Ui.fit(g, os.fonts.thai(18.0F), this.typed.strip(), 180.0F)), PhoneOS.W * 0.5F, 262.0F);
          } else {
             int n = Math.min(14, found.size());
             Ui.card(g, FOUND_Y, Ui.ROW * n, Ui.CARD);
@@ -690,6 +704,46 @@ public final class SettingsApp implements PhoneApp {
    }
 
    private static final String[] FONT = {"System", "Minecraft"};
+
+   private static final Icons.Glyph GLOBE = (g, cx, cy, size, c) -> {
+      float r = size * 0.44F;
+      g.setColor(c);
+      g.setStroke(new BasicStroke(size * 0.085F));
+      g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2.0F, r * 2.0F));
+      g.draw(new Ellipse2D.Float(cx - r * 0.45F, cy - r, r * 0.9F, r * 2.0F));
+      g.draw(new java.awt.geom.Line2D.Float(cx - r, cy, cx + r, cy));
+   };
+
+   private static String language(String code) {
+      return Lang.NAMES[Math.max(0, java.util.List.of(Lang.CODES).indexOf(code))];
+   }
+
+   private void languagePage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "Language");
+      String chosen = cfg().language();
+      Ui.card(g, 146.0F, Ui.ROW, Ui.CARD);
+      this.languageRow(g, os, 146.0F, "Same as Minecraft", "", chosen.isEmpty(), false);
+      float y = 146.0F + Ui.ROW + 30.0F;
+      Ui.card(g, y, Ui.ROW * Lang.CODES.length, Ui.CARD);
+      for (int i = 0; i < Lang.CODES.length; i++) {
+         this.languageRow(g, os, y + i * Ui.ROW, Lang.NAMES[i], Lang.CODES[i], Lang.CODES[i].equals(chosen), i < Lang.CODES.length - 1);
+      }
+
+      y += Ui.ROW * Lang.CODES.length + 34.0F;
+      for (String line : Ui.lines(g, os.fonts.regular(17.0F), "For the menus of the phone. Messages, names and web pages stay as they are.", PhoneOS.W - Ui.INSET * 2.0F - 36.0F)) {
+         Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, line, Ui.INSET + 18.0F, y);
+         y += 24.0F;
+      }
+   }
+
+   private void languageRow(Graphics2D g, PhoneOS os, float y, String name, String code, boolean on, boolean line) {
+      Ui.row(g, os, y, null, null, name, null, false, line, false);
+      if (on) {
+         check(g, PhoneOS.W - Ui.INSET - 32.0F, y + Ui.ROW * 0.5F);
+      }
+
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setLanguage(code));
+   }
 
    private void fontPage(Graphics2D g, PhoneOS os) {
       this.header(g, os, "Font");

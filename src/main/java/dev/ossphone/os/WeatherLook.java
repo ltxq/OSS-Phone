@@ -41,11 +41,11 @@ public final class WeatherLook {
    }
 
    public static String label(Device.World w) {
-      return switch (w.condition()) {
+      return Lang.t(switch (w.condition()) {
          case "Thunder" -> "Thunderstorms";
          case "Rain" -> "Rain";
          case "Snow" -> "Snow";
          default -> w.night() ? "Clear" : "Sunny";
-      };
+      });
    }
 }

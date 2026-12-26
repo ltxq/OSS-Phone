@@ -78,6 +78,11 @@ public final class Looks {
 
    public static BufferedImage cut(BufferedImage img, int[] part, int w, int h) {
       BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+      if (img.getType() == BufferedImage.TYPE_INT_RGB && part[0] >= 0 && part[1] >= 0 && part[0] + part[2] <= img.getWidth() && part[1] + part[3] <= img.getHeight()) {
+         Scaler.scale(img, part[0], part[1], part[2], part[3], out, false);
+         return out;
+      }
+
       Graphics2D g = out.createGraphics();
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
       g.drawImage(img, 0, 0, w, h, part[0], part[1], part[0] + part[2], part[1] + part[3], null);

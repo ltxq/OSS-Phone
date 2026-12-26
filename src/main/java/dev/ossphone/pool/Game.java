@@ -1,5 +1,6 @@
 package dev.ossphone.pool;
 
+import dev.ossphone.os.Lang;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -609,7 +610,7 @@ public final class Game {
                this.say("+" + (int)PENALTY + " seconds", FOULS[foul]);
             }
          } else if (this.turn != shooter) {
-            String why = foul == 0 ? "" : FOULS[foul] + (this.hand ? " · ball in hand" : "") + (this.lastGiven > 0 ? " · " + this.lastGiven + " points" : "");
+            String why = foul == 0 ? "" : Lang.t(FOULS[foul]) + (this.hand ? " · " + Lang.t("ball in hand") : "") + (this.lastGiven > 0 ? " · " + Lang.t(this.lastGiven + " points") : "");
             this.say(this.turn == this.me ? "Your turn" : this.name(this.turn) + "'s turn", why);
          }
 
@@ -620,7 +621,7 @@ public final class Game {
       if (before == null && this.group[shooter] != null) {
          this.say(this.name(shooter) + (shooter == this.me ? " play " : " plays ") + (this.group[shooter] == Kind.SOLID ? "solids" : "stripes"), "");
       } else if (this.turn != shooter) {
-         this.say(this.turn == this.me ? "Your turn" : this.name(this.turn) + "'s turn", foul == 0 ? "" : FOULS[foul] + " · ball in hand");
+         this.say(this.turn == this.me ? "Your turn" : this.name(this.turn) + "'s turn", foul == 0 ? "" : Lang.t(FOULS[foul]) + " · " + Lang.t("ball in hand"));
       }
 
       this.lastFoul = foul;

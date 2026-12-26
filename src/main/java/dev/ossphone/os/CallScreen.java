@@ -125,7 +125,7 @@ final class CallScreen {
       Ui.center(g, os.fonts.regular(24.0F), new Color(235, 235, 245, 170), status(c), w / 2, 512.0F);
       this.notice(g, os, c, 556.0F);
       if (c.callState() == Comms.CallState.ACTIVE) {
-         this.playHint(g, os);
+         this.playHint(g, os, 988.0F);
       }
       float by = 860.0F;
       if (c.callState() == Comms.CallState.RINGING) {
@@ -133,17 +133,10 @@ final class CallScreen {
          this.round(g, os, w * 0.73F, by, Ui.GREEN, c.incomingVideo() ? Icons.VIDEO : Icons.HANDSET, "Accept", c::answer);
       } else {
          boolean muted = c.muted();
-         this.toggle(g, os, w * 0.2F, 690.0F, 40.0F, muted, Icons.MIC, muted ? "Unmute" : "Mute", () -> c.setMuted(!c.muted()), false);
-         this.toggle(g, os, w * 0.5F, 690.0F, 40.0F, false, Icons.VIDEO, "Camera", () -> c.setCamera(true), false);
-         float vol = c.volume();
-         this.toggle(g, os, w * 0.8F, 690.0F, 40.0F, vol >= 0.99F, Icons.SPEAKER, "Volume " + Math.round(vol * 100) + "%", () -> nextVolume(c), false);
+         this.toggle(g, os, w * 0.32F, 690.0F, 40.0F, muted, Icons.MIC, muted ? "Unmute" : "Mute", () -> c.setMuted(!c.muted()), false);
+         this.toggle(g, os, w * 0.68F, 690.0F, 40.0F, false, Icons.VIDEO, "Camera", () -> c.setCamera(true), false);
          this.round(g, os, w / 2, by, Ui.RED, Icons.HANDSET_DOWN, "End", c::hangUp);
       }
-   }
-
-   private static void nextVolume(Comms c) {
-      float vol = c.volume();
-      c.setVolume(vol >= 0.99F ? 0.25F : Math.min(1.0F, vol + 0.25F));
    }
 
    private void renderVideo(Graphics2D g, PhoneOS os, Comms c, UUID peer, String name) {
@@ -198,21 +191,20 @@ final class CallScreen {
       Ui.center(g, os.fonts.semibold(34.0F), Color.WHITE, Ui.fit(g, os.fonts.semibold(34.0F), name, textW), tx, 118.0F);
       Ui.center(g, os.fonts.regular(19.0F), new Color(235, 235, 245, 200), status(c), tx, 148.0F);
       this.notice(g, os, c, 190.0F);
-      this.playHint(g, os);
+      this.playHint(g, os, 786.0F);
       if (active && c.cameraOn()) {
          this.quality(g, os, w - PIP_W - 22.0F, 70.0F + PIP_H + 10.0F);
       }
 
-      // Row: Mute, Speaker, Camera, Flip, Message.
+      // Row: Mute, Camera, Flip, Message.
       float rowY = 842.0F;
       float r = 31.0F;
-      float step = w / 5.0F;
+      float step = w / 4.0F;
       boolean muted = c.muted();
       this.toggle(g, os, step * 0.5F, rowY, r, muted, Icons.MIC, "mute", () -> c.setMuted(!c.muted()), false);
-      this.toggle(g, os, step * 1.5F, rowY, r, c.volume() >= 0.99F, Icons.SPEAKER, "speaker", () -> nextVolume(c), false);
-      this.toggle(g, os, step * 2.5F, rowY, r, false, Icons.VIDEO, "camera", () -> c.setCamera(!c.cameraOn()), !c.cameraOn());
-      this.toggle(g, os, step * 3.5F, rowY, r, !c.frontCamera(), Icons.FLIP, "flip", c::flipCamera, false);
-      this.toggle(g, os, step * 4.5F, rowY, r, false, Icons.BUBBLE, "message", () -> {
+      this.toggle(g, os, step * 1.5F, rowY, r, false, Icons.VIDEO, "camera", () -> c.setCamera(!c.cameraOn()), !c.cameraOn());
+      this.toggle(g, os, step * 2.5F, rowY, r, !c.frontCamera(), Icons.FLIP, "flip", c::flipCamera, false);
+      this.toggle(g, os, step * 3.5F, rowY, r, false, Icons.BUBBLE, "message", () -> {
          if (peer != null) {
             dev.ossphone.os.apps.MessagesApp.openThread(peer);
             this.minimize();
@@ -253,15 +245,41 @@ final class CallScreen {
       float sh = h / scale;
       int sx = Math.round((iw - sw) / 2);
       int sy = Math.round((ih - sh) / 2);
-      g.drawImage(img, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), sx, sy, Math.round(sx + sw), Math.round(sy + sh), null);
+      dev.ossphone.camera.Scaler.draw(g, img, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), sx, sy, Math.min(img.getWidth(), Math.round(sx + sw)), Math.min(img.getHeight(), Math.round(sy + sh)));
    }
 
-   /** While playing (phone up, screen not taken): which key brings the mouse back to the phone. */
-   private void playHint(Graphics2D g, PhoneOS os) {
-      if (!dev.ossphone.ui.PhoneUiScreen.isOpen()) {
-         String key = dev.ossphone.game.ScreenAlerts.keyName(dev.ossphone.OssPhone.holdKey);
-         Ui.center(g, os.fonts.regular(16.0F), new Color(235, 235, 245, 210), "Press " + key + " to use the buttons", PhoneOS.W / 2.0F, 780.0F);
+   /**
+    * While playing (phone up, screen not taken) the buttons can be seen but not clicked: which key hangs up, and which one
+    * brings the mouse back to the phone. Large, for the phone is small in the hand.
+    */
+   private void playHint(Graphics2D g, PhoneOS os, float y) {
+      if (dev.ossphone.ui.PhoneUiScreen.isOpen()) {
+         return;
       }
+
+      net.minecraft.client.KeyMapping end = dev.ossphone.OssPhone.hangUpKey;
+      net.minecraft.client.KeyMapping use = dev.ossphone.OssPhone.holdKey;
+      String one = end.isUnbound() ? "" : dev.ossphone.game.ScreenAlerts.keyName(end);
+      String two = use.isUnbound() ? "" : dev.ossphone.game.ScreenAlerts.keyName(use);
+      java.awt.Font f = os.fonts.semibold(23.0F);
+      float half = PhoneOS.W / 2.0F;
+      if (!one.isEmpty() && !two.isEmpty()) {
+         this.key(g, f, one, "Hang up", Ui.RED, half * 0.5F, y);
+         this.key(g, f, two, "Buttons", new Color(255, 255, 255, 60), half * 1.5F, y);
+      } else if (!one.isEmpty() || !two.isEmpty()) {
+         this.key(g, f, one.isEmpty() ? two : one, one.isEmpty() ? "Buttons" : "Hang up", one.isEmpty() ? new Color(255, 255, 255, 60) : Ui.RED, half, y);
+      }
+   }
+
+   /** A key as a small cap, and what it does. */
+   private void key(Graphics2D g, java.awt.Font f, String key, String what, Color cap, float cx, float y) {
+      String shown = Ui.fit(g, f, what, 150.0F);
+      float kw = Math.max(36.0F, Ui.width(g, f, key) + 20.0F);
+      float x = cx - (kw + 10.0F + Ui.width(g, f, shown)) * 0.5F;
+      g.setColor(cap);
+      g.fill(Ui.round(x, y - 26.0F, kw, 36.0F, 10.0F));
+      Ui.center(g, f, Color.WHITE, key, x + kw * 0.5F, y);
+      Ui.text(g, f, Color.WHITE, shown, x + kw + 10.0F, y);
    }
 
    private void avatar(Graphics2D g, PhoneOS os, String name, float cx, float cy, float r) {

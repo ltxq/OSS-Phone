@@ -27,7 +27,7 @@ public final class ScreenCanvas {
    private static final float[] SCALES = new float[]{0.75F, 1.0F, 1.25F, 1.5F, 1.75F, 2.0F};
    private static final int MIP_LEVELS = 4;
    private static final long FRAME_NANOS = 16_000_000L;
-   /** A friend's picture is looked for more often, so that each is up as long as the others. */
+   /** A friend's picture, a video or the camera's view is looked for more often, so that each is up as long as the others. */
    private static final long VIDEO_NANOS = 5_000_000L;
 
    private dev.ossphone.mc.ScreenTexture texture;
@@ -42,6 +42,38 @@ public final class ScreenCanvas {
    private final AtomicReference<Frame> ready = new AtomicReference<>();
    private final AtomicReference<Frame> spare = new AtomicReference<>();
    private Thread worker;
+   /** Whoever else sees the screen: the app on a real phone. It is painted for them while the phone is away, too. */
+   interface Watcher {
+      float SCALE = 1.25F;
+
+      boolean on();
+
+      /** The worker's thread, before each picture: what is done there moves on now. */
+      default void before(PhoneOS os) {
+      }
+
+      /** Pictures a second it can show. */
+      default int rate() {
+         return 60;
+      }
+
+      /** The worker's thread; the pixels are only good until it returns. */
+      void picture(int[] argb, int w, int h);
+   }
+
+   private volatile Watcher watcher;
+   /** Nanoseconds that drawing takes, about. */
+   private double cost;
+
+   void watch(PhoneOS os, Watcher w) {
+      this.watcher = w;
+      if (this.os == null) {
+         this.os = os;
+      }
+
+      this.forced = true;
+      this.startWorker();
+   }
 
    /** Rows that are sent to the graphics card together. Every smaller level has whole rows for them. */
    static final int BAND = 16;
@@ -142,6 +174,9 @@ public final class ScreenCanvas {
       BufferedImage image = null;
       int lastHash = 0;
       float lastScale = 0.0F;
+      // The game has not got the last picture: the phone was away.
+      boolean missed = false;
+      long due = System.nanoTime();
 
       while (true) {
          long start = System.nanoTime();
@@ -159,7 +194,15 @@ public final class ScreenCanvas {
                os.tidy(away);
             }
 
-            if (os == null || away > 250_000_000L) {
+            Watcher eye = this.watcher;
+            boolean watched = eye != null && eye.on();
+            boolean seen = away <= 250_000_000L;
+            if (seen && missed) {
+               missed = false;
+               this.forced = true;
+            }
+
+            if (os == null || !seen && !watched) {
                if (image != null && away > 60_000_000_000L) {
                   image = null;
                   this.letGo();
@@ -169,9 +212,19 @@ public final class ScreenCanvas {
                continue;
             }
 
-            float scale = this.wantedScale;
-            float mx = this.mouseX;
-            float my = this.mouseY;
+            if (watched) {
+               eye.before(os);
+            }
+
+            // Somebody has it in their hand: it must not wait for what the computer does besides.
+            int first = watched ? Thread.NORM_PRIORITY + 1 : Thread.NORM_PRIORITY - 1;
+            if (Thread.currentThread().getPriority() != first) {
+               Thread.currentThread().setPriority(first);
+            }
+
+            float scale = !seen ? Watcher.SCALE : watched ? Math.max(Watcher.SCALE, this.wantedScale) : this.wantedScale;
+            float mx = seen ? this.mouseX : -1000.0F;
+            float my = seen ? this.mouseY : -1000.0F;
             int hash = os.point(mx, my) * 1000003 + os.stateHash();
             if (this.forced || hash != lastHash || scale != lastScale) {
                this.forced = false;
@@ -197,8 +250,18 @@ public final class ScreenCanvas {
                   g.dispose();
                }
 
-               this.finish(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), w, h, scale);
-            } else if (this.owed && image != null && start - this.allAt >= AGAIN_NANOS) {
+               this.cost += (System.nanoTime() - start - this.cost) * 0.05;
+               int[] pixels = ((DataBufferInt)image.getRaster().getDataBuffer()).getData();
+               if (watched) {
+                  eye.picture(pixels, w, h);
+               }
+
+               if (seen) {
+                  this.finish(pixels, w, h, scale);
+               } else {
+                  missed = true;
+               }
+            } else if (seen && this.owed && image != null && start - this.allAt >= AGAIN_NANOS) {
                this.finish(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), image.getWidth(), image.getHeight(), scale);
             }
          } catch (InterruptedException var14) {
@@ -211,9 +274,20 @@ public final class ScreenCanvas {
             this.sleepQuietly(200L);
          }
 
-         long left = (this.os != null && this.os.showsFriend() ? VIDEO_NANOS : FRAME_NANOS) - (System.nanoTime() - start);
-         if (left > 1_000_000L) {
-            this.sleepQuietly(left / 1_000_000L);
+         Watcher eye = this.watcher;
+         long every = this.os != null && this.os.moving() ? VIDEO_NANOS : FRAME_NANOS;
+         if (eye != null && eye.on()) {
+            // As often as the real phone shows a picture, if drawing leaves room for that.
+            long theirs = 1_000_000_000L / Math.max(30, eye.rate());
+            every = Math.min(every, theirs < FRAME_NANOS && this.cost > theirs * 0.6 ? theirs * 2L : theirs);
+         }
+
+         // By the clock and not from the end of the last one: what one took longer the next one waits shorter.
+         long now = System.nanoTime();
+         due = Math.max(due + every, now - every);
+         long left = due - now;
+         if (left > 500_000L) {
+            this.sleepQuietly(Math.max(1L, Math.round(Math.min(left, every) / 1.0E6)));
          }
       }
    }

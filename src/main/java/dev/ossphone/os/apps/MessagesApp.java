@@ -1,10 +1,12 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Keys;
 
 import dev.ossphone.air.AirInbox;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
+import dev.ossphone.comms.Presence;
 import dev.ossphone.comms.Pictures;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Emoji;
@@ -48,7 +50,7 @@ import javax.imageio.ImageIO;
 public final class MessagesApp implements PhoneApp {
    private static final Color THEIRS = Ui.shade(0xFFE9E9EB, 0xFF2C2C2E);
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+   private static final Lang.Dates DAY = new Lang.Dates("d MMM");
    private static final float ROW = 88.0F;
    private static final float BAR_LOW = 962.0F;
    private static final String[] MARKS = {"❤️", "👍", "👎", "😂", "😮", "😢", "🔥"};
@@ -192,7 +194,7 @@ public final class MessagesApp implements PhoneApp {
 
    private static String when(long millis) {
       var t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
-      return t.toLocalDate().equals(LocalDate.now()) ? t.format(TIME) : t.format(DAY);
+      return t.toLocalDate().equals(LocalDate.now()) ? t.format(TIME) : DAY.format(t);
    }
 
    // ------------------------------------------------------------ list
@@ -207,6 +209,7 @@ public final class MessagesApp implements PhoneApp {
 
    private void list(Graphics2D g, PhoneOS os, CommsStore store) {
       List<UUID> threads = store.threads();
+      comms().showing(threads);
       float y = 220.0F - this.scrollY;
       for (UUID id : threads) {
          if (y > 960) {
@@ -217,12 +220,12 @@ public final class MessagesApp implements PhoneApp {
             List<CommsStore.Message> msgs = store.messages(id);
             CommsStore.Message last = msgs.getLast();
             String name = store.name(id);
-            PhoneCallApp.avatar(g, os, name, Ui.MARGIN + 30, y + ROW / 2, 28);
+            PhoneCallApp.avatar(g, os, name, Ui.MARGIN + 30, y + ROW / 2, 28, id);
             Font nf = os.fonts.thaiBold(21.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, name, PhoneOS.W - 220), Ui.MARGIN + 72, y + 36);
             Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, when(last.at), PhoneOS.W - Ui.MARGIN, y + 36);
             Font pf = os.fonts.thai(18.0F);
-            String preview = (last.mine ? "You: " : "") + (ClipCard.only(last) != null ? "Sent a clip" : last.text).replace('\n', ' ');
+            String preview = (last.mine ? Lang.f("You: {}", "") : "") + (ClipCard.only(last) != null ? Lang.t("Sent a clip") : last.text).replace('\n', ' ');
             Ui.text(g, pf, Ui.SECONDARY, Ui.fit(g, pf, preview, PhoneOS.W - Ui.MARGIN * 2 - 80), Ui.MARGIN + 72, y + 64);
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)Ui.MARGIN + 72, (int)(y + ROW - 1), PhoneOS.W, 1);
@@ -249,16 +252,31 @@ public final class MessagesApp implements PhoneApp {
       });
    }
 
+   private static String says(Presence.State s) {
+      return switch (s) {
+         case ONLINE -> "Online";
+         case OFFLINE -> "Offline";
+         case UNKNOWN -> "";
+      };
+   }
+
+   private static Color color(Presence.State s) {
+      return s == Presence.State.ONLINE ? Ui.GREEN : Ui.SECONDARY;
+   }
+
    private void picker(Graphics2D g, PhoneOS os, CommsStore store) {
       Ui.back(g, os, this.inbox ? "Inbox" : "Messages", this.accent);
       this.hits.add(0, 66, 220, 58, () -> this.picking = false);
       Ui.largeTitle(g, os, "New Message", 170.0F, Ui.LABEL);
       float y = 200;
       List<CommsStore.Contact> all = store.contacts();
+      comms().showing(all.stream().map(c -> UUID.fromString(c.uuid)).toList());
       for (CommsStore.Contact c : all) {
          UUID id = UUID.fromString(c.uuid);
-         PhoneCallApp.avatar(g, os, c.shown(), Ui.MARGIN + 24, y + 32, 22);
-         Ui.text(g, os.fonts.thai(22.0F), Ui.LABEL, c.shown(), Ui.MARGIN + 60, y + 40);
+         PhoneCallApp.avatar(g, os, c.shown(), Ui.MARGIN + 24, y + 32, 22, id);
+         Ui.text(g, os.fonts.thai(22.0F), Ui.LABEL, Ui.fit(g, os.fonts.thai(22.0F), c.shown(), PhoneOS.W - 210), Ui.MARGIN + 60, y + 40);
+         Presence.State there = comms().presence(id);
+         Ui.right(g, os.fonts.regular(17.0F), color(there), says(there), PhoneOS.W - Ui.MARGIN, y + 39);
          this.hits.add(0, y, PhoneOS.W, 64, () -> this.enter(id));
          y += 64;
          if (y > 940) {
@@ -538,7 +556,7 @@ public final class MessagesApp implements PhoneApp {
       return menu.red("Delete Chat", Icons.TRASH, () -> {
          comms().stopNote();
          this.thread = null;
-         os.undo("Chat with " + name + " deleted", store.delete(id, null));
+         os.undo(Lang.f("Chat with {} deleted", name), store.delete(id, null));
       });
    }
 
@@ -812,9 +830,10 @@ public final class MessagesApp implements PhoneApp {
       String name = store.name(id);
       PhoneCallApp.avatar(g, os, name, PhoneOS.W / 2.0F, 82, 22);
       boolean live = comms().verified(id);
-      Ui.center(g, os.fonts.thaiBold(17.0F), Ui.LABEL, Ui.fit(g, os.fonts.thaiBold(17.0F), name, 260), PhoneOS.W / 2.0F, 126);
-      g.setColor(live ? Ui.GREEN : Ui.GRAY);
-      g.fill(new Ellipse2D.Float(PhoneOS.W / 2.0F + 16, 98, 10, 10));
+      Ui.center(g, os.fonts.thaiBold(17.0F), Ui.LABEL, Ui.fit(g, os.fonts.thaiBold(17.0F), name, 260), PhoneOS.W / 2.0F, 124);
+      comms().showing(List.of(id));
+      Presence.State there = comms().presence(id);
+      Ui.center(g, os.fonts.semibold(14.0F), color(there), says(there), PhoneOS.W / 2.0F, 143);
       Icons.HANDSET.draw(g, PhoneOS.W - 46, 92, 28, this.accent);
       this.hits.add(PhoneOS.W - 96, 60, 96, 70, () -> comms().call(id));
       this.hits.add(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> os.show(this.chatMenu(os, store, id), PhoneOS.W / 2.0F - 100, 130));
@@ -825,7 +844,7 @@ public final class MessagesApp implements PhoneApp {
       }
 
       if (msgs.isEmpty()) {
-         Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, live ? "Connected. Say hi!" : "Messages wait here until " + name + " is online.", PhoneOS.W / 2.0F, 470);
+         Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, live ? "Connected. Say hi!" : Lang.f("Messages wait here until {} is online.", name), PhoneOS.W / 2.0F, 470);
       }
 
       if (this.note == null && comms().noteProblem() != null) {

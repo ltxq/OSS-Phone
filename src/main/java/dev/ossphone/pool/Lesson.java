@@ -1,5 +1,6 @@
 package dev.ossphone.pool;
 
+import dev.ossphone.os.Lang;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -195,7 +196,7 @@ public final class Lesson {
       this.passed = true;
       g.hand = false;
       g.ears.hear(Table.Sound.WIN, 1.0);
-      this.speak(g, PRAISE[this.at % PRAISE.length] + " Tap me to go on.");
+      this.speak(g, Lang.t(PRAISE[this.at % PRAISE.length]) + " " + Lang.t("Tap me to go on."));
    }
 
    /** The balls have come to rest. */

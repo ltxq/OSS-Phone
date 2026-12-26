@@ -69,6 +69,12 @@ public final class ServerWire {
       return mc.player != null && mc.getConnection() != null && ClientPlayNetworking.canSend(TYPE);
    }
 
+   /** The address by which we reach the server; null in a world of our own. */
+   public static java.net.InetAddress address() {
+      var c = Minecraft.getInstance().getConnection();
+      return c != null && c.getConnection().getRemoteAddress() instanceof java.net.InetSocketAddress a ? a.getAddress() : null;
+   }
+
    /** From any thread. */
    public static void send(byte[] frame) {
       try {

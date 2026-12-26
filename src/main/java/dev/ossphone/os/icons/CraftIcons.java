@@ -34,6 +34,7 @@ final class CraftIcons {
       look("calendar", 0x8C95A8, null);
       look("notes", 0xB98A4B, "item/writable_book");
       look("calculator", 0xC46A2B, null);
+      look("translate", 0x1F9A8E, "item/knowledge_book");
       look("phone", 0x3E9E4A, null);
       look("contacts", 0x9C7350, null);
       look("messages", 0x4767C9, null);

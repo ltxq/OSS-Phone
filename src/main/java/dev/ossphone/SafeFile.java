@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,9 +22,19 @@ public final class SafeFile {
    }
 
    /** Writes it all beside the old file first, which it then takes the place of. */
-   public static synchronized void write(Path file, String text) throws IOException {
+   public static void write(Path file, String text) throws IOException {
+      write(file, text, false);
+   }
+
+   /** @param secret other users of this computer may not read it, where the system knows such a thing */
+   public static synchronized void write(Path file, String text, boolean secret) throws IOException {
       Files.createDirectories(file.getParent());
       Path part = file.resolveSibling(file.getFileName() + ".part");
+      if (secret && Files.getFileStore(file.getParent()).supportsFileAttributeView("posix")) {
+         Files.deleteIfExists(part);
+         Files.createFile(part, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+      }
+
       try (FileChannel out = FileChannel.open(part, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
          ByteBuffer data = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
          while (data.hasRemaining()) {

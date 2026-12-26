@@ -127,7 +127,7 @@ final class QuickReply {
          g.draw(Ui.round(left, top, fw, 48.0F, 24.0F));
          String shown = MessagesApp.tail(g, f, this.draft.replace('\n', ' '), fw - 44.0F);
          if (this.draft.isEmpty()) {
-            Ui.text(g, f, Ui.TERTIARY, "Reply to " + Ui.fit(g, f, note.title(), fw - 140.0F), left + 20.0F, top + 31.0F);
+            Ui.text(g, f, Ui.TERTIARY, Lang.f("Reply to {}", Ui.fit(g, f, note.title(), fw - 140.0F)), left + 20.0F, top + 31.0F);
          } else {
             Ui.text(g, f, Ui.LABEL, shown, left + 20.0F, top + 31.0F);
          }

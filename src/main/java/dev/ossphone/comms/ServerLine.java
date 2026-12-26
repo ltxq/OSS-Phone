@@ -55,6 +55,9 @@ public final class ServerLine {
 
       /** Air: they have no phone here, or an older one. */
       void nobody(String to, String note);
+
+      /** The server carries calls too, for devices that can't reach each other directly; null: it does not. */
+      void calls(java.net.InetSocketAddress at, String name, String password);
    }
 
    public interface Wire {
@@ -180,6 +183,32 @@ public final class ServerLine {
          this.lanes.forEach(ArrayDeque::clear);
          this.waiting = 0;
       });
+   }
+
+   /** Asks whether the server carries calls. {@code server}: the address by which we reach it. */
+   public void askCalls(java.net.InetAddress server) {
+      this.locked(() -> {
+         if (this.ready) {
+            this.wire.send(join((byte)6, server == null ? new byte[0] : server.getAddress()));
+         }
+      });
+   }
+
+   private void calls(byte[] f) {
+      try {
+         ByteBuffer b = ByteBuffer.wrap(f, 1, f.length - 1);
+         int port = b.getShort() & 0xFFFF;
+         byte[][] parts = new byte[3][];
+         for (int i = 0; i < 3; i++) {
+            parts[i] = new byte[b.get() & 0xFF];
+            b.get(parts[i]);
+         }
+
+         java.net.InetSocketAddress at = port == 0 ? null : new java.net.InetSocketAddress(java.net.InetAddress.getByAddress(parts[0]), port);
+         this.news.add(() -> this.events.calls(at, new String(parts[1], StandardCharsets.UTF_8), new String(parts[2], StandardCharsets.UTF_8)));
+      } catch (java.nio.BufferUnderflowException | java.net.UnknownHostException e) {
+         // Nothing to use.
+      }
    }
 
    /** Air: what players close by know us as; null: nothing. */
@@ -350,6 +379,7 @@ public final class ServerLine {
                   this.news.add(() -> this.events.nobody(sent[0], sent[1]));
                }
             }
+            case 8 -> this.calls(f);
             default -> {
             }
          }

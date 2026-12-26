@@ -961,7 +961,7 @@ final class HomeSheet {
 
       this.field(g, "text", t.s, "Write something", 160, s -> t.s = s);
       this.title(g, "Drag the text above to move it");
-      this.row(g, HomeWidgets.FONTS.toArray(new String[0]), HomeWidgets.FONTS.indexOf(t.font), k -> {
+      this.row(g, fontNames(HomeWidgets.FONTS), HomeWidgets.FONTS.indexOf(t.font), k -> {
          t.font = HomeWidgets.FONTS.get(k);
          this.grid.keep();
       });
@@ -975,6 +975,10 @@ final class HomeSheet {
       });
    }
 
+   private static String[] fontNames(List<String> fonts) {
+      return fonts.stream().map(f -> f.equals("Light") ? Lang.of("Light", "Light (font)") : f).toArray(String[]::new);
+   }
+
    private static int[][] inks() {
       return Arrays.stream(INKS).mapToObj(c -> new int[]{c}).toArray(int[][]::new);
    }
@@ -986,7 +990,7 @@ final class HomeSheet {
          this.y += 10.0F;
          List<String> fonts = new ArrayList<>(HomeWidgets.FONTS);
          fonts.add(0, "Phone");
-         this.row(g, fonts.toArray(new String[0]), Math.max(0, fonts.indexOf(d.font)), k -> this.set(() -> d.font = k == 0 ? "" : fonts.get(k)));
+         this.row(g, fontNames(fonts), Math.max(0, fonts.indexOf(d.font)), k -> this.set(() -> d.font = k == 0 ? "" : fonts.get(k)));
          this.slider(g, "Size", Math.round(d.big * 100.0F) + "%", (d.big - 0.4F) / 1.2F, v -> d.big = 0.4F + v * 1.2F);
          this.row(g, new String[]{"Left", "Middle", "Right"}, d.align, k -> this.set(() -> d.align = k));
          this.y += 10.0F;
@@ -1278,7 +1282,7 @@ final class HomeSheet {
                int k = themes.indexOf(t);
                themes.remove(t);
                this.grid.save();
-               this.os.undo(t.name + " deleted", () -> {
+               this.os.undo(Lang.f("{} deleted", t.name), () -> {
                   themes.add(Math.max(0, Math.min(k, themes.size())), t);
                   this.grid.save();
                });

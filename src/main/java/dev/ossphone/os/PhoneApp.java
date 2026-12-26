@@ -101,6 +101,11 @@ public interface PhoneApp {
       return 0;
    }
 
+   /** Pictures that come by a clock of their own are shown: a video, the camera's view. */
+   default boolean moving() {
+      return false;
+   }
+
    /** Changes whenever the app looks different. */
    default int stateHash() {
       return 0;

@@ -24,7 +24,7 @@ final class HomeLibrary {
       new Group("Stay in Touch", List.of("phone", "contacts", "messages", "air")),
       new Group("Watch and Listen", List.of("tiktok", "metube", "music", "browser")),
       new Group("Games", List.of("rush", "pool", "chess", "sports")),
-      new Group("Every Day", List.of("camera", "photos", "notes", "calculator", "clock", "calendar", "weather", "maps")),
+      new Group("Every Day", List.of("camera", "photos", "notes", "calculator", "translate", "clock", "calendar", "weather", "maps")),
       new Group("The Phone", List.of("store", "settings"))
    );
 
@@ -52,7 +52,7 @@ final class HomeLibrary {
       for (AppEntry e : this.grid.apps().values()) {
          // By the name the player gave it, and by its own.
          String own = this.grid.name(this.grid.state(), e.id).toLowerCase(Locale.ROOT);
-         String name = e.name().toLowerCase(Locale.ROOT);
+         String name = Lang.search(e.name());
          if (own.startsWith(w) || name.startsWith(w)) {
             first.add(e.id);
          } else if (own.contains(w) || name.contains(w)) {

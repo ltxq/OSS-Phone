@@ -48,7 +48,7 @@ public final class LineCallTest extends ServerTest {
       }
    }
 
-   private static Object in(Object of, String name) {
+   static Object in(Object of, String name) {
       try {
          java.lang.reflect.Field f = of.getClass().getDeclaredField(name);
          f.setAccessible(true);

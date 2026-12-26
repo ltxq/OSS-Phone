@@ -41,6 +41,7 @@ final class GlassIcons {
          case "calendar" -> this.calendar();
          case "notes" -> this.notes();
          case "calculator" -> this.calculator();
+         case "translate" -> this.translate();
          case "phone" -> {
             this.tile(0x6BE585, 0x0FA544);
             this.white(handset(), 0xDDF7E4);
@@ -219,7 +220,7 @@ final class GlassIcons {
       this.g.fill(new Rectangle2D.Float(0.0F, 31.0F, 100.0F, 5.0F));
       LocalDate today = LocalDate.now();
       PhoneOS.Fonts f = PhoneOS.FONTS.system();
-      Ui.center(this.g, f.bold(17.0F), SNOW, today.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH).toUpperCase(Locale.ENGLISH), 50.0F, 23.0F);
+      Ui.center(this.g, f.bold(17.0F), SNOW, today.getDayOfWeek().getDisplayName(TextStyle.SHORT, dev.ossphone.os.Lang.locale()).toUpperCase(dev.ossphone.os.Lang.locale()), 50.0F, 23.0F);
       Ui.center(this.g, f.semibold(52.0F), c(0x23262F), String.valueOf(today.getDayOfMonth()), 50.0F, 84.0F);
    }
 
@@ -251,6 +252,17 @@ final class GlassIcons {
          this.lift(key, last ? c(0xFFB340) : SNOW, last ? c(0xFF7A12) : c(0xD5DAE6), last ? 110 : 0, 70);
          this.fill(sign(i, x + 15.0, y + 15.0, 7.2, 4.6), last ? 0xFFFFFF : 0x3A3E4C);
       }
+   }
+
+   /** Two bubbles: an A, and the first letter of Thai. */
+   private void translate() {
+      this.tile(0x4FE0C4, 0x0A7FA6);
+      Area back = bubble(38.0, 42.0, 46.0, 36.0, true);
+      Area front = bubble(15.0, 19.0, 46.0, 36.0, false);
+      this.lift(back, c(0x17566F), c(0x0C3B52), 60, 60);
+      this.fill(Forms.letterThai(66.0, 60.0, 9.0, 4.2), 0xFFFFFF);
+      this.lift(front, SNOW, c(0xDDF6F1), 0, 80);
+      this.fill(Forms.letterA(38.0, 37.0, 9.5, 4.4), 0x0A7FA6);
    }
 
    private void contacts() {

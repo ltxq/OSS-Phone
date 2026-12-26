@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.music.LyricsBook;
 import dev.ossphone.music.MediaRemote;
 import dev.ossphone.music.MusicPlayer;
@@ -369,7 +370,7 @@ public final class MusicApp implements PhoneApp {
          Icons.CHEVRON_RIGHT.draw(g, PhoneOS.W - 30.0F, y + 37.0F, 20.0F, Ui.TERTIARY);
          g.setColor(Ui.SEPARATOR);
          g.fillRect((int)x, (int)(y + ROW - 1.0F), (int)(PhoneOS.W - x), 1);
-         this.hits.hold(0.0F, Math.max(y, LIST_Y), PhoneOS.W, Math.min(y + ROW, end) - Math.max(y, LIST_Y), () -> new Menu().add(n > 0, "Play", Icons.PLAY, () -> music.play(music.songs(name).get(0), name))
+         this.hits.hold(0.0F, Math.max(y, LIST_Y), PhoneOS.W, Math.min(y + ROW, end) - Math.max(y, LIST_Y), () -> new Menu().add(n > 0, Lang.of("Play", "Play (music)"), Icons.PLAY, () -> music.play(music.songs(name).get(0), name))
             .add("Rename", Icons.LETTERS, () -> os.ask("Rename Playlist", "Name", name, to -> {
                if (!to.strip().equals(name) && !music.rename(name, to.strip())) {
                   os.undo("There is one of that name", null);
@@ -414,11 +415,11 @@ public final class MusicApp implements PhoneApp {
 
    private Menu songMenu(PhoneOS os, MusicPlayer music, MusicPlayer.Song s) {
       String in = this.shown();
-      Menu m = new Menu().add("Play", Icons.PLAY, () -> music.play(s, in)).add("Add to Playlist", Icons.LIST, () -> {
+      Menu m = new Menu().add(Lang.of("Play", "Play (music)"), Icons.PLAY, () -> music.play(s, in)).add("Add to Playlist", Icons.LIST, () -> {
          Menu to = new Menu();
          music.playlists().stream().filter(p -> !p.equals(in)).limit(12).forEach(p -> to.add(p, Icons.LIST, () -> {
             music.put(p, s);
-            os.undo("Added to " + p, null);
+            os.undo(Lang.f("Added to {}", p), null);
          }));
          to.add("New Playlist", Icons.PLUS, () -> this.create(os, s));
          os.show(to, PhoneOS.W * 0.5F - 100.0F, 320.0F);
@@ -783,7 +784,7 @@ public final class MusicApp implements PhoneApp {
       g.setColor(new Color(58, 44, 58, 245));
       g.fill(Ui.round(LINE_X, y - 28.0F, LINE_W, 56.0F, 28.0F));
       String s = String.format(java.util.Locale.ROOT, "%.1f s ", Math.abs(shift));
-      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, Math.abs(shift) < 0.05 ? "On time" : shift > 0.0 ? s + "later" : s + "earlier", PhoneOS.W * 0.5F - 34.0F, y + 6.0F);
+      Ui.center(g, os.fonts.semibold(18.0F), Color.WHITE, Math.abs(shift) < 0.05 ? "On time" : s + Lang.t(shift > 0.0 ? "later" : "earlier"), PhoneOS.W * 0.5F - 34.0F, y + 6.0F);
       g.setColor(Color.WHITE);
       g.fill(Ui.round(LINE_X + 26.0F, y - 2.0F, 22.0F, 4.0F, 2.0F));
       Icons.PLUS.draw(g, LINE_X + LINE_W - 120.0F, y, 26.0F, Color.WHITE);

@@ -4,18 +4,16 @@ import com.google.gson.JsonObject;
 import dev.ossphone.OssPhone;
 import dev.ossphone.comms.Comms;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.imageio.ImageIO;
 
 /** Plays a video on the phone: the page of the calls decodes it, plays its sound and sends the pictures. */
 public final class ClipPlayer {
    private static final ClipPlayer INSTANCE = new ClipPlayer();
    private volatile Path playing;
    private volatile boolean paused;
-   private volatile BufferedImage picture;
+   private volatile dev.ossphone.comms.FriendPicture frames = new dev.ossphone.comms.FriendPicture();
    private volatile double at;
    private volatile double length;
    private volatile int revision;
@@ -43,7 +41,9 @@ public final class ClipPlayer {
       this.paused = false;
       this.at = 0.0;
       int mine = ++this.turn;
-      this.pictures = Comms.get().http().receive(data -> this.show(mine, data));
+      dev.ossphone.comms.FriendPicture film = new dev.ossphone.comms.FriendPicture();
+      this.frames = film;
+      this.pictures = Comms.get().http().receive(film::take);
       String to = this.pictures;
       Thread.ofVirtual().start(() -> {
          try {
@@ -60,17 +60,6 @@ public final class ClipPlayer {
          }
       });
       this.revision++;
-   }
-
-   private void show(int mine, byte[] jpeg) {
-      try {
-         BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpeg));
-         if (img != null && this.turn == mine && this.playing != null) {
-            this.picture = img;
-            this.revision++;
-         }
-      } catch (IOException ignored) {
-      }
    }
 
    public synchronized void pause(boolean on) {
@@ -97,7 +86,7 @@ public final class ClipPlayer {
          Comms.get().http().forget(this.pictures);
       }
 
-      this.picture = null;
+      this.frames = new dev.ossphone.comms.FriendPicture();
       this.paused = false;
       this.revision++;
    }
@@ -140,7 +129,7 @@ public final class ClipPlayer {
    }
 
    public BufferedImage picture() {
-      return this.picture;
+      return this.frames.latest();
    }
 
    public double at() {
@@ -156,6 +145,6 @@ public final class ClipPlayer {
    }
 
    public int revision() {
-      return this.revision;
+      return this.revision * 31 + (int)this.frames.count();
    }
 }

@@ -32,10 +32,10 @@ final class HomeWidgets {
    private static final Color RED = new Color(255, 93, 85);
    private static final Color HAND = new Color(255, 138, 31);
    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH);
-   private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH);
-   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH);
-   private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH);
+   private static final Lang.Dates DAY = new Lang.Dates("EEEE");
+   private static final Lang.Dates MONTH = new Lang.Dates("MMMM");
+   private static final Lang.Dates DATE = new Lang.Dates("d MMMM");
+   private static final Lang.Dates LONG = new Lang.Dates("EEEE, MMMM d");
    private static final int KEPT = 48;
 
    private record Key(int look, int w, int h, int live, int px) {
@@ -226,7 +226,7 @@ final class HomeWidgets {
       boolean game = d.face == 2;
       Device.World world = game ? Device.get().world() : null;
       String t = game ? world.clock() : TIME.format(now);
-      String day = game ? "Day " + world.day() : DAY.format(now);
+      String day = game ? Lang.f("Day {}", world.day()) : DAY.format(now);
       String more = game ? world.night() ? "Night" : "Daytime" : DATE.format(now);
       if (h == 1) {
          Ui.text(g, os.fonts.bold(46.0F), ink, t, 26.0F, bh * 0.5F + 16.0F);
@@ -247,7 +247,7 @@ final class HomeWidgets {
       Device.World world = d.game ? Device.get().world() : null;
       LocalDateTime now = LocalDateTime.now();
       String t = d.game ? world.clock() : TIME.format(now);
-      String date = d.day == 2 ? "" : d.game ? "Day " + world.day() : LONG.format(now);
+      String date = d.day == 2 ? "" : d.game ? Lang.f("Day {}", world.day()) : LONG.format(now);
       boolean soft = d.op < 0.4F && d.pic == null;
       Font df = os.fonts.semibold(h == 1 ? 20.0F : 24.0F);
       if (h == 1) {
@@ -347,7 +347,7 @@ final class HomeWidgets {
       float cw = w / 7.0F;
       float ch = h / rows;
       for (int i = 0; i < 7; i++) {
-         Ui.center(g, f, Ui.alpha(ink, 130), String.valueOf("SMTWTFS".charAt(i)), x + (i + 0.5F) * cw, y + ch * 0.5F + size * 0.36F);
+         Ui.center(g, f, Ui.alpha(ink, 130), Lang.letter(i), x + (i + 0.5F) * cw, y + ch * 0.5F + size * 0.36F);
       }
 
       for (int d = 1; d <= now.lengthOfMonth(); d++) {
@@ -413,7 +413,7 @@ final class HomeWidgets {
       }
 
       hours(g, os, now, ink, bw, 146.0F);
-      String[][] rows = {{"Game time", now.clock()}, {"Day", String.valueOf(now.day())}, {"Dimension", now.dimension()}, {"Position", now.x() + ", " + now.y() + ", " + now.z()}};
+      String[][] rows = {{"Game time", now.clock()}, {"Day", String.valueOf(now.day())}, {"Dimension", Lang.known(now.dimension())}, {"Position", now.x() + ", " + now.y() + ", " + now.z()}};
       for (int i = 0; i < rows.length; i++) {
          float y = 226.0F + i * 55.0F;
          g.setColor(Ui.alpha(ink, 60));
@@ -539,7 +539,7 @@ final class HomeWidgets {
 
          if (h == 2) {
             Font f = os.fonts.semibold(21.0F);
-            Ui.center(g, f, soft(ink), Ui.fit(g, f, at.dimension() + ", " + at.biome(), bw - 40.0F), bw * 0.5F, 68.0F);
+            Ui.center(g, f, soft(ink), Ui.fit(g, f, Lang.known(at.dimension()) + ", " + at.biome(), bw - 40.0F), bw * 0.5F, 68.0F);
          }
 
          return;
@@ -550,7 +550,7 @@ final class HomeWidgets {
       float top = h == 4 ? 104.0F : 42.0F;
       float step = h == 4 ? 92.0F : 42.0F;
       Font f = os.fonts.semibold(h == 4 ? 23.0F : 17.0F);
-      Ui.text(g, f, soft(ink), Ui.fit(g, f, h == 4 ? at.dimension() + ", " + at.biome() : at.dimension(), bw - left - 18.0F), left, top);
+      Ui.text(g, f, soft(ink), Ui.fit(g, f, h == 4 ? Lang.known(at.dimension()) + ", " + at.biome() : Lang.known(at.dimension()), bw - left - 18.0F), left, top);
       for (int i = 0; i < 3; i++) {
          float y = top + (h == 4 ? 88.0F : 43.0F) + i * step;
          Ui.text(g, os.fonts.regular(size), soft(ink), names[i], left, y);
@@ -581,6 +581,7 @@ final class HomeWidgets {
       return f.canDisplayUpTo(s) < 0 ? f : name.equals("Heavy") || name.equals("Serif") || name.equals("Mono") ? os.fonts.system().thaiBold(size) : os.fonts.system().thai(size);
    }
 
+   /** Its lines, broken so that none is wider. */
    /** Its lines, broken so that none is wider. */
    static List<String> lines(Graphics2D g, Font f, String s, float most) {
       List<String> out = new ArrayList<>();

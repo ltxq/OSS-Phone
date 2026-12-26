@@ -130,6 +130,34 @@ public final class Checks {
 
    private static void identity(Path dir) throws Exception {
       Identity a = Identity.load(dir.resolve("a.json"));
+      UUID who = UUID.randomUUID();
+      Path both = Files.createDirectories(dir.resolve("common"));
+      Identity n = a.renew(dir.resolve("a.json"), both, who);
+      com.google.gson.JsonObject hi = new com.google.gson.JsonObject();
+      hi.add("was", n.before());
+      check("a new key is another one, and is kept", !n.publicKey().equals(a.publicKey()) && Identity.load(dir.resolve("a.json"), both, who).publicKey().equals(n.publicKey()));
+      check("friends of the old key take the new one over", Identity.handedOver(hi, a.publicKey(), n.publicKey()));
+      check("but not for somebody else's", !Identity.handedOver(hi, a.publicKey(), Identity.load(dir.resolve("x.json")).publicKey()));
+      check("and the old key is nobody to friends of the new one", !Identity.handedOver(hi, n.publicKey(), a.publicKey()));
+      Identity third = n.renew(dir.resolve("a.json"), both, who);
+      com.google.gson.JsonObject later = new com.google.gson.JsonObject();
+      later.add("was", third.before());
+      check("two new keys in a row: friends of the first follow too", Identity.handedOver(later, a.publicKey(), third.publicKey()) && Identity.handedOver(later, n.publicKey(), third.publicKey()));
+      check("but not friends of a stranger", !Identity.handedOver(later, Identity.load(dir.resolve("x.json")).publicKey(), third.publicKey()));
+      Presence p = new Presence();
+      UUID on = UUID.randomUUID();
+      UUID off = UUID.randomUUID();
+      check("nobody is asked after while no list is on the screen", p.next(x -> false, 10_000L) == null);
+      p.shown(java.util.List.of(on, off), 10_000L);
+      check("one after the other", on.equals(p.next(x -> false, 10_000L)) && p.next(x -> false, 10_100L) == null && off.equals(p.next(x -> false, 10_500L)));
+      check("nothing is said before there is an answer", p.of(off, false, 11_000L) == Presence.State.UNKNOWN);
+      p.absent(off);
+      check("then who is there and who is not", p.of(on, true, 11_000L) == Presence.State.ONLINE && p.of(off, false, 11_000L) == Presence.State.OFFLINE);
+      p.shown(java.util.List.of(on, off), 41_000L);
+      check("later again, but not those who are there", off.equals(p.next(on::equals, 41_000L)) && p.next(on::equals, 41_900L) == null);
+      check("who leaves is offline at once", p.of(on, false, 41_000L) == Presence.State.OFFLINE);
+      p.forget();
+      check("without the network nothing is known", p.of(on, false, 41_000L) == Presence.State.UNKNOWN);
       String nonce = Identity.linkNonce();
       String mine = "aa";
       String theirs = "bb";

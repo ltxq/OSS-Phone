@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.OssPhone;
 import dev.ossphone.camera.Looks;
@@ -20,7 +21,7 @@ import java.util.function.Consumer;
 /** Which part of a picture becomes the wallpaper: it fills the screen as it will later; drag moves it, the wheel or the slider scales it. */
 public final class WallpaperCrop {
    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH);
-   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH);
+   private static final Lang.Dates DAY = new Lang.Dates("EEEE d MMMM");
    private static final String[] NAMES = {"Lock Screen", "Home Screen", "Both"};
    private static final double MOST = 6.0;
    private static final float BAR_X = 96.0F;
@@ -135,7 +136,7 @@ public final class WallpaperCrop {
          float x = 28.0F + i * (w + 12.0F);
          g.setColor(i == n - 1 ? Ui.BLUE_DARK : new Color(72, 72, 78, 235));
          g.fill(Ui.round(x, 964.0F, w, 50.0F, 25.0F));
-         Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, n == 1 ? "Set on " + (target == 2 ? "Both Screens" : NAMES[target]) : NAMES[target], x + w * 0.5F, 995.0F);
+         Ui.center(g, os.fonts.semibold(17.0F), Color.WHITE, n == 1 ? Lang.f("Set on {}", Lang.t(target == 2 ? "Both Screens" : NAMES[target])) : NAMES[target], x + w * 0.5F, 995.0F);
          this.hits.add(x, 960.0F, w, 58.0F, () -> this.set(target != 1, target != 0));
       }
    }

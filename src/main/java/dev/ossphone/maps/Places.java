@@ -147,13 +147,13 @@ public final class Places {
    /** How to get there from here: "↗ 230 blocks", or which dimension to go to. */
    public static String way(Place p, Device.World w) {
       if (!p.dimension.equals(w.dimension())) {
-         return "In the " + p.dimension;
+         return dev.ossphone.os.Lang.f("In the {}", dev.ossphone.os.Lang.known(p.dimension));
       }
 
       // Yaw 0 looks south (+Z), 90 west (-X).
       double to = Math.toDegrees(Math.atan2(-(p.x - w.x()), p.z - w.z()));
       int turn = (int)Math.floorMod(Math.round((to - w.yaw()) / 45.0), 8L);
-      return ARROWS.charAt(turn) + "  " + String.format(java.util.Locale.ENGLISH, "%,d blocks", Math.round(Math.hypot(p.x - w.x(), p.z - w.z())));
+      return ARROWS.charAt(turn) + "  " + dev.ossphone.os.Lang.f("{} blocks", String.format(java.util.Locale.ENGLISH, "%,d", Math.round(Math.hypot(p.x - w.x(), p.z - w.z()))));
    }
 
    /** The weather at a pin now, or null if nobody was near enough yet. */

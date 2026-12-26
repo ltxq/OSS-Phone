@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Lang;
 import dev.ossphone.os.Keys;
 
 import dev.ossphone.os.Hits;
@@ -24,6 +25,7 @@ import java.util.Map;
 
 /** Get and remove the optional apps. */
 public final class AppStoreApp implements PhoneApp {
+   private static final Lang.Dates TODAY = new Lang.Dates("EEEE d MMMM");
    private static final String[] TABS = {"Today", "Games", "Apps", "Search"};
    private static final Icons.Glyph[] TAB_ICONS = {Icons.TODAY, Icons.ROCKET, Icons.LAYERS, Icons.MAGNIFIER};
    private static final Map<String, String[]> INFO = Map.ofEntries(
@@ -39,6 +41,7 @@ public final class AppStoreApp implements PhoneApp {
       Map.entry("chess", new String[]{"Your move, or a friend's", "Games"}),
       Map.entry("maps", new String[]{"Remembers where you go", "Navigation"}),
       Map.entry("notes", new String[]{"Write it down, keep it safe", "Productivity"}),
+      Map.entry("translate", new String[]{"39 languages, on your computer", "Utilities"}),
       Map.entry("calculator", new String[]{"Quick sums, done right", "Utilities"})
    );
    /** Where the tab bar starts. */
@@ -103,7 +106,7 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    private void today(Graphics2D g, PhoneOS os) {
-      String date = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)).toUpperCase();
+      String date = TODAY.format(LocalDate.now()).toUpperCase(Lang.locale());
       Ui.text(g, os.fonts.semibold(16.0F), Ui.SECONDARY, date, Ui.MARGIN, 118.0F);
       Ui.largeTitle(g, os, "Today", 164.0F, Ui.LABEL);
       this.avatar(g, os, 164.0F);
@@ -162,7 +165,7 @@ public final class AppStoreApp implements PhoneApp {
       }
 
       String q = this.query.toLowerCase(Locale.ROOT);
-      List<PhoneOS.AppEntry> found = os.optionalApps().stream().filter(e -> e.name().toLowerCase(Locale.ROOT).contains(q) || INFO.getOrDefault(e.id, new String[]{"", ""})[1].toLowerCase(Locale.ROOT).contains(q)).toList();
+      List<PhoneOS.AppEntry> found = os.optionalApps().stream().filter(e -> Lang.search(e.name()).contains(q) || INFO.getOrDefault(e.id, new String[]{"", ""})[1].toLowerCase(Locale.ROOT).contains(q)).toList();
       if (found.isEmpty()) {
          Ui.center(g, os.fonts.regular(20.0F), Ui.SECONDARY, "No results", PhoneOS.W * 0.5F, 320.0F);
       } else {

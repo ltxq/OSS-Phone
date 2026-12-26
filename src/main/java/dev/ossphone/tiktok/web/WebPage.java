@@ -250,6 +250,27 @@ public final class WebPage {
 		evaluate(c, s, js);
 	}
 
+	/** Like {@link #eval}, but as if somebody had clicked in the page. Does nothing while no document is there. */
+	public void evalTouched(String js) {
+		CdpConnection c;
+		String s;
+		synchronized (this) {
+			if (closed || !attached() || !ready) {
+				return;
+			}
+			c = connection;
+			s = sessionId;
+		}
+		JsonObject params = new JsonObject();
+		params.addProperty("expression", js + "\n;void 0");
+		params.addProperty("userGesture", true);
+		c.send(s, "Runtime.evaluate", params).whenComplete((response, error) -> {
+			if (error == null && response.has("exceptionDetails")) {
+				logEvalFailure(describe(response));
+			}
+		});
+	}
+
 	/**
 	 * Completes with the value as text (JSON for objects), or null for undefined and null. Never completes on the
 	 * socket thread.
