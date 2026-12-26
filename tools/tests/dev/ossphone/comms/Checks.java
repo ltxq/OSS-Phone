@@ -32,7 +32,21 @@ public final class Checks {
       identity(Files.createTempDirectory("ossphone-keys"));
       plug();
       pairing();
+      rows();
       System.exit(bad == 0 ? 0 : 1);
+   }
+
+   private static void rows() {
+      // Two rows of one pixel, red in the lowest byte as the graphics card has them.
+      int[] gl = {0x0000FF, 0xFF0000};
+      dev.ossphone.camera.Lens.order(gl, 1, 2, true);
+      check("rows from the bottom are turned over", gl[0] == 0x0000FF && gl[1] == 0xFF0000);
+      int[] vulkan = {0x0000FF, 0xFF0000};
+      dev.ossphone.camera.Lens.order(vulkan, 1, 2, false);
+      check("rows from the top stay where they are", vulkan[0] == 0xFF0000 && vulkan[1] == 0x0000FF);
+      int[] odd = {0x000001, 0x000002, 0x000003};
+      dev.ossphone.camera.Lens.order(odd, 1, 3, false);
+      check("the middle row gets its colours too", odd[1] == 0x020000 && odd[2] == 0x030000);
    }
 
    private static void pairing() {

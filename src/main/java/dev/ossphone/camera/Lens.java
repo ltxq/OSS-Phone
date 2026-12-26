@@ -211,6 +211,30 @@ public final class Lens {
       });
    }
 
+   private static final class Rows {
+      /** VulkanMod draws with Vulkan, whose pictures already begin at the top. */
+      static final boolean BOTTOM_FIRST = !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vulkanmod");
+   }
+
+   /** From what the graphics card gives to rows from the top, red and blue exchanged. */
+   public static void order(int[] all, int w, int h, boolean bottomFirst) {
+      // Two rows at a time; the middle one of an odd number is its own partner.
+      for (int y = 0; y < (h + 1) / 2; y++) {
+         int a = y * w;
+         int b = (h - 1 - y) * w;
+         for (int x = 0; x < w; x++, a++, b++) {
+            int up = all[a];
+            int down = all[b];
+            all[bottomFirst ? a : b] = swapped(down);
+            all[bottomFirst ? b : a] = swapped(up);
+         }
+      }
+   }
+
+   private static int swapped(int c) {
+      return (c & 0xFF) << 16 | c & 0xFF00 | c >>> 16 & 0xFF;
+   }
+
    /** The colours without transparency, rows from the top. */
    public interface Pixels {
       void accept(int[] rgb, int w, int h);
@@ -222,19 +246,9 @@ public final class Lens {
       int h = from.height;
       Mc.pixels(from, all -> {
          back.run();
+         boolean bottomFirst = Rows.BOTTOM_FIRST;
          Thread.ofVirtual().start(() -> {
-            // Turned over and red and blue exchanged, two rows at a time.
-            for (int y = 0; y < (h + 1) / 2; y++) {
-               int a = y * w;
-               int b = (h - 1 - y) * w;
-               for (int x = 0; x < w; x++, a++, b++) {
-                  int up = all[a];
-                  int down = all[b];
-                  all[a] = (down & 0xFF) << 16 | down & 0xFF00 | down >>> 16 & 0xFF;
-                  all[b] = (up & 0xFF) << 16 | up & 0xFF00 | up >>> 16 & 0xFF;
-               }
-            }
-
+            order(all, w, h, bottomFirst);
             done.accept(all, w, h);
          });
       });
