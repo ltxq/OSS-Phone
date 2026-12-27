@@ -15,8 +15,37 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** In third person whoever has the phone out holds the phone up; in the selfie view the arm reaches toward the camera. */
 @Mixin(PlayerModel.class)
 public abstract class PlayerModelMixin {
+   //? if <1.21.2 {
+   /*/^* Not put back by the game, as nothing of it changes that. ^/
+   @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("HEAD"))
+   private void ossphone$usual(CallbackInfo ci) {
+      PlayerModel<?> self = (PlayerModel<?>)(Object)this;
+      self.leftArm.yScale = 1.0F;
+      self.rightArm.yScale = 1.0F;
+   }
+
+   @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+   private void ossphone$holdPhone(net.minecraft.world.entity.LivingEntity who, float walked, float walks, float age, float yRot, float xRot, CallbackInfo ci) {
+      if (HandPhone.bare || !(who instanceof net.minecraft.client.player.AbstractClientPlayer player)) {
+         return;
+      }
+
+      this.ossphone$hold(new AvatarRenderState(player, Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false), yRot, xRot, walks));
+      // What is worn over the skin is not part of the arms and the head yet.
+      PlayerModel<?> self = (PlayerModel<?>)(Object)this;
+      self.leftSleeve.copyFrom(self.leftArm);
+      self.rightSleeve.copyFrom(self.rightArm);
+      self.hat.copyFrom(self.head);
+   }
+   *///?} else {
    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
    private void ossphone$holdPhone(AvatarRenderState state, CallbackInfo ci) {
+      this.ossphone$hold(state);
+   }
+   //?}
+
+   @org.spongepowered.asm.mixin.Unique
+   private void ossphone$hold(AvatarRenderState state) {
       Minecraft mc = Minecraft.getInstance();
       boolean call = dev.ossphone.render.SelfieCam.drawing();
       if (call || mc.player != null && state.id == mc.player.getId() && PhoneRenderer.holdingPose() && PhoneRenderer.selfieView()) {

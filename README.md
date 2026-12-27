@@ -2,7 +2,7 @@
 
 # OSS Phone
 
-A client-side Fabric mod for Minecraft 26.3 (Java 25): a 3D smartphone you hold in your hand, running its own
+A client-side Fabric mod for Minecraft 26.1 to 26.4.1 (Java 25) and 1.21 to 1.21.11 (Java 21): a 3D smartphone you hold in your hand, running its own
 little phone OS: home screen, apps, a short-video feed, and free peer-to-peer voice/video calls and chat
 between players.
 
@@ -191,33 +191,53 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   0.7.0-beta.5 or newer, and Air not switched off. It takes about a second to show.
 
 ## Build
-Works with Minecraft 26.3, 26.2 and 1.21.11. Needs JDK 25 (the 1.21.11 jar targets Java 21). On a new computer (Windows, macOS or Linux) run
-`python3 tools/setup_build.py` once (add `26.2` for that version): it downloads JDK 25 and every jar needed into
-`libs-cp/` and writes `classpath.txt`. Or make `classpath.txt` by hand (see `classpath.example.txt`):
-Minecraft 26.3, Fabric loader 0.20.1, sponge-mixin and the Fabric API modules. For 26.2, make
-`classpath-26.2.txt` the same way with the 26.2 client jar. Then:
+Works with every Minecraft from 26.1 to 26.4.1 and from 1.21 to 1.21.11; each has its own jar. Needs JDK 25 (the 1.21 jars target Java 21); where there is none,
+`python3 tools/setup_build.py` downloads it into `libs-cp/`. Set `JDK` to your JDK's `bin` folder if it is not at
+`C:/Program Files/Java/jdk-25/bin`. Gradle, with Fabric Loom and [Stonecutter](https://stonecutter.kikugie.dev), gets
+everything else by itself:
 
     sh build.sh          # Minecraft 26.3
-    sh build.sh 26.2     # Minecraft 26.2
-    sh build.sh 1.21.11  # Minecraft 1.21.11 (Gradle + Fabric Loom, downloads what it needs)
-    sh build.sh all      # all three
+    sh build.sh 26.2     # another one
+    sh build.sh all      # all of them
 
-`sh test.sh` runs the quick checks that need no game (`tools/tests`; needs a build and Node.js).
+The jars (`ossphone-<version>+mc26.3.jar` and so on) are written to `build/`. The mod's version is in `gradle.properties`.
 
-In-game tests: `gradlew runClientGameTest` in `platform/mc1.21.11`, or in `platform/test26` for the finished 26.x jar;
-`sh platform/talk.sh` runs both versions at once and lets their phones write, call and befriend each other.
+`sh test.sh` runs the quick checks that need no game (`tools/tests`; needs `sh build.sh` first and Node.js).
 
-The jars (`ossphone-<version>+mc26.3.jar`, `+mc26.2.jar`, `+mc1.21.11.jar`) are written to `build/`.
-1.21.11 is obfuscated, so it is built with Loom in `platform/mc1.21.11` (Mojang names, remapped on build).
-On 1.21.11 the phone body is drawn the slower per-frame way. Set `JDK` to your JDK's `bin` folder if it is not at
-`C:/Program Files/Java/jdk-25/bin`.
+In-game tests (`src/gametest`): `gradlew :26.3:runClientGameTest`, or `:26.3:runReleasedJar` for the finished jar; with
+`TESTS=CallTest,ChatTest` only those. `sh platform/talk.sh` runs two versions at once and lets their phones write, call
+and befriend each other.
+
+### More Minecraft versions
+`src/` is one code base, written for 26.3. Where another version differs, [Stonecutter](https://stonecutter.kikugie.dev)
+turns that version's lines on and the others off:
+
+    //? if >=26.2 {
+    return Minecraft.getInstance().gui.screen();
+    //?} else {
+    /*return Minecraft.getInstance().screen;
+    *///?}
+
+- To add a version: put it in `settings.gradle`, copy the `gradle.properties` of the nearest one in `versions/` and set its
+  Fabric loader, Fabric API and Java; then `gradlew :<version>:compileJava` lists what is different there. It starts with
+  the code of the range it falls in, so only what changed needs a condition. Newer games may need a newer Loom (in
+  `stonecutter.gradle`).
+- A class that only has another name: add it to the replacements in `stonecutter.gradle` instead.
+- To see and edit the code as another version has it: `gradlew "Set active project to 26.2"`. Before a commit always
+  `gradlew "Reset active project"`.
+- Write a new condition with its code as it is, then run `gradlew "Refresh active project"`: that puts the other versions'
+  lines in comments. A block that holds nothing but a comment does not work; put the comment outside.
+- Up to 1.21.11 the game is obfuscated: Loom gives it Mojang's names and turns the finished jar back.
 
 ## Code
-- One code base for every Minecraft version: `src/main/java` is shared. Each version has its own folder,
-  `src/mc<version>/java`, for the few things that differ: `mc/Mc.java` (small game calls) and the mixins whose
-  targets changed. Shared code is written against 26.3; the 26.2 build copies it and swaps the renderer's
-  package names (`src/mc<version>/remap.txt`). A file under `src/mc<version>/java` with the same path as a
-  shared file replaces it for that version.
+- The few game calls that differ between versions are in `mc/` (`Mc`: small calls); shared code calls only these. The other
+  places with conditions are the mixins, `render/Kept`, `PhoneMesh`, `SelfieCam`, and a few single calls in `game/`.
+- Drawing changed in 26.2 (26.1.2 draws like 1.21.11), names in 26, 1.21.11 and 26.4. Going back: 1.21.9 collects what is
+  to be drawn (`mc/SubmitNodeCollector` draws at once before), 1.21.6 has other buffers, before 1.21.5 the mod draws with OpenGL
+  itself (`mc/Gl`, `mc/GlShape`), and before 1.21.2 there are no render states (`mc/state/AvatarRenderState`).
+- Fabric's library for in-game tests begins with 1.21.4; `build.gradle` gives that one to the older versions too.
+- 26.4 no longer tells the players of a server the world's seed: maps are then kept by the server's address alone, and phones
+  nearby find each other by the world's spawn point.
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
   `render/SelfieCam`: the front camera for video calls, `render/BehindCam`: what is behind the player in them

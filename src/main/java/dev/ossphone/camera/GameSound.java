@@ -67,9 +67,17 @@ final class GameSound implements SoundEventListener {
    }
 
    @Override
+   //? if >=26.4 {
+   /*public void onPlaySound(SoundInstance what, WeighedSoundEvents events, float range, boolean loaded) {
+   *///?} else {
    public void onPlaySound(SoundInstance what, WeighedSoundEvents events, float range) {
+   //?}
       // The phone's own clicks are not part of the scene.
+      //? if >=1.21.6 {
       if (this.all.size() >= MOST || what.getSource() == SoundSource.UI || what.getSource() == SoundSource.MASTER) {
+      //?} else {
+      /*if (this.all.size() >= MOST || what.getSource() == SoundSource.MASTER) {
+      *///?}
          return;
       }
 

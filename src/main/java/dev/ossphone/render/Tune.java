@@ -13,6 +13,7 @@ public final class Tune {
    private static Properties values = new Properties();
    private static long checked;
    private static long modified = -1L;
+   private static int version;
 
    private Tune() {
    }
@@ -29,6 +30,12 @@ public final class Tune {
       } catch (NumberFormatException var4) {
          return fallback;
       }
+   }
+
+   /** Another number: something in the file may be different. */
+   static int version() {
+      refresh();
+      return version;
    }
 
    private static void refresh() {
@@ -49,6 +56,7 @@ public final class Tune {
                }
 
                values = p;
+               version++;
             }
          } catch (Exception | LinkageError var7) {
          }

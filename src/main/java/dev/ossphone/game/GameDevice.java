@@ -58,8 +58,12 @@ public final class GameDevice implements Device {
    @Override
    public void sound(String name, float volume, float pitch) {
       Minecraft mc = mc();
-      mc.execute(() -> mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-         net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.Identifier.withDefaultNamespace(name)), pitch, volume)));
+      var event = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.Identifier.withDefaultNamespace(name));
+      //? if >=26.4 {
+      /*mc.execute(() -> mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(event), pitch, volume)));
+      *///?} else {
+      mc.execute(() -> mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(event, pitch, volume)));
+      //?}
    }
 
    private final PhoneSounds sounds = new PhoneSounds(this::sound);
@@ -486,7 +490,17 @@ public final class GameDevice implements Device {
    /** The color of the light with night vision where the player is: that of the sky, unless a torch or a roof is near. */
    private static float[] tint(Minecraft mc) {
       float[] c = {1.0F, 1.0F, 1.0F};
+      //? if >=1.21.11 {
       Object sky = mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_COLOR, mc.player.position());
+      //?} elif >=1.21.9 {
+      /*// As LightTexture works it out: bluer the darker the sky is.
+      float day = 0.35F + 0.65F * mc.level.getSkyDarken(1.0F);
+      Object sky = mc.level.effects().hasEndFlashes() ? new org.joml.Vector3f(0.9F, 0.5F, 1.0F) : new org.joml.Vector3f(day, day, 1.0F);
+      *///?} else {
+      /*// As LightTexture works it out: bluer the darker the sky is.
+      float day = 0.35F + 0.65F * mc.level.getSkyDarken(1.0F);
+      Object sky = new org.joml.Vector3f(day, day, 1.0F);
+      *///?}
       if (sky instanceof Integer rgb) {
          c = new float[]{(rgb >> 16 & 255) / 255.0F, (rgb >> 8 & 255) / 255.0F, (rgb & 255) / 255.0F};
       } else if (sky instanceof org.joml.Vector3fc v) {

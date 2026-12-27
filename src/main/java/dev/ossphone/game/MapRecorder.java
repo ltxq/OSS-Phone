@@ -123,6 +123,16 @@ final class MapRecorder {
       return (server == null ? "server" : (server.isLan() ? "lan" : (server.isRealm() ? "realm" : server.ip))) + " " + seed;
    }
 
+   //? if >=26.4 {
+   /*/^*
+    * The hashed seed, for the player's own worlds. A server does not tell it any more: then 0, and the maps of two worlds behind one
+    * address are one.
+    ^/
+   static long fingerprint(ClientLevel level) {
+      IntegratedServer own = Minecraft.getInstance().getSingleplayerServer();
+      return own == null ? 0L : BiomeManager.obfuscateSeed(own.overworld().getSeed());
+   }
+   *///?} else {
    /** The hashed seed every client in a world is given (it is the only number a BiomeManager holds); 0 if it can't be read. */
    static long fingerprint(ClientLevel level) {
       try {
@@ -137,5 +147,16 @@ final class MapRecorder {
       }
 
       return 0L;
+   }
+   //?}
+
+   /** The same for everybody in this world, for finding each other; other worlds mostly have another. */
+   static String room(ClientLevel level) {
+      //? if >=26.4 {
+      /*// The seed is not told any more: where the world's spawn is.
+      return "spawn " + level.getRespawnData().dimension().identifier() + " " + level.getRespawnData().pos().asLong();
+      *///?} else {
+      return Long.toHexString(fingerprint(level));
+      //?}
    }
 }

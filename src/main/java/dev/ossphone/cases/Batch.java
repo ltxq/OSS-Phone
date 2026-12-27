@@ -10,6 +10,8 @@ public final class Batch {
    public int[] c = new int[820];
    /** Corners: four for each piece. */
    public int n;
+   /** Changes whenever it is made anew. */
+   public int made;
 
    Batch(With with) {
       this.with = with;
@@ -17,6 +19,7 @@ public final class Batch {
 
    void clear() {
       this.n = 0;
+      this.made++;
    }
 
    void add(double x, double y, double z, double u, double v, int color) {

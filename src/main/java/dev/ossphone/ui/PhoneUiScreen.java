@@ -82,8 +82,8 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
             post(os -> os.release(-1000.0F, -1000.0F));
          }
 
-         this.lookFromX = mc.mouseHandler.xpos();
-         this.lookFromY = mc.mouseHandler.ypos();
+         this.lookFromX = Mc.mouseX();
+         this.lookFromY = Mc.mouseY();
          Mc.grabMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
       } else {
          Mc.releaseMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
@@ -93,8 +93,8 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    private void startLooking() {
       Minecraft mc = Minecraft.getInstance();
       looking = true;
-      this.lookFromX = mc.mouseHandler.xpos();
-      this.lookFromY = mc.mouseHandler.ypos();
+      this.lookFromX = Mc.mouseX();
+      this.lookFromY = Mc.mouseY();
       // Hide the cursor and keep it where it is (relative motion, like playing).
       Mc.grabMouse(mc.getWindow(), this.lookFromX, this.lookFromY);
    }
@@ -268,7 +268,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    /** The keys F1 to F24, and any key together with F3. Those chosen for the phone itself stay with it. */
    private static boolean forGame(KeyEvent event) {
       net.minecraft.client.Options o = Minecraft.getInstance().options;
-      if (event.key() == Keys.ESCAPE || !Keys.function(event.key()) && !o.keyDebugModifier.isDown()) {
+      if (event.key() == Keys.ESCAPE || !Keys.function(event.key()) && !Mc.debugKeyDown()) {
          return false;
       }
 
@@ -411,7 +411,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean charTyped(CharacterEvent event) {
-      if (Minecraft.getInstance().options.keyDebugModifier.isDown()) {
+      if (Mc.debugKeyDown()) {
          // F3 and a letter is for the game.
          return true;
       }

@@ -61,8 +61,17 @@ public abstract class CameraMixin {
       return PhoneRenderer.selfieView() ? Math.min(distance, Tune.get("sd", 1.15F)) : distance;
    }
 
+   //? if >=26 {
    @Inject(method = "alignWithEntity", at = @At("TAIL"))
    private void ossphone$toTheHand(float partialTicks, CallbackInfo ci) {
+   //?} elif >=1.21.11 {
+   /*/^* There is no alignWithEntity: the end of setup places the camera the same way. ^/
+   @Inject(method = "setup", at = @At("TAIL"))
+   private void ossphone$toTheHand(net.minecraft.world.level.Level level, net.minecraft.world.entity.Entity entity, boolean detached, boolean mirror, float partialTicks, CallbackInfo ci) {
+   *///?} else {
+   /*@Inject(method = "setup", at = @At("TAIL"))
+   private void ossphone$toTheHand(net.minecraft.world.level.BlockGetter level, net.minecraft.world.entity.Entity entity, boolean detached, boolean mirror, float partialTicks, CallbackInfo ci) {
+   *///?}
       if (dev.ossphone.render.BehindCam.drawing()) {
          // As far before the face as the lens, or up to the wall there.
          this.move(-this.getMaxZoom(dev.ossphone.render.BehindCam.back()), 0.0F, 0.0F);
@@ -80,10 +89,12 @@ public abstract class CameraMixin {
       }
    }
 
+   //? if >=26 {
    @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true, require = 0)
    private void ossphone$zoom(float partialTicks, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> cir) {
       if (dev.ossphone.camera.Lens.zoomed()) {
          cir.setReturnValue(dev.ossphone.camera.Lens.fov(cir.getReturnValue()));
       }
    }
+   //?}
 }

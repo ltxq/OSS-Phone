@@ -1,9 +1,7 @@
 # Build output
 build/
 
-# Local setup: paths on this machine and copied library jars
-classpath.txt
-classpath-*.txt
+# The JDK tools/setup_build.py downloads
 libs-cp/
 
 # Game logs and local notes
@@ -18,7 +16,6 @@ HANDOFF.md
 .vscode/
 __pycache__/
 .gradle/
-platform/*/build/
 
-# The second game of platform/talk-server.sh
-platform/test26b/
+# Game folders of the in-game tests
+run/

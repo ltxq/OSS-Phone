@@ -1,0 +1,106 @@
+// What Stonecutter does to the code of every version. The versions themselves are in settings.gradle.
+plugins {
+    id 'dev.kikugie.stonecutter'
+    // One of the two is used by each version, see build.gradle.
+    id 'fabric-loom' version '1.20.2' apply false
+    id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
+}
+
+// The version src/ shows now; "gradlew 'Set active project to 26.2'" changes it, "gradlew 'Reset active project'" goes back.
+stonecutter.active '26.3'
+
+stonecutter.parameters {
+    swaps.put 'mc_version', "public static final String VERSION = \"${current.version}\";"
+
+    // Classes that only have another name. The code is written with those of 26.3, on the left.
+    replacements.string(current.parsed.matches('<26.3')) {
+        replace 'com.mojang.renderpearl.api.GpuFormat', 'com.mojang.blaze3d.GpuFormat'
+        replace 'com.mojang.renderpearl.api.buffers.GpuBuffer', 'com.mojang.blaze3d.buffers.GpuBuffer'
+        replace 'com.mojang.renderpearl.api.commands.CommandEncoder', 'com.mojang.blaze3d.systems.CommandEncoder'
+        replace 'com.mojang.renderpearl.api.commands.RenderPass', 'com.mojang.blaze3d.systems.RenderPass'
+        replace 'com.mojang.renderpearl.api.device.GpuDevice', 'com.mojang.blaze3d.systems.GpuDevice'
+        replace 'com.mojang.renderpearl.api.pipeline.ColorTargetState', 'com.mojang.blaze3d.pipeline.ColorTargetState'
+        replace 'com.mojang.renderpearl.api.pipeline.IndexType', 'com.mojang.blaze3d.IndexType'
+        replace 'com.mojang.renderpearl.api.pipeline.PrimitiveTopology', 'com.mojang.blaze3d.PrimitiveTopology'
+        replace 'com.mojang.renderpearl.api.textures.FilterMode', 'com.mojang.blaze3d.textures.FilterMode'
+        replace 'com.mojang.renderpearl.api.textures.GpuTexture', 'com.mojang.blaze3d.textures.GpuTexture'
+        replace 'com.mojang.renderpearl.backend.opengl.GlTexture', 'com.mojang.blaze3d.opengl.GlTexture'
+        // Only the in-game tests use this one.
+        replace 'InputConstants.Type.KEYBOARD', 'InputConstants.Type.KEYSYM'
+    }
+    // Only 26.3 has it there.
+    replacements.string(!current.parsed.matches('26.3')) {
+        replace 'com.mojang.renderpearl.api.pipeline.RenderPipeline', 'com.mojang.blaze3d.pipeline.RenderPipeline'
+    }
+    replacements.string(current.parsed.matches('>=26.4')) {
+        replace 'net.minecraft.client.renderer.RenderPipelines', 'net.minecraft.client.renderer.pipeline.RenderPipelines'
+    }
+    replacements.string(current.parsed.matches('<26')) {
+        replace 'net.minecraft.client.renderer.state.level.CameraRenderState', 'net.minecraft.client.renderer.state.CameraRenderState'
+    }
+    // The rest is only for the in-game tests.
+    replacements.string(current.parsed.matches('>=26 <26.2')) {
+        replace 'getConnection().waitForChunksRender()', 'getClientLevel().waitForChunksRender()'
+    }
+    replacements.string(current.parsed.matches('<26')) {
+        replace 'getConnection().waitForChunksRender()', 'getClientWorld().waitForChunksRender()'
+    }
+    replacements.string(current.parsed.matches('<1.21.11')) {
+        replace 'net.minecraft.client.model.player.PlayerModel', 'net.minecraft.client.model.PlayerModel'
+        replace 'net.minecraft.client.renderer.rendertype.RenderTypes', 'dev.ossphone.mc.RenderTypes'
+        replace 'net.minecraft.client.renderer.rendertype.RenderType;', 'net.minecraft.client.renderer.RenderType;'
+        replace 'net.minecraft.util.Util', 'net.minecraft.Util'
+        replace 'dimension().identifier()', 'dimension().location()'
+        replace 'sound.getIdentifier()', 'sound.getLocation()'
+        replace 'debugEntries.isOverlayVisible()', 'debugEntries.isF3Visible()'
+        replace 'armed.leftHandItemState : armed.rightHandItemState', 'armed.leftHandItem : armed.rightHandItem'
+    }
+    replacements.regex(current.parsed.matches('<1.21.11')) {
+        replace '\\bIdentifier\\b', 'ResourceLocation', '\\bResourceLocation\\b', 'Identifier'
+    }
+    // What the game has no class for before 1.21.9 is in dev.ossphone.mc.
+    replacements.string(current.parsed.matches('<1.21.9')) {
+        replace 'net.minecraft.client.input.', 'dev.ossphone.mc.input.'
+        replace 'net.minecraft.client.renderer.SubmitNodeCollector', 'dev.ossphone.mc.SubmitNodeCollector'
+        replace 'net.minecraft.client.renderer.OrderedSubmitNodeCollector', 'dev.ossphone.mc.OrderedSubmitNodeCollector'
+        replace 'net.minecraft.world.entity.player.PlayerModelType', 'net.minecraft.client.resources.PlayerSkin.Model'
+        replace 'net.minecraft.world.entity.player.PlayerSkin', 'net.minecraft.client.resources.PlayerSkin'
+        replace 'look.body().texturePath()', 'look.texture()'
+        replace '.matches(event)', '.matches(event.key(), event.scancode())'
+        replace 'InputConstants.getKey(event)', 'InputConstants.getKey(event.key(), event.scancode())'
+        replace 'getProfile().name()', 'getProfile().getName()'
+        replace 'getProfile().id()', 'getProfile().getId()'
+        replace 'getGameProfile().name()', 'getGameProfile().getName()'
+        replace '.services().profileKeySignatureValidator()', '.getProfileKeySignatureValidator()'
+        replace 'invertMouseY()', 'invertYMouse()'
+    }
+    replacements.regex(current.parsed.matches('<1.21.9')) {
+        replace '\\bAvatarRenderer\\b', 'PlayerRenderer', '\\bPlayerRenderer\\b', 'AvatarRenderer'
+    }
+    replacements.regex(current.parsed.matches('>=1.21.2 <1.21.9')) {
+        // 26.3 has another class of that name.
+        replace '\\bAvatarRenderState\\b', 'PlayerRenderState', '(?<!state[./]level[./])\\bPlayerRenderState\\b', 'AvatarRenderState'
+    }
+    replacements.string(current.parsed.matches('>=1.21.2 <1.21.4')) {
+        replace 'state.chestEquipment', 'state.chestItem'
+        replace 'state.legsEquipment', 'state.legsItem'
+        replace 'state.feetEquipment', 'state.feetItem'
+    }
+    replacements.string(current.parsed.matches('<1.21.6')) {
+        replace 'copy(from.getColorTextureView()', 'copy(from.getColorTexture()'
+        replace 'copy(from.getDepthTextureView()', 'copy(from.getDepthTexture()'
+    }
+    replacements.string(current.parsed.matches('<1.21.4')) {
+        replace 'net.minecraft.client.renderer.item.ItemStackRenderState', 'dev.ossphone.mc.ItemStackRenderState'
+    }
+    replacements.string(current.parsed.matches('<1.21.2')) {
+        // Not with the class' name: what is replaced here is left alone by the names above.
+        replace 'net.minecraft.client.renderer.entity.state.', 'dev.ossphone.mc.state.'
+        replace 'depthTarget.resize(w, h)', 'depthTarget.resize(w, h, false)'
+        replace 't.resize(w, h);', 't.resize(w, h, false);'
+        replace 'small.resize(w, most)', 'small.resize(w, most, false)'
+        replace 'coldEnoughToSnow(pos, level.getSeaLevel())', 'coldEnoughToSnow(pos)'
+        replace 'level.getMinY()', 'level.getMinBuildHeight()'
+        replace 'getDeltaTracker()', 'getTimer()'
+    }
+}

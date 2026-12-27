@@ -99,7 +99,7 @@ public final class HeadScreen extends dev.ossphone.mc.PhoneScreenBase {
       this.fit();
       Minecraft mc = Minecraft.getInstance();
       com.mojang.blaze3d.platform.Window w = mc.getWindow();
-      this.fitting.mouse((float)(mc.mouseHandler.xpos() / Math.max(1, w.getScreenWidth()) * this.fitting.width()), (float)(mc.mouseHandler.ypos() / Math.max(1, w.getScreenHeight()) * this.fitting.height()));
+      this.fitting.mouse((float)(Mc.mouseX() / Math.max(1, w.getScreenWidth()) * this.fitting.width()), (float)(Mc.mouseY() / Math.max(1, w.getScreenHeight()) * this.fitting.height()));
       long now = System.nanoTime();
       this.fitting.frame(Math.max(0.0005, Math.min(0.05, (now - this.last) / 1.0E9)));
       this.last = now;

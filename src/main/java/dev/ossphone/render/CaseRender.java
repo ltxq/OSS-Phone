@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
@@ -55,12 +56,12 @@ public final class CaseRender {
 
          this.texture.upload(w, h, this.images, new int[]{0, h});
          if (first) {
-            Minecraft.getInstance().getTextureManager().register(this.id, this.texture);
+            this.texture.register(this.id);
          }
       }
 
       private static void copy(int[] from, NativeImage to) {
-         IntBuffer out = MemoryUtil.memIntBuffer(to.getPointer(), to.getWidth() * to.getHeight());
+         IntBuffer out = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(to), to.getWidth() * to.getHeight());
          out.put(from, 0, out.capacity());
       }
 
@@ -98,8 +99,8 @@ public final class CaseRender {
       void drop() {
          this.free();
          if (this.texture != null) {
+            this.texture.drop(this.id);
             this.texture = null;
-            Minecraft.getInstance().getTextureManager().release(this.id);
          }
       }
    }
@@ -131,6 +132,11 @@ public final class CaseRender {
       this.under.drop();
       this.on.drop();
       this.marks.drop();
+      for (Part p : this.parts) {
+         p.kept.drop();
+      }
+
+      this.parts.clear();
    }
 
    private static final List<Skin> PANES = new ArrayList<>();
@@ -269,42 +275,136 @@ public final class CaseRender {
       }
 
       this.held.hold(dress, all.get(new float[16]), end, along, across, w == null ? 0.0 : w[11], w == null ? 0.0 : w[9], w == null ? 0.0 : w[10], flipped, swayX, swayY, fresh ? 0.0 : dt);
-      PoseStack pose = new PoseStack();
       float s = (float)Math.sqrt(all.m00() * all.m00() + all.m01() * all.m01() + all.m02() * all.m02());
-      pose.mulPose(Mc.modelView().invert().scale(s));
-      this.emit(pose, queue, this.held, dress, light);
+      if (direct) {
+         this.keep(this.held, dress, light, s);
+      } else {
+         PoseStack pose = new PoseStack();
+         pose.mulPose(Mc.modelView().invert().scale(s));
+         this.emit(pose, queue, this.held, dress, light);
+      }
+   }
+
+   // ------------------------------------------------------------ on the graphics card
+
+   /** One batch as it was last sent to the graphics card. */
+   private static final class Part {
+      final Kept kept = new Kept("ossphone case");
+      int made = -1;
+      int light;
+      float size;
+      RenderType like;
+      Identifier skin;
+      boolean asked;
+   }
+
+   private final List<Part> parts = new ArrayList<>();
+
+   /** Sends what has changed, and remembers what is to be drawn: most of the time only a few beads have moved, if anything. */
+   private void keep(Stage stage, Dress dress, int light, float size) {
+      List<Batch> batches = stage.batches();
+      while (this.parts.size() < batches.size()) {
+         this.parts.add(new Part());
+      }
+
+      for (int k = 0; k < batches.size(); k++) {
+         Batch b = batches.get(k);
+         Part p = this.parts.get(k);
+         p.asked = false;
+         Dress.Sheet sheet = sheet(b, dress);
+         if (b.n == 0 || sheet == null && b.with != Batch.With.NOTHING) {
+            continue;
+         }
+
+         Identifier id = this.skin(b, sheet);
+         if (id != p.skin) {
+            p.skin = id;
+            p.like = RenderTypes.text(id);
+         }
+
+         if (b.made != p.made || light != p.light || size != p.size) {
+            p.made = b.made;
+            p.light = light;
+            p.size = size;
+            float[] v = b.v;
+            p.kept.put(p.like, null, to -> {
+               for (int i = 0, o = 0; i < b.n; i++, o += 5) {
+                  to.addVertex(v[o] * size, v[o + 1] * size, v[o + 2] * size).setColor(b.c[i]).setUv(v[o + 3], v[o + 4]).setLight(light);
+               }
+            });
+         }
+
+         p.asked = true;
+      }
+   }
+
+   /** After the hands and the screen. One after the other: what lies further inside is drawn first, so that it shines through. */
+   //? if >=1.21.5 {
+   void draw(com.mojang.renderpearl.api.commands.RenderPass pass) {
+   //?} else {
+   /*void draw(Object pass) {
+   *///?}
+      for (Part p : this.parts) {
+         if (p.asked) {
+            p.asked = false;
+            p.kept.draw(pass, p.like, p.skin, HERE);
+         }
+      }
+   }
+
+   boolean asked() {
+      for (Part p : this.parts) {
+         if (p.asked) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static final Matrix4f HERE = new Matrix4f();
+   /** The case is kept on the graphics card; false if that does not work here. */
+   static boolean direct = true;
+
+   private static Dress.Sheet sheet(Batch b, Dress dress) {
+      return switch (b.with) {
+         case UNDER -> dress.under;
+         case ON -> dress.on;
+         case MARKS -> dress.marks;
+         case NOTHING -> null;
+      };
+   }
+
+   private Identifier skin(Batch b, Dress.Sheet sheet) {
+      if (sheet == null) {
+         return ScreenCanvas.WHITE;
+      }
+
+      Skin skin = b.with == Batch.With.UNDER ? this.under : b.with == Batch.With.ON ? this.on : this.marks;
+      skin.put(sheet);
+      return skin.id;
    }
 
    void emit(PoseStack pose, SubmitNodeCollector queue, Stage stage, Dress dress, int light) {
       int order = 1;
       for (Batch b : stage.batches()) {
-         Dress.Sheet sheet = switch (b.with) {
-            case UNDER -> dress.under;
-            case ON -> dress.on;
-            case MARKS -> dress.marks;
-            case NOTHING -> null;
-         };
+         Dress.Sheet sheet = sheet(b, dress);
          if (b.n == 0 || sheet == null && b.with != Batch.With.NOTHING) {
             continue;
          }
 
-         Identifier id = ScreenCanvas.WHITE;
-         if (sheet != null) {
-            Skin skin = b.with == Batch.With.UNDER ? this.under : b.with == Batch.With.ON ? this.on : this.marks;
-            skin.put(sheet);
-            id = skin.id;
-         }
-
+         Identifier id = this.skin(b, sheet);
          // One after the other: what lies further inside is drawn first, so that it shines through.
          queue.order(order++).submitCustomGeometry(pose, RenderTypes.text(id), (entry, vc) -> {
             float[] v = b.v;
+            org.joml.Vector3f n = entry.transformNormal(0.0F, 0.0F, 1.0F, new org.joml.Vector3f());
             for (int i = 0, o = 0; i < b.n; i++, o += 5) {
                vc.addVertex(entry, v[o], v[o + 1], v[o + 2])
                   .setColor(b.c[i])
                   .setUv(v[o + 3], v[o + 4])
                   .setOverlay(OverlayTexture.NO_OVERLAY)
                   .setLight(light)
-                  .setNormal(entry, 0.0F, 0.0F, 1.0F);
+                  .setNormal(n.x, n.y, n.z);
             }
          });
       }

@@ -11,7 +11,6 @@ import java.awt.image.DataBufferInt;
 import java.nio.IntBuffer;
 import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.system.MemoryUtil;
 
@@ -398,7 +397,7 @@ public final class ScreenCanvas {
       NativeImage top = frame.levels[0];
       int w = frame.w;
       int h = frame.h;
-      IntBuffer out = MemoryUtil.memIntBuffer(top.getPointer(), w * h);
+      IntBuffer out = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(top), w * h);
 
       for (int r = 0; r < runs.length; r += 2) {
          for (int i = runs[r] * w, end = runs[r + 1] * w; i < end; i++) {
@@ -415,8 +414,8 @@ public final class ScreenCanvas {
          int ah = a.getHeight();
          int bw = b.getWidth();
          int bh = b.getHeight();
-         IntBuffer ia = MemoryUtil.memIntBuffer(a.getPointer(), aw * ah);
-         IntBuffer ib = MemoryUtil.memIntBuffer(b.getPointer(), bw * bh);
+         IntBuffer ia = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(a), aw * ah);
+         IntBuffer ib = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(b), bw * bh);
 
          for (int r = 0; r < runs.length; r += 2) {
             for (int y = runs[r] >> l, end = levelEnd(runs[r + 1], h, bh, l); y < end; y++) {
@@ -453,7 +452,18 @@ public final class ScreenCanvas {
       }
 
       whiteMade = true;
-      DynamicTexture white = new DynamicTexture(() -> "ossphone white", 4, 4, false);
+      //? if >=26.4 {
+      /*try (NativeImage px = new NativeImage(4, 4, false)) {
+         px.fillRect(0, 0, 4, 4, -1);
+         mc.getTextureManager().registerProvider(WHITE, new net.minecraft.client.renderer.texture.ExternalTextureProvider(net.minecraft.client.renderer.texture.TextureResources.from2dImage(() -> "ossphone white", px)));
+      }
+      *///?} elif <1.21.5 {
+      /*var white = new net.minecraft.client.renderer.texture.DynamicTexture(4, 4, false);
+      white.getPixels().fillRect(0, 0, 4, 4, -1);
+      white.upload();
+      mc.getTextureManager().register(WHITE, white);
+      *///?} else {
+      var white = new net.minecraft.client.renderer.texture.DynamicTexture(() -> "ossphone white", 4, 4, false);
       NativeImage px = white.getPixels();
 
       for (int y = 0; y < 4; y++) {
@@ -464,11 +474,11 @@ public final class ScreenCanvas {
 
       white.upload();
       mc.getTextureManager().register(WHITE, white);
+      //?}
    }
 
    private void register(Minecraft mc) {
       this.texture = new dev.ossphone.mc.ScreenTexture(MIP_LEVELS);
-      mc.getTextureManager().register(TEXTURE, this.texture);
       white(mc);
       // Give the screen texture a black picture right away: until the OS thread finishes its first frame the
       // texture would otherwise be missing and the game draws its purple-black placeholder for a moment.
@@ -479,6 +489,7 @@ public final class ScreenCanvas {
       fill(blank, black, all);
       this.texture.upload(blank.w, blank.h, blank.levels, all);
       blank.close();
+      this.texture.register(TEXTURE);
       this.registered = true;
    }
 

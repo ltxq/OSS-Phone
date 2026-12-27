@@ -1,9 +1,9 @@
 {
   "required": true,
   "package": "dev.ossphone.mixin",
-  "compatibilityLevel": "JAVA_25",
+  "compatibilityLevel": "JAVA_${java}",
   "client": [
-    "AvatarRendererMixin",
+    ${hooks}"AvatarRendererMixin",
     "CameraMixin",
     "GameRendererAccessor",
     "GameRendererMixin",

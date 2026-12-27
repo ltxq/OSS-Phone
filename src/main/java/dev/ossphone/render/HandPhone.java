@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ossphone.air.Air;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.headphones.Headphones;
+import dev.ossphone.mc.Mc;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,7 +29,14 @@ import net.minecraft.world.entity.Pose;
  * the views from outside. A simple body of its own, since the one in the first person has 50,000 corners. What is on
  * the screen stays private: others see it lit, no more.
  */
+//? if >=1.21.2 {
 public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel> {
+//?} else {
+/*public final class HandPhone extends RenderLayer<net.minecraft.client.player.AbstractClientPlayer, PlayerModel<net.minecraft.client.player.AbstractClientPlayer>> {
+   /^* The game draws the player's own bare arm with the same model: it is left as it is. ^/
+   public static boolean bare;
+
+*///?}
    private static final float PITCH = -1.05F;
    private static final float YAW = -0.34F;
    /** How far the top leans away from the player. */
@@ -49,7 +57,11 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
    /** This player's, who keeps it on their clothes while they wear headphones. */
    private static final Hand MINE = new Hand();
 
+   //? if >=1.21.2 {
    public HandPhone(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
+   //?} else {
+   /*public HandPhone(RenderLayerParent<net.minecraft.client.player.AbstractClientPlayer, PlayerModel<net.minecraft.client.player.AbstractClientPlayer>> parent) {
+   *///?}
       super(parent);
    }
 
@@ -148,7 +160,23 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       return sideways ? m.rotateZ(-(float)Math.PI / 2.0F) : m;
    }
 
+   //? if <1.21.2 {
+   /*@Override
+   public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buffers, int light, net.minecraft.client.player.AbstractClientPlayer who, float walked, float walks, float partial, float age, float yRot, float xRot) {
+      this.submit(pose, new SubmitNodeCollector(buffers), light, new AvatarRenderState(who, partial, yRot, xRot, walks), yRot, xRot);
+   }
+   *///?}
+
+   //? if >=1.21.2 <1.21.9 {
+   /*@Override
+   public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buffers, int light, AvatarRenderState state, float yRot, float xRot) {
+      this.submit(pose, new SubmitNodeCollector(buffers), light, state, yRot, xRot);
+   }
+   *///?}
+
+   //? if >=1.21.9 {
    @Override
+   //?}
    public void submit(PoseStack pose, SubmitNodeCollector queue, int light, AvatarRenderState state, float yRot, float xRot) {
       if (state.isInvisible || state.isSpectator) {
          return;
@@ -180,7 +208,7 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
 
       org.joml.Matrix4f root = new org.joml.Matrix4f(pose.last().pose());
       pose.pushPose();
-      this.getParentModel().translateToHand(state, phone.left() ? HumanoidArm.LEFT : HumanoidArm.RIGHT, pose);
+      Mc.toHand(this.getParentModel(), state, phone.left() ? HumanoidArm.LEFT : HumanoidArm.RIGHT, pose);
       org.joml.Matrix4f arm = new org.joml.Matrix4f(pose.last().pose());
       pose.pushPose();
       pose.mulPose(inHand(new org.joml.Matrix4f(), phone.left(), phone.sideways()));

@@ -13,9 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.player.PlayerSkin;
 
 /** Pictures of the game for the phone's own drawing: the player's skin, and blocks from the resource packs in use. */
@@ -62,15 +60,36 @@ final class GameLooks {
 
       BufferedImage image = null;
       // A skin from Mojang lives in the game's memory; the default ones are files of the game.
-      if (mc.getTextureManager().getTexture(id) instanceof DynamicTexture t && t.getPixels() != null) {
+      //? if >=26.4 {
+      /*if (mc.getResourceManager().getResource(id).isPresent()) {
+         image = read(mc, id);
+      } else {
+         // Only on the graphics card: it comes back some frames later.
+         this.skinId = id;
+         dev.ossphone.mc.Mc.picture(id, got -> {
+            if (id.equals(this.skinId)) {
+               this.skin = new Device.Skin(got, look.model() == net.minecraft.world.entity.player.PlayerModelType.SLIM);
+            }
+         });
+      }
+      *///?} elif >=1.21.4 {
+      if (mc.getTextureManager().getTexture(id) instanceof net.minecraft.client.renderer.texture.DynamicTexture t && t.getPixels() != null) {
          image = copy(t.getPixels());
       } else {
          image = read(mc, id);
       }
+      //?} else {
+      /*if (mc.getTextureManager().getTexture(id) instanceof net.minecraft.client.renderer.texture.HttpTexture t) {
+         // Until it has arrived one of the default ones is there.
+         image = ((dev.ossphone.mixin.HttpTextureAccessor)t).ossphone$uploaded() ? dev.ossphone.mc.Mc.picture(t) : null;
+      } else {
+         image = read(mc, id);
+      }
+      *///?}
 
       if (image != null) {
          this.skinId = id;
-         this.skin = new Device.Skin(image, look.model() == PlayerModelType.SLIM);
+         this.skin = new Device.Skin(image, look.model() == net.minecraft.world.entity.player.PlayerModelType.SLIM);
       }
    }
 
@@ -132,7 +151,11 @@ final class GameLooks {
       BufferedImage out = new BufferedImage(from.getWidth(), from.getHeight(), BufferedImage.TYPE_INT_ARGB);
       for (int y = 0; y < from.getHeight(); y++) {
          for (int x = 0; x < from.getWidth(); x++) {
+            //? if >=1.21.2 {
             out.setRGB(x, y, from.getPixel(x, y));
+            //?} else {
+            /*out.setRGB(x, y, net.minecraft.util.FastColor.ABGR32.fromArgb32(from.getPixelRGBA(x, y)));
+            *///?}
          }
       }
 

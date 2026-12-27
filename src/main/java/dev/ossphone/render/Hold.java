@@ -118,6 +118,28 @@ public final class Hold {
     * @param wide tangent of half the angle of view across, high: of half the angle from top to bottom
     */
    public void solve(Way upright, Way sideways, float turned, float zoom, int side, float wide, float high) {
+      Asked now = new Asked(upright, sideways, turned, zoom, side, wide, high, this.coverUpright, this.coverSideways, Tune.version());
+      if (now.equals(this.asked)) {
+         // Held just as before, as it is most of the time. Whoever asked may have moved the two since.
+         this.phone.set(this.solvedPhone);
+         this.hand.set(this.solvedHand);
+         return;
+      }
+
+      this.work(upright, sideways, turned, zoom, side, wide, high);
+      this.asked = now;
+      this.solvedPhone.set(this.phone);
+      this.solvedHand.set(this.hand);
+   }
+
+   private record Asked(Way upright, Way sideways, float turned, float zoom, int side, float wide, float high, float coverUpright, float coverSideways, int tune) {
+   }
+
+   private Asked asked;
+   private final Matrix4f solvedPhone = new Matrix4f();
+   private final Matrix4f solvedHand = new Matrix4f();
+
+   private void work(Way upright, Way sideways, float turned, float zoom, int side, float wide, float high) {
       this.turned = turned;
       this.side = side;
       Way w = Way.between(upright, sideways, turned);

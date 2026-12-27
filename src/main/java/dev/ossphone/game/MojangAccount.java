@@ -11,7 +11,11 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+//? if >=26.4 {
+/*import net.minecraft.util.crypto.SigningCryptoUtils;
+*///?} else {
 import net.minecraft.util.Crypt;
+//?}
 import net.minecraft.util.SignatureValidator;
 import net.minecraft.world.entity.player.ProfileKeyPair;
 import net.minecraft.world.entity.player.ProfilePublicKey;
@@ -64,7 +68,11 @@ public final class MojangAccount implements AccountProof {
 
       try {
          Base64.Decoder b64 = Base64.getDecoder();
+         //? if >=26.4 {
+         /*PublicKey key = SigningCryptoUtils.byteToPublicKey(b64.decode(proof.get("key").getAsString()));
+         *///?} else {
          PublicKey key = Crypt.byteToPublicKey(b64.decode(proof.get("key").getAsString()));
+         //?}
          ProfilePublicKey.Data data = new ProfilePublicKey.Data(Instant.ofEpochMilli(proof.get("until").getAsLong()), key, b64.decode(proof.get("cert").getAsString()));
          if (data.hasExpired(ProfilePublicKey.EXPIRY_GRACE_PERIOD)) {
             return false;

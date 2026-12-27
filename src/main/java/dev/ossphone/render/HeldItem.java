@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.SpriteContents;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -44,14 +43,14 @@ final class HeldItem {
          return;
       }
 
-      boolean shield = stack.has(DataComponents.BLOCKS_ATTACKS);
+      boolean shield = Mc.shield(stack);
       // Items as in the inventory: flat ones flat, blocks from their corner. The shield as it is made.
-      mc.getItemModelResolver().updateForLiving(this.model, stack, shield ? ItemDisplayContext.NONE : ItemDisplayContext.GUI, player);
+      Mc.look(this.model, stack, shield ? ItemDisplayContext.NONE : ItemDisplayContext.GUI, player);
       if (this.model.isEmpty()) {
          return;
       }
 
-      AABB box = this.model.getModelBoundingBox();
+      AABB box = Mc.box(this.model);
       double size = Math.max(box.getXsize(), box.getYsize());
       if (!(size > 0.01) || !Double.isFinite(size)) {
          return;
@@ -86,7 +85,11 @@ final class HeldItem {
       at.translate((float)-box.getCenter().x, (float)-box.getCenter().y, (float)-box.getCenter().z);
       pose.pushPose();
       pose.mulPose(at);
+      //? if >=1.21.9 {
       this.model.submit(pose, queue, light, OverlayTexture.NO_OVERLAY, 0);
+      //?} else {
+      /*this.model.render(pose, queue.buffers(), light, OverlayTexture.NO_OVERLAY);
+      *///?}
       pose.popPose();
    }
 

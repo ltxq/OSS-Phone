@@ -117,7 +117,7 @@ public final class CaseScreen extends dev.ossphone.mc.PhoneScreenBase {
       Minecraft mc = Minecraft.getInstance();
       com.mojang.blaze3d.platform.Window w = mc.getWindow();
       // Finer than the game's own units.
-      this.decorator.mouse((float)(mc.mouseHandler.xpos() / Math.max(1, w.getScreenWidth()) * this.decorator.width()), (float)(mc.mouseHandler.ypos() / Math.max(1, w.getScreenHeight()) * this.decorator.height()));
+      this.decorator.mouse((float)(Mc.mouseX() / Math.max(1, w.getScreenWidth()) * this.decorator.width()), (float)(Mc.mouseY() / Math.max(1, w.getScreenHeight()) * this.decorator.height()));
       long now = System.nanoTime();
       this.decorator.frame(Math.max(0.0005, Math.min(0.05, (now - this.last) / 1.0E9)));
       this.last = now;

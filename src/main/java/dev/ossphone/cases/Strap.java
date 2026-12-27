@@ -88,6 +88,7 @@ public final class Strap {
       this.before = new float[this.n * 3];
       this.lies = new boolean[this.n];
       this.fresh = true;
+      this.moved++;
       this.wake();
       if (keep && this.n > 0) {
          this.fresh = false;
@@ -207,7 +208,6 @@ public final class Strap {
    void wake() {
       this.awake = true;
       this.still = 0;
-      this.moved++;
    }
 
    void put(int k, double x, double y, double z) {
@@ -227,6 +227,7 @@ public final class Strap {
       float[] o = this.before;
       if (this.fresh) {
          this.fresh = false;
+         this.moved++;
          for (int k = 0; k < n; k++) {
             int u = Math.min(k, n - 1 - k);
             this.put(k, a1[0] + (k < n / 2 ? -4 : 4), a1[1] - 6.0 - u * this.beads.get(k).half() * 1.9, a1[2]);
@@ -448,6 +449,8 @@ public final class Strap {
          Stage.carried(m, this.p, k);
          Stage.carried(m, this.before, k);
       }
+
+      this.moved++;
    }
 
    void shift(float x, float y, float z) {
@@ -460,6 +463,7 @@ public final class Strap {
          this.before[k + 2] += z;
       }
 
+      this.moved++;
       this.wake();
    }
 }

@@ -8,6 +8,7 @@ import dev.ossphone.headphones.Cord;
 import dev.ossphone.headphones.HeadLook;
 import dev.ossphone.headphones.HeadShapes;
 import dev.ossphone.headphones.Headphones;
+import dev.ossphone.mc.Mc;
 import dev.ossphone.headphones.Strand;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
@@ -163,7 +164,7 @@ public final class HeadRender {
       Matrix4f put = stowed(parts, state);
       if (hold > 0.0F) {
          PoseStack s = new PoseStack();
-         model.translateToHand(state, left ? HumanoidArm.LEFT : HumanoidArm.RIGHT, s);
+         Mc.toHand(model, state, left ? HumanoidArm.LEFT : HumanoidArm.RIGHT, s);
          Matrix4f in = HandPhone.inHand(s.last().pose(), left, PhoneRenderer.inHand().sideways());
          in.setTranslation(in.m30() * 16.0F, in.m31() * 16.0F, in.m32() * 16.0F);
          in = new Matrix4f(TURN).mul(in).mul(LIES).translate(0.0F, 0.0F, 0.22F * Headphones.nudge());
@@ -260,10 +261,6 @@ public final class HeadRender {
          pieces(to, look, parts[Cord.HEAD], level);
       }
 
-      if (look.clip() && level < 2) {
-         mark(queue, root, look, parts[Cord.HEAD], light);
-      }
-
       if (plug != null) {
          System.arraycopy(parts, 0, r.part, 0, 7);
          move(view, root, state, look, plug, picture);
@@ -274,6 +271,9 @@ public final class HeadRender {
       }
 
       to.send(queue);
+      if (look.clip() && level < 2) {
+         mark(queue, root, look, parts[Cord.HEAD], light);
+      }
    }
 
    private static void move(View view, Matrix4f root, AvatarRenderState state, HeadLook look, Matrix4f plug, boolean picture) {

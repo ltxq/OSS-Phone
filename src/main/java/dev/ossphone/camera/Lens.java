@@ -6,7 +6,9 @@ import dev.ossphone.OssPhone;
 import dev.ossphone.mc.Mc;
 import java.awt.image.BufferedImage;
 import java.util.function.Consumer;
+//? if >=1.21.5 {
 import net.minecraft.client.Screenshot;
+//?}
 
 /** What the camera needs of the game's drawing: the frame in any size, how far away things are, and a real zoom. */
 public final class Lens {
@@ -104,6 +106,7 @@ public final class Lens {
 
          Mc.copyDepth(main, depthTarget);
          depthPending = true;
+         //? if >=1.21.5 {
          Screenshot.takeScreenshot(depthTarget, image -> {
             int iw = image.getWidth();
             int ih = image.getHeight();
@@ -113,6 +116,11 @@ public final class Lens {
             }
 
             Thread.ofVirtual().start(() -> {
+         //?} else {
+         /*{
+            pixels(depthTarget, () -> {
+            }, (px, iw, ih) -> {
+         *///?}
                try {
                   float[] near = new float[px.length];
                   for (int i = 0; i < px.length; i++) {
@@ -124,7 +132,11 @@ public final class Lens {
                   depthPending = false;
                }
             });
+         //? if >=1.21.5 {
          });
+         //?} else {
+         /*}
+         *///?}
       } catch (RuntimeException | LinkageError e) {
          depthBroken = true;
          depthPending = false;

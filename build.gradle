@@ -1,0 +1,139 @@
+// Runs once for every Minecraft version in settings.gradle; versions/<version>/gradle.properties holds what differs.
+//   gradlew :26.3:build                 one version -> build/ossphone-<version>+mc26.3.jar (or: sh build.sh 26.3)
+//   gradlew build                       all of them
+//   gradlew :26.3:runClientGameTest     starts the game by itself, uses the phone and saves screenshots to
+//                                       versions/26.3/build/run/clientGameTest/screenshots (TESTS=CallTest,ChatTest: only those)
+//   gradlew :26.3:runReleasedJar        the same with the finished jar, as players run it
+def mc = stonecutter.current.version
+// Up to 1.21.11 the game is obfuscated: Loom gives it Mojang's names and turns the finished jar back.
+def remapped = stonecutter.current.parsed.matches('<26')
+apply plugin: remapped ? 'fabric-loom' : 'net.fabricmc.fabric-loom'
+
+def javaVersion = property('java') as int
+def loaderVersion = property('deps.loader') as String
+def apiVersion = property('deps.fabric_api') as String
+version = "${property('mod.version')}+mc${mc}"
+base.archivesName = 'ossphone'
+
+repositories {
+    maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+}
+
+def mod = remapped ? 'modImplementation' : 'implementation'
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    if (remapped) mappings loom.officialMojangMappings()
+    add mod, "net.fabricmc:fabric-loader:${loaderVersion}"
+    add mod, "net.fabricmc.fabric-api:fabric-api:${apiVersion}"
+    // MeTube's embedded player; fetched on the player's computer when needed (youtube/EmbedFiles.java).
+    compileOnly 'me.friwi:jcefmaven:152.0.6'
+}
+
+processResources {
+    // Hooks that only some versions need: each with the versions it is for.
+    def hooks = [RenderTypeAccessor: '>=1.21.6 <1.21.9', MainTargetAccessor: '<1.21.6', NativeImageAccessor: '<1.21.5', HttpTextureAccessor: '<1.21.4', ItemInHandLayerMixin: '<1.21.2']
+        .findAll { stonecutter.current.parsed.matches(it.value) }.keySet().collect { "\"${it}\", " }.join('')
+    def values = [version: version, minecraft: mc, loader: loaderVersion, java: javaVersion, hooks: hooks]
+    inputs.properties values
+    filesMatching(['fabric.mod.json', 'ossphone.mixins.json']) { expand values }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = javaVersion
+    options.encoding = 'UTF-8'
+    // Line numbers for crash reports, but not the names of local variables: smaller jars.
+    options.debugOptions.debugLevel = 'source,lines'
+    options.compilerArgs += ['-Xmaxerrs', '1000', '-nowarn']
+}
+java { sourceCompatibility = JavaVersion.toVersion(javaVersion); targetCompatibility = JavaVersion.toVersion(javaVersion) }
+
+def modJar = tasks.named(remapped ? 'remapJar' : 'jar')
+def finished = rootProject.layout.projectDirectory.dir('build')
+tasks.register('copyJar', Copy) {
+    from modJar
+    into finished
+}
+// The class path of test.sh and simulate.sh, which need no game.
+tasks.register('writeClasspath') {
+    def paths = files(sourceSets.main.output, sourceSets.main.compileClasspath, sourceSets.main.runtimeClasspath)
+    def to = finished.file("classpath-mc${mc}.txt")
+    inputs.files paths
+    outputs.file to
+    doLast { to.asFile.text = paths.files*.absolutePath.unique().join(File.pathSeparator).replace('\\', '/') }
+}
+build.finalizedBy 'copyJar', 'writeClasspath'
+
+// ------------------------------------------------------------ in-game tests (src/gametest), not part of the released jar
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'ossphone-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = false
+    }
+}
+// As players have it.
+def playerJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
+// GAME=b: a second game next to the first one, with folders of its own (platform/talk-server.sh).
+def second = System.getenv('GAME') ? '-' + System.getenv('GAME') : ''
+if (second) loom.runs.named('clientGameTest') { runDir = "build/run/clientGameTest${second}" }
+tasks.named('runClientGameTest') {
+    javaLauncher = playerJava
+    // Keeps the test away from this PC's real phone data (TokTok sign-in, calls).
+    // In the temporary folder as its path is short: Chrome cannot write its port file in one of about 200 characters.
+    environment 'LOCALAPPDATA', new File(System.getProperty('java.io.tmpdir'), "ossphone-test/${mc}${second}").absolutePath
+    // A game menu that pauses the world (Key Binds) upsets the test's own packet counting.
+    systemProperty 'fabric.client.gametest.disableNetworkSynchronizer', 'true'
+    systemProperty 'ossphone.tries', System.getenv('TRIES') ?: ''
+    systemProperty 'user.home', layout.buildDirectory.dir("test-home${second}").get().asFile.absolutePath
+    // OPTIONS=a file: the game starts with these options (another graphics system).
+    if (System.getenv('OPTIONS')) doFirst {
+        def to = layout.buildDirectory.file("run/clientGameTest${second}/options.txt").get().asFile
+        to.parentFile.mkdirs()
+        to.text = new File(System.getenv('OPTIONS')).text
+    }
+    // Two games that talk to each other (platform/talk.sh): each with an account of its own.
+    def talk = System.getenv('TALK')
+    if (talk) {
+        systemProperty 'ossphone.talk', talk
+        systemProperty 'user.home', System.getenv('TALK_HOME')
+        args '--username', talk, '--uuid', UUID.nameUUIDFromBytes(('account ' + talk).bytes).toString().replaceAll(/^(.{14})./, '$14')
+    }
+}
+// OSS Link, for a world that carries for the phones (platform/talk-server.sh).
+if (System.getenv('LINK')) dependencies { add remapped ? 'modRuntimeOnly' : 'runtimeOnly', files(System.getenv('LINK')) }
+
+if (System.getenv('TESTS')) {
+    tasks.named('processGametestResources') {
+        inputs.property 'tests', System.getenv('TESTS')
+        filesMatching('fabric.mod.json') {
+            filter { String line -> line.replaceAll(/"fabric-client-gametest": \[.*\]/, '"fabric-client-gametest": [' + System.getenv('TESTS').split(',').collect { "\"dev.ossphone.gametest.${it}\"" }.join(', ') + ']') }
+        }
+    }
+}
+
+tasks.register('gametestJar', Jar) {
+    from sourceSets.gametest.output
+    archiveClassifier = remapped ? 'gametest-dev' : 'gametest'
+    destinationDirectory = layout.buildDirectory.dir('gametest')
+}
+if (remapped) {
+    tasks.register('remapGametestJar', net.fabricmc.loom.task.RemapJarTask) {
+        inputFile = tasks.named('gametestJar', Jar).flatMap { it.archiveFile }
+        classpath.from sourceSets.gametest.compileClasspath
+        archiveClassifier = 'gametest'
+        addNestedDependencies = false
+        destinationDirectory = layout.buildDirectory.dir('gametest')
+    }
+}
+dependencies { productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${apiVersion}" }
+tasks.register('runReleasedJar', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.setFrom(modJar, tasks.named(remapped ? 'remapGametestJar' : 'gametestJar'), configurations.productionRuntimeMods)
+    javaLauncher = playerJava
+    // All versions keep the game's sounds and languages in one folder.
+    mustRunAfter rootProject.subprojects.collect { "${it.path}:downloadAssets" }
+    runDir = layout.buildDirectory.dir('run/releasedJar')
+    jvmArgs.add '-Dfabric.client.gametest'
+}

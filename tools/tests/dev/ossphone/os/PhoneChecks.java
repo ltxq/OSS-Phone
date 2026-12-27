@@ -20,6 +20,46 @@ public final class PhoneChecks {
       bad += ok ? 0 : 1;
    }
 
+   /** What does not change is not worked out again, and comes out the same as if it were. */
+   private static void frames() {
+      var way = new dev.ossphone.render.Hold.Way(0.1F, 0.05F, 4.0F, 3.0F, 2.0F, 1.1F);
+      var usual = dev.ossphone.render.Hold.Way.USUAL;
+      var kept = new dev.ossphone.render.Hold();
+      boolean same = true;
+      for (float zoom : new float[]{0.0F, 0.0F, 0.4F, 0.4F, 1.0F, 0.0F}) {
+         kept.solve(way, usual, 0.0F, zoom, -1, 1.2F, 0.7F);
+         var anew = new dev.ossphone.render.Hold();
+         anew.solve(way, usual, 0.0F, zoom, -1, 1.2F, 0.7F);
+         same &= kept.phone.equals(anew.phone) && kept.hand.equals(anew.hand);
+         // The headphones' cord pulls at it.
+         kept.phone.translate(1.0F, 2.0F, 3.0F);
+         kept.hand.scale(2.0F);
+      }
+
+      check("the phone is held the same whether or not that was worked out before", same);
+      var dress = dev.ossphone.cases.Dress.seen(dev.ossphone.cases.Look.read("1;s;ff8fb8;ffffff;79;0;-1;4;own;ffaff5,ff83f1,3d4152;3d4152;60;76;Sora;0;0;+cube,ffaff5,100,S|ball,ef6f8e,100,|;v:heart,1,-17,202,0,1|"));
+      var stage = new dev.ossphone.cases.Stage();
+      float[] at = {0.0006F, 0, 0, 0, 0, 0.0006F, 0, 0, 0, 0, 0.0006F, 0, 0.03F, -0.02F, -0.35F, 1};
+      int before = 0;
+      int beads = 0;
+      int shell = 0;
+      for (int i = 0; i < 480; i++) {
+         stage.hold(dress, at, null, null, null, 0, 0, 0, false, Math.sin(i * 0.02) * 6.0, 0, 1 / 480.0);
+         if (i == 0) {
+            before = made(stage, 2);
+            shell = made(stage, 5);
+         }
+      }
+
+      beads = made(stage, 2) - before;
+      check("a second of swinging at 480 frames: the beads are made anew 120 times, not in every frame (" + beads + ")", beads > 100 && beads <= 125);
+      check("the case itself is not made anew while only the strap swings", made(stage, 5) == shell && stage.batches().get(5).n > 0);
+   }
+
+   private static int made(dev.ossphone.cases.Stage s, int batch) {
+      return s.batches().get(batch).made;
+   }
+
    public static void main(String[] args) throws Exception {
       Path home = Files.createTempDirectory("ossphone-phone");
       System.setProperty("ossphone.data", home.resolve("data").toString());
@@ -44,6 +84,7 @@ public final class PhoneChecks {
       banner();
       picture();
       scaler();
+      frames();
       System.exit(bad == 0 ? 0 : 1);
    }
 

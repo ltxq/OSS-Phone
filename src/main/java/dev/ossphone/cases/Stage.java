@@ -18,6 +18,7 @@ public final class Stage {
    private static Shapes.Solid body;
    private static final Map<String, Shapes.Solid> BEADS = new HashMap<>();
    private static final Map<Shapes.Solid, int[]> PIECES = new java.util.IdentityHashMap<>();
+   private static final Map<Shapes.Solid, float[]> PLANES = new java.util.IdentityHashMap<>();
 
    // Where the phone is: its axes as columns, and its middle.
    final double[] r = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -345,6 +346,8 @@ public final class Stage {
    private final Arm moving = new Arm();
    private int off;
    private String tied = "";
+   private Look tiedLook;
+   private int tiedWay;
 
    /** The way round the arm, at the wrist. */
    private static final class Ring {
@@ -412,6 +415,14 @@ public final class Stage {
       }
 
       boolean wear = look.worn && arm != null;
+      // The look of a dress never changes: while nothing else did either, there is no need to write it all down.
+      int way = !wear ? 0 : 1 | (this.flipped ? 2 : 0) | (this.r[4] > 0.7 ? 4 : 0) | (arm.y[0] > 0.0 ? 8 : 0) | (arm.wide < arm.half * 0.9 ? 16 : 0);
+      if (!this.decorating && look == this.tiedLook && way == this.tiedWay && !this.tied.isEmpty()) {
+         return;
+      }
+
+      this.tiedLook = look;
+      this.tiedWay = way;
       String place = this.decorating + "|" + look.loop + look.style + wear + (wear && this.outside ? "|" + (arm.wide < arm.half * 0.9) : wear ? this.flipped + "|" + (this.r[4] > 0.7) + (arm.y[0] > 0.0) + (arm.wide < arm.half * 0.9) : "");
       StringBuilder key = new StringBuilder(place).append('#').append(look.strap).append(Math.round(look.length)).append('|').append(look.beadSize).append(look.repeat);
       if (look.strap.equals("own")) {
@@ -732,15 +743,30 @@ public final class Stage {
       }
 
       double e = 1.0 - Math.abs(nv);
-      double a = solid + (1.0 - solid) * (1.0 - solid) * 0.62 * Math.pow(e, 2.2);
+      double a = solid + (1.0 - solid) * (1.0 - solid) * 0.62 * edge(e);
       double s = 0.55 + 0.45 * a;
       double all = Math.min(1.0, a + (dr + dg + db) * 0.2);
       double by = 1.0 / Math.max(all, 0.02);
       return (int)Math.round(all * 255.0) << 24 | out((lr * a + dr * s) * by) << 16 | out((lg * a + dg * s) * by) << 8 | out((lb * a + db * s) * by);
    }
 
+   private static final float[] EDGE = new float[1026];
+
+   static {
+      for (int i = 0; i < EDGE.length; i++) {
+         EDGE[i] = (float)Math.pow(i / 1024.0, 2.2);
+      }
+   }
+
+   /** The power of 2.2, for 0 to 1. */
+   private static double edge(double e) {
+      double at = Math.max(0.0, Math.min(1.0, e)) * 1024.0;
+      int i = (int)at;
+      return EDGE[i] + (EDGE[i + 1] - EDGE[i]) * (at - i);
+   }
+
    private static int out(double v) {
-      return Math.min(255, (int)Math.round(Math.sqrt(Math.max(0.0, v)) * 255.0));
+      return Math.min(255, (int)(Math.sqrt(Math.max(0.0, v)) * 255.0 + 0.5));
    }
 
    private static double square(int rgb, int shift) {
@@ -783,6 +809,28 @@ public final class Stage {
          }
 
          return java.util.Arrays.copyOf(out, n);
+      });
+   }
+
+   /** For each piece the way it faces and how far along that way it lies: whether the eye sees it takes no more than that. */
+   private static float[] planes(Shapes.Solid s) {
+      return PLANES.computeIfAbsent(s, q -> {
+         int[] ix = pieces(q);
+         float[] p = q.p();
+         float[] out = new float[ix.length];
+         for (int i = 0; i < ix.length; i += 4) {
+            int a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3, d = ix[i + 3] * 3;
+            double ux = p[c] - p[a], uy = p[c + 1] - p[a + 1], uz = p[c + 2] - p[a + 2];
+            double wx = p[d] - p[b], wy = p[d + 1] - p[b + 1], wz = p[d + 2] - p[b + 2];
+            double x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx;
+            double l = Math.max(1.0E-12, Math.sqrt(x * x + y * y + z * z));
+            out[i] = (float)(x / l);
+            out[i + 1] = (float)(y / l);
+            out[i + 2] = (float)(z / l);
+            out[i + 3] = (float)((x * p[a] + y * p[a + 1] + z * p[a + 2]) / l);
+         }
+
+         return out;
       });
    }
 
@@ -848,6 +896,7 @@ public final class Stage {
             this.shellKey = key;
             if (this.shell != null) {
                PIECES.remove(this.shell);
+               PLANES.remove(this.shell);
             }
 
             this.shell = Shapes.shell(look.style == 'b', look.strapped() ? look.loop : 0);
@@ -944,21 +993,26 @@ public final class Stage {
    private void place(Shapes.Solid s) {
       int n = s.corners();
       this.room(n);
+      for (int i = 0; i < n; i++) {
+         this.place(s, i);
+      }
+   }
+
+   private void place(Shapes.Solid s, int corner) {
+      int i = corner * 3;
       double[] m = this.r;
       float[] p = s.p();
       float[] q = s.n();
-      for (int i = 0; i < n * 3; i += 3) {
-         double x = p[i], y = p[i + 1], z = p[i + 2];
-         this.eyeP[i] = (float)(m[0] * x + m[1] * y + m[2] * z + this.pos[0]);
-         this.eyeP[i + 1] = (float)(m[3] * x + m[4] * y + m[5] * z + this.pos[1]);
-         this.eyeP[i + 2] = (float)(m[6] * x + m[7] * y + m[8] * z + this.pos[2]);
-         x = q[i];
-         y = q[i + 1];
-         z = q[i + 2];
-         this.eyeN[i] = (float)(m[0] * x + m[1] * y + m[2] * z);
-         this.eyeN[i + 1] = (float)(m[3] * x + m[4] * y + m[5] * z);
-         this.eyeN[i + 2] = (float)(m[6] * x + m[7] * y + m[8] * z);
-      }
+      double x = p[i], y = p[i + 1], z = p[i + 2];
+      this.eyeP[i] = (float)(m[0] * x + m[1] * y + m[2] * z + this.pos[0]);
+      this.eyeP[i + 1] = (float)(m[3] * x + m[4] * y + m[5] * z + this.pos[1]);
+      this.eyeP[i + 2] = (float)(m[6] * x + m[7] * y + m[8] * z + this.pos[2]);
+      x = q[i];
+      y = q[i + 1];
+      z = q[i + 2];
+      this.eyeN[i] = (float)(m[0] * x + m[1] * y + m[2] * z);
+      this.eyeN[i + 1] = (float)(m[3] * x + m[4] * y + m[5] * z);
+      this.eyeN[i + 2] = (float)(m[6] * x + m[7] * y + m[8] * z);
    }
 
    /** How much the corner looks towards the eye. */
@@ -1005,42 +1059,75 @@ public final class Stage {
 
    private void shell(Look look) {
       Shapes.Solid s = this.shell;
-      this.place(s);
       double solid = look.opaque() ? 1.0 : look.solid;
       double gloss = look.matte ? 0.12 : 1.0;
       int n = s.corners();
+      this.room(n);
+      int[] ix = pieces(s);
+      float[] planes = planes(s);
+      double[] m = this.r;
+      // Where the eye is, seen from the phone.
+      double ex = -(m[0] * this.pos[0] + m[3] * this.pos[1] + m[6] * this.pos[2]);
+      double ey = -(m[1] * this.pos[0] + m[4] * this.pos[1] + m[7] * this.pos[2]);
+      double ez = -(m[2] * this.pos[0] + m[5] * this.pos[1] + m[8] * this.pos[2]);
+      Batch to = solid < 1.0 ? this.clear : this.solid;
+      float[] q = s.p();
+      boolean fromFront = this.outside ? !this.showsBack() : this.r[8] > 0.3;
+      if (this.sides.length < ix.length / 4) {
+         this.sides = new byte[ix.length / 4];
+      }
+
+      if (this.wanted.length < n) {
+         this.wanted = new byte[n];
+      }
+
+      // Which pieces are seen, and from which side: only their corners need a color.
+      java.util.Arrays.fill(this.wanted, 0, n, (byte)0);
+      for (int i = 0; i < ix.length; i += 4) {
+         double f = planes[i] * ex + planes[i + 1] * ey + planes[i + 2] * ez - planes[i + 3];
+         // From the front the phone itself hides the inside of the back.
+         byte side = (byte)(f > 0.0 ? 1 : f < 0.0 && solid < 1.0 && !(fromFront && q[ix[i] * 3 + 2] < 0.0F) ? 2 : 0);
+         this.sides[i / 4] = side;
+         for (int k = 0; k < 4; k++) {
+            this.wanted[ix[i + k]] |= side;
+         }
+      }
+
       int[] front = this.eyeC;
       int[] inner = solid < 1.0 ? new int[n] : null;
+      double[] main = {square(look.color, 16), square(look.color, 8), square(look.color, 0)};
+      double[] edge = {square(look.corner, 16), square(look.corner, 8), square(look.corner, 0)};
       for (int i = 0; i < n; i++) {
+         if (this.wanted[i] == 0) {
+            continue;
+         }
+
+         this.place(s, i);
          float w = s.w()[i];
-         double br = square(look.color, 16) * (1 - w) + square(look.corner, 16) * w;
-         double bg = square(look.color, 8) * (1 - w) + square(look.corner, 8) * w;
-         double bb = square(look.color, 0) * (1 - w) + square(look.corner, 0) * w;
+         double br = main[0] * (1 - w) + edge[0] * w;
+         double bg = main[1] * (1 - w) + edge[1] * w;
+         double bb = main[2] * (1 - w) + edge[2] * w;
          int o = i * 3;
-         front[i] = this.shade(br, bg, bb, gloss, this.eyeN[o], this.eyeN[o + 1], this.eyeN[o + 2], this.eyeP[o], this.eyeP[o + 1], this.eyeP[o + 2], solid);
-         if (inner != null) {
+         if ((this.wanted[i] & 1) != 0) {
+            front[i] = this.shade(br, bg, bb, gloss, this.eyeN[o], this.eyeN[o + 1], this.eyeN[o + 2], this.eyeP[o], this.eyeP[o + 1], this.eyeP[o + 2], solid);
+         }
+
+         if ((this.wanted[i] & 2) != 0) {
             inner[i] = this.shade(br, bg, bb, gloss, -this.eyeN[o], -this.eyeN[o + 1], -this.eyeN[o + 2], this.eyeP[o], this.eyeP[o + 1], this.eyeP[o + 2], solid);
          }
       }
 
-      int[] ix = pieces(s);
-      Batch to = solid < 1.0 ? this.clear : this.solid;
-      float[] q = s.p();
-      if (inner != null) {
-         boolean fromFront = this.outside ? !this.showsBack() : this.r[8] > 0.3;
-         for (int i = 0; i < ix.length; i += 4) {
-            // From the front the phone itself hides the inside of the back.
-            if (this.facing(ix, i) < 0.0 && !(fromFront && q[ix[i] * 3 + 2] < 0.0F)) {
-               for (int k = 3; k >= 0; k--) {
-                  int c = ix[i + k];
-                  to.add(this.eyeP[c * 3], this.eyeP[c * 3 + 1], this.eyeP[c * 3 + 2], 0.5, 0.5, inner[c]);
-               }
+      for (int i = 0; inner != null && i < ix.length; i += 4) {
+         if (this.sides[i / 4] == 2) {
+            for (int k = 3; k >= 0; k--) {
+               int c = ix[i + k];
+               to.add(this.eyeP[c * 3], this.eyeP[c * 3 + 1], this.eyeP[c * 3 + 2], 0.5, 0.5, inner[c]);
             }
          }
       }
 
       for (int i = 0; i < ix.length; i += 4) {
-         if (this.facing(ix, i) > 0.0) {
+         if (this.sides[i / 4] == 1) {
             for (int k = 0; k < 4; k++) {
                this.corner(to, ix[i + k]);
             }
@@ -1048,14 +1135,8 @@ public final class Stage {
       }
    }
 
-   /** More than 0: the piece turns its outside to the eye. */
-   private double facing(int[] ix, int i) {
-      float[] p = this.eyeP;
-      int a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3, d = ix[i + 3] * 3;
-      double ux = p[c] - p[a], uy = p[c + 1] - p[a + 1], uz = p[c + 2] - p[a + 2];
-      double wx = p[d] - p[b], wy = p[d + 1] - p[b + 1], wz = p[d + 2] - p[b + 2];
-      return -((uy * wz - uz * wy) * p[a] + (uz * wx - ux * wz) * p[a + 1] + (ux * wy - uy * wx) * p[a + 2]);
-   }
+   private byte[] sides = new byte[0];
+   private byte[] wanted = new byte[0];
 
    private int white(double nx, double ny, double nz, double[] at, double gloss) {
       return this.shade(1, 1, 1, gloss, nx, ny, nz, at[0], at[1], at[2], 1.0);
@@ -1112,28 +1193,41 @@ public final class Stage {
       float[] q = s.n();
       double br = square(color, 16), bg = square(color, 8), bb = square(color, 0);
       double away = len(at);
-      for (int i = 0; i < n; i++) {
-         int o = i * 3;
-         double a = p[o] * fx, b = p[o + 1] * fy, c = p[o + 2] * fz;
-         double na = q[o] / fx, nb = q[o + 1] / fy, nc = q[o + 2] / fz;
-         double nx = x[0] * na + y[0] * nb + z[0] * nc, ny = x[1] * na + y[1] * nb + z[1] * nc, nz = x[2] * na + y[2] * nb + z[2] * nc;
-         double l = Math.sqrt(nx * nx + ny * ny + nz * nz);
-         double px = at[0] + x[0] * a + y[0] * b + z[0] * c, py = at[1] + x[1] * a + y[1] * b + z[1] * c, pz = at[2] + x[2] * a + y[2] * b + z[2] * c;
-         this.eyeP[o] = (float)px;
-         this.eyeP[o + 1] = (float)py;
-         this.eyeP[o + 2] = (float)pz;
-         if (this.outside ? nx * px + ny * py + nz * pz < 0.6 * l * away : nz > -0.6 * l) {
-            this.eyeC[i] = this.shade(br, bg, bb, gloss, nx / l, ny / l, nz / l, px, py, pz, 1.0);
-         } else {
-            this.eyeC[i] = 0xFF000000;
-         }
+      int[] ix = pieces(s);
+      if (this.wanted.length < n) {
+         this.wanted = new byte[n];
       }
 
-      int[] ix = pieces(s);
+      java.util.Arrays.fill(this.wanted, 0, n, (byte)0);
+      float[] planes = planes(s);
+      // Where the eye is, seen from the bead.
+      double ex = -(x[0] * at[0] + x[1] * at[1] + x[2] * at[2]) / fx;
+      double ey = -(y[0] * at[0] + y[1] * at[1] + y[2] * at[2]) / fy;
+      double ez = -(z[0] * at[0] + z[1] * at[1] + z[2] * at[2]) / fz;
       for (int i = 0; i < ix.length; i += 4) {
-         if (this.facing(ix, i) > 0.0) {
+         if (planes[i] * ex + planes[i + 1] * ey + planes[i + 2] * ez > planes[i + 3]) {
             for (int k = 0; k < 4; k++) {
-               this.corner(this.chain, ix[i + k]);
+               int j = ix[i + k];
+               if (this.wanted[j] == 0) {
+                  // Only what is seen needs a color.
+                  this.wanted[j] = 1;
+                  int o = j * 3;
+                  double a = p[o] * fx, b = p[o + 1] * fy, c = p[o + 2] * fz;
+                  double na = q[o] / fx, nb = q[o + 1] / fy, nc = q[o + 2] / fz;
+                  double nx = x[0] * na + y[0] * nb + z[0] * nc, ny = x[1] * na + y[1] * nb + z[1] * nc, nz = x[2] * na + y[2] * nb + z[2] * nc;
+                  double l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                  double px = at[0] + x[0] * a + y[0] * b + z[0] * c, py = at[1] + x[1] * a + y[1] * b + z[1] * c, pz = at[2] + x[2] * a + y[2] * b + z[2] * c;
+                  this.eyeP[o] = (float)px;
+                  this.eyeP[o + 1] = (float)py;
+                  this.eyeP[o + 2] = (float)pz;
+                  if (this.outside ? nx * px + ny * py + nz * pz < 0.6 * l * away : nz > -0.6 * l) {
+                     this.eyeC[j] = this.shade(br, bg, bb, gloss, nx / l, ny / l, nz / l, px, py, pz, 1.0);
+                  } else {
+                     this.eyeC[j] = 0xFF000000;
+                  }
+               }
+
+               this.corner(this.chain, j);
             }
          }
       }

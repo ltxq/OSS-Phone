@@ -202,6 +202,7 @@ public final class PhoneRenderer {
             return;
          }
 
+         beforeOver();
          // A shake is a very small tilt to and fro, so the hand shakes along with the phone.
          float shake = dev.ossphone.OssPhone.DEVICE.shaking() * (float)Math.sin(System.nanoTime() / 1.0E9 * 75.0) * 0.7F;
          HOLD.cover(cfg.cover(false), cfg.cover(true));
@@ -279,7 +280,12 @@ public final class PhoneRenderer {
                }
             }
          });
-         submitScreen(pose, queue);
+         if (CaseRender.direct) {
+            screenAt = Mc.modelView().mul(pose.last().pose());
+         } else {
+            submitScreen(pose, queue);
+         }
+
          CASE.hold(base, phone, HOLD, queue, flip > 0.5F, hand != null && !selfieView(), light);
          pose.popPose();
       }
@@ -317,8 +323,71 @@ public final class PhoneRenderer {
    }
 
    /** The hand render pass, after the hands and the screen were drawn: draws the phone body from the GPU. */
+   //? if >=1.21.5 {
    public static void drawMesh(com.mojang.renderpearl.api.commands.RenderPass pass) {
+   //?} else {
+   /*public static void drawMesh(Object pass) {
+   *///?}
       MESH.draw(pass);
+   }
+
+   private static final Kept SCREEN = new Kept("ossphone screen");
+   private static boolean screenKept;
+   /** The screen waits to be drawn this frame: from its millimetres to the eye's view. */
+   private static Matrix4f screenAt;
+   private static int missed;
+
+   /** Something waits to be drawn over the hands this frame. */
+   public static boolean overPending() {
+      return screenAt != null || CASE.asked();
+   }
+
+   /** The hand render pass, after the hands: the screen, then the case and its strap. */
+   //? if >=1.21.5 {
+   public static void drawOver(com.mojang.renderpearl.api.commands.RenderPass pass) {
+   //?} else {
+   /*public static void drawOver(Object pass) {
+   *///?}
+      Matrix4f at = screenAt;
+      screenAt = null;
+      missed = 0;
+      try {
+         if (at != null) {
+            SCREEN.draw(pass, RenderTypes.text(ScreenCanvas.TEXTURE), ScreenCanvas.TEXTURE, at);
+         }
+
+         CASE.draw(pass);
+      } catch (RuntimeException | LinkageError e) {
+         CaseRender.direct = false;
+         dev.ossphone.OssPhone.LOGGER.error("Phone screen draw failed; falling back to per-frame geometry", e);
+      }
+   }
+
+   /** Before anything of this frame is sent. */
+   private static void beforeOver() {
+      if (!CaseRender.direct) {
+         return;
+      }
+
+      // Another mod draws the hands in its own way, without us: back to the game's own way.
+      if (overPending() && ++missed > 3) {
+         CaseRender.direct = false;
+         screenAt = null;
+         dev.ossphone.OssPhone.LOGGER.warn("The phone's screen is not drawn from the graphics card here; sending it with the hands instead");
+         return;
+      }
+
+      if (!screenKept) {
+         screenKept = true;
+         SCREEN.put(RenderTypes.text(ScreenCanvas.TEXTURE), null, to -> {
+            for (PhoneModel.ScreenVertex[] tri : MODEL.screenTriangles()) {
+               for (int k = 0; k < 4; k++) {
+                  PhoneModel.ScreenVertex s = tri[Math.min(k, 2)];
+                  to.addVertex(s.x(), s.y(), s.z()).setColor(-1).setUv(s.u(), s.v()).setLight(FULL_BRIGHT);
+               }
+            }
+         });
+      }
    }
 
    static boolean backSide(PhoneModel.Part part) {

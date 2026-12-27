@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "ossphone",
-  "version": "0.8.0-hotfix2+mc26.3",
+  "version": "${version}",
   "name": "OSS Phone",
   "description": "An open-source smartphone you hold in your hand: 3D model, home screen, apps, short videos, and free peer-to-peer calls and chat between players.",
   "authors": [
@@ -23,9 +23,9 @@
     "ossphone.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.20.1",
-    "minecraft": "26.3",
-    "java": ">=25",
+    "fabricloader": ">=${loader}",
+    "minecraft": "${minecraft}",
+    "java": ">=${java}",
     "fabric-api": "*"
   }
 }

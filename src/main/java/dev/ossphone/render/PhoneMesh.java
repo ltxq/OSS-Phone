@@ -1,38 +1,43 @@
 package dev.ossphone.render;
 
-import dev.ossphone.mc.Mc;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
+//? if >=1.21.5 {
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+//?}
 import dev.ossphone.OssPhone;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
+//? if <26.2 {
+/*import dev.ossphone.mc.Mc;
+import org.joml.Matrix3f;
+import org.joml.Vector3f;
+*///?}
 
 /**
- * The phone body kept on the GPU. The model never changes shape, so its vertices are uploaded once (again only
- * when the colour or the light changes) and each frame just draws that buffer with the phone's transform,
- * instead of sending some 50,000 vertices through the CPU every frame.
+ * The phone body kept on the GPU. The model never changes shape, so its corners are uploaded once (again only
+ * when the colour or the light changes) and each frame just draws that buffer with the phone's transform.
  *
  * <p>Drawn inside the game's own hand pass (see GameRendererMixin), right before the hands and the phone screen,
- * so it shares their projection and depth buffer.
+ * so it shares their projection and depth buffer. Before 26.2 it has a pass of its own there, and the light is worked
+ * out from normals that are already turned: then the buffer is made again when the phone was turned, too.
  */
 final class PhoneMesh {
    private static final int FULL_BRIGHT = 15728880;
 
+   /** What is on the GPU, and what it was made for. */
+   private static final class Shape {
+      final Kept kept = new Kept("ossphone body");
+      Welded of;
+      int frame;
+      int back;
+      int light;
+      //? if <26.2 {
+      /*final Matrix3f turn = new Matrix3f();
+      *///?}
+   }
+
    /** [0] = front and sides only (first person), [1] = everything (selfie view). */
-   private final GpuBuffer[] buffers = new GpuBuffer[2];
-   private final int[] vertexCounts = new int[2];
-   private int builtFrame;
-   private int builtBack;
-   private int builtLight = Integer.MIN_VALUE;
+   private final Shape[] shapes = {new Shape(), new Shape()};
 
    /** The draw asked for this frame (render thread): the full model-view matrix, or null. */
    private Matrix4f pending;
@@ -45,9 +50,27 @@ final class PhoneMesh {
          return;
       }
 
-      if (frame != this.builtFrame || back != this.builtBack || light != this.builtLight || this.buffers[0] == null) {
-         this.rebuild(model, frame, back, light);
+      //? if >=26.2 {
+      Shape s = this.shapes[all ? 1 : 0];
+      if (s.of == null || frame != s.frame || back != s.back || light != s.light) {
+         this.rebuild(s, all, model, frame, back, light);
       }
+      //?} else {
+      /*// Without the size of the phone: only how it is turned.
+      Matrix3f turn = new Matrix3f(new Matrix4f(Mc.modelView()).invert().mul(modelView)).normal();
+      Shape s = this.shapes[all ? 1 : 0];
+      Vector3f column = new Vector3f();
+      boolean turned = false;
+      for (int i = 0; i < 3; i++) {
+         turn.setColumn(i, turn.getColumn(i, column).normalize());
+         // Less than a degree is not seen.
+         turned |= column.dot(s.turn.getColumn(i, new Vector3f())) < 0.99985F;
+      }
+
+      if (turned || s.of == null || frame != s.frame || back != s.back || light != s.light) {
+         this.rebuild(s, all, model, frame, back, light, turn);
+      }
+      *///?}
 
       this.pending = modelView;
       this.pendingAll = all;
@@ -63,105 +86,61 @@ final class PhoneMesh {
       return !this.failed;
    }
 
-   /** Runs in the hand render pass before everything else is drawn. */
+   /** Runs right before the hands are drawn, with their projection. {@code pass}: null before 26.2. */
+   //? if >=1.21.5 {
    void draw(RenderPass pass) {
+   //?} else {
+   /*void draw(Object pass) {
+   *///?}
       Matrix4f mv = this.pending;
       this.pending = null;
-      int which = this.pendingAll ? 1 : 0;
-      GpuBuffer vb = this.buffers[which];
-      if (mv == null || vb == null || this.failed) {
+      if (mv == null || this.failed) {
          return;
       }
 
       try {
-         // The render type gives the textures (white, overlay, lightmap) in the slots the pipeline expects.
-         PreparedRenderType prepared = RenderTypes.entityCutout(ScreenCanvas.WHITE).prepare();
-         int vertices = this.vertexCounts[which];
-         int indices = vertices / 4 * 6;
-         RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-         Mc.setPipeline(pass, RenderPipelines.ENTITY_CUTOUT);
-         RenderSystem.bindDefaultUniforms(pass);
-         pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(mv));
-         pass.setVertexBuffer(0, vb.slice());
-
-         Mc.bindTextures(pass, prepared);
-
-         pass.setIndexBuffer(quads.getBuffer(indices), quads.type());
-         pass.drawIndexed(indices, 1, 0, 0, 0);
+         this.shapes[this.pendingAll ? 1 : 0].kept.draw(pass, RenderTypes.entityCutout(ScreenCanvas.WHITE), ScreenCanvas.WHITE, mv);
       } catch (RuntimeException | LinkageError e) {
          this.failed = true;
          OssPhone.LOGGER.error("Phone mesh draw failed; falling back to per-frame geometry", e);
       }
    }
 
-   private void rebuild(PhoneModel model, int frame, int back, int light) {
+   //? if >=26.2 {
+   private void rebuild(Shape s, boolean all, PhoneModel model, int frame, int back, int light) {
+   //?} else {
+   /*private void rebuild(Shape s, boolean all, PhoneModel model, int frame, int back, int light, Matrix3f turn) {
+   *///?}
       try {
-         for (int which = 0; which < 2; which++) {
-            boolean all = which == 1;
-            try (ByteBufferBuilder bytes = new ByteBufferBuilder(1 << 20)) {
-               BufferBuilder bb = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
-               fill(bb, model, all, frame, back, light);
-               try (MeshData mesh = bb.build()) {
-                  GpuBuffer old = this.buffers[which];
-                  if (old != null) {
-                     old.close();
-                  }
-
-                  if (mesh == null) {
-                     this.buffers[which] = null;
-                     this.vertexCounts[which] = 0;
-                  } else {
-                     this.buffers[which] = RenderSystem.getDevice()
-                        .createBuffer(() -> "ossphone body", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
-                     this.vertexCounts[which] = mesh.drawState().vertexCount();
-                  }
-               }
-            }
+         if (s.of == null) {
+            s.of = new Welded(model, all);
          }
 
-         this.builtFrame = frame;
-         this.builtBack = back;
-         this.builtLight = light;
+         Welded w = s.of;
+         //? if <26.2 {
+         /*Vector3f n = new Vector3f();
+         *///?}
+         // Model space (millimetres).
+         s.kept.put(RenderTypes.entityCutout(ScreenCanvas.WHITE), w.order, to -> {
+            for (int i = 0, o = 0; i < w.part.length; i++, o += 6) {
+               int l = w.part[i] == PhoneModel.Part.FLASH ? FULL_BRIGHT : light;
+               //? if >=26.2 {
+               to.addVertex(w.v[o], w.v[o + 1], w.v[o + 2], PhoneRenderer.colorOf(w.part[i], frame, back), 0.5F, 0.5F, OverlayTexture.NO_OVERLAY, l, w.v[o + 3], w.v[o + 4], w.v[o + 5]);
+               //?} else {
+               /*turn.transform(n.set(w.v[o + 3], w.v[o + 4], w.v[o + 5])).normalize();
+               to.addVertex(w.v[o], w.v[o + 1], w.v[o + 2], PhoneRenderer.colorOf(w.part[i], frame, back), 0.5F, 0.5F, OverlayTexture.NO_OVERLAY, l, n.x, n.y, n.z);
+               *///?}
+            }
+         });
+         s.frame = frame;
+         s.back = back;
+         s.light = light;
+         //? if <26.2 {
+         /*s.turn.set(turn);
+         *///?}
       } catch (RuntimeException | LinkageError e) {
          this.failed = true;
          OssPhone.LOGGER.error("Phone mesh upload failed; falling back to per-frame geometry", e);
-      }
-   }
-
-   /** Model-space vertices (millimetres); each triangle is a quad with its last corner repeated. */
-   private static void fill(BufferBuilder bb, PhoneModel model, boolean all, int frame, int back, int light) {
-      int overlay = OverlayTexture.NO_OVERLAY;
-
-      for (PhoneModel.Part part : PhoneModel.Part.values()) {
-         float[] m = !all && PhoneRenderer.backSide(part) ? null : model.mesh(part);
-         if (m == null) {
-            continue;
-         }
-
-         int color = PhoneRenderer.colorOf(part, frame, back);
-         int l = part == PhoneModel.Part.FLASH ? FULL_BRIGHT : light;
-
-         for (int t = 0; t < m.length; t += 18) {
-            for (int k = 0; k < 4; k++) {
-               int o = t + Math.min(k, 2) * 6;
-               bb.addVertex(m[o], m[o + 1], m[o + 2], color, 0.5F, 0.5F, overlay, l, m[o + 3], m[o + 4], m[o + 5]);
-            }
-         }
-      }
-
-      for (PhoneModel.Face face : model.faces()) {
-         if (!all && PhoneRenderer.backSide(face.part())) {
-            continue;
-         }
-
-         int color = PhoneRenderer.colorOf(face.part(), frame, back);
-         int l = face.part() == PhoneModel.Part.FLASH ? FULL_BRIGHT : light;
-         float[] v = face.v();
-
-         for (int k = 0; k < 4; k++) {
-            int o = k * 6;
-            bb.addVertex(v[o], v[o + 1], v[o + 2], color, 0.5F, 0.5F, overlay, l, v[o + 3], v[o + 4], v[o + 5]);
-         }
       }
    }
 }
