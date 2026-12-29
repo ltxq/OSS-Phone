@@ -272,7 +272,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          return false;
       }
 
-      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey).noneMatch(k -> k.matches(event));
+      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey, OssPhone.showKey).noneMatch(k -> k.matches(event));
    }
 
    @Override
@@ -353,6 +353,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       } else if (OssPhone.holdKey.matches(event)) {
          // Keep the phone up and go back to playing; press the key again to use the phone.
          Mc.setScreen(null);
+         return true;
+      } else if (OssPhone.showKey.matches(event)) {
+         dev.ossphone.render.Showing.toggle(mc);
          return true;
       } else if (OssPhone.rotateKey.matches(event)) {
          post(PhoneOS::toggleLandscape);

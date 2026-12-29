@@ -17,11 +17,14 @@ import com.sun.jna.platform.win32.WinGDI;
 import com.sun.jna.platform.win32.WinNT;
 import com.sun.jna.platform.win32.WinUser;
 import com.sun.jna.ptr.IntByReference;
+import com.sun.jna.ptr.LongByReference;
 import com.sun.jna.ptr.PointerByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * A page process on Windows: a page in WebView2, the Edge engine that is part of Windows, in a window beyond the edge
@@ -41,8 +44,12 @@ public final class WindowsWebView {
    /** Also what the graphics card drew. */
    private static final int PW_RENDERFULLCONTENT = 2;
    private static final int E_NOINTERFACE = 0x80004002;
+   private static final int ALLOW = 1;
    private static final int DENY = 2;
+   private static final int SEVERAL_DOWNLOADS = 7;
+   private static final int ABORTED = 9;
    private static final int CANCELED = 14;
+   private static final long FILE_NANOS = 700_000_000L;
    private static final String IUNKNOWN = "00000000-0000-0000-C000-000000000046";
    private static final String ENVIRONMENT_DONE = "4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D";
    private static final String CONTROLLER_DONE = "6C4819F3-C9B7-4260-8127-C9F5BDE7F68C";
@@ -53,6 +60,10 @@ public final class WindowsWebView {
    private static final String ON_COMPLETED = "D33A35BF-1C49-4F98-93AB-006E0533FE1C";
    private static final String ON_NEW_WINDOW = "D4C185FE-C81C-4989-97AF-2D3FA7AB5651";
    private static final String ON_DOWNLOAD = "EFEDC989-C396-41CA-83F7-07F845A55724";
+   private static final String ON_DOWNLOAD_STATE = "81336594-7EDE-4BA9-BF71-ACF0A95B58DD";
+   private static final int DOWNLOAD_INTERRUPTED = 1;
+   private static final int DOWNLOAD_COMPLETED = 2;
+   private static final int MOST_DOWNLOADS = 20;
    private static final String CONTROLLER_3 = "F9614724-5D2B-41DC-AEF7-73D62B51543B";
    private static final String SETTINGS_2 = "EE9A0F68-F46C-4E32-AC23-EF8CAC224D2A";
    private static final String WEBVIEW_4 = "20D02D59-6DF2-42DC-BD06-F98A694B1302";
@@ -89,6 +100,21 @@ public final class WindowsWebView {
       void accept(Pointer object);
    }
 
+   /** A file the page gives. Until the game answers, {@code args} and {@code wait} hold it back. */
+   private static final class Given {
+      Pointer args;
+      Pointer wait;
+      Pointer operation;
+      long told = -1L;
+      boolean over;
+   }
+
+   private final Map<Long, Given> given = new HashMap<>();
+   private long lastGiven;
+   /** An address that turns out to be a file ends as a page that could not be opened, just before the file is given. */
+   private JsonObject aborted;
+   private long abortedAt;
+   private long lastFile;
    private final HostOut out;
    private final HostIn in;
    private final WinDef.HWND window;
@@ -199,10 +225,12 @@ public final class WindowsWebView {
       }
 
       listen(page, 34, ON_MESSAGE, args -> this.out.event("msg", "text", string(args, 5)));
-      listen(page, 23, ON_PERMISSION, args -> call(args, 7, DENY));
+      // Giving several files is the one thing pages may do: the game asks about each of them itself.
+      listen(page, 23, ON_PERMISSION, args -> call(args, 7, HostIn.flag(this.in.options, "files") && number(args, 4) == SEVERAL_DOWNLOADS ? ALLOW : DENY));
       listen(page, 7, ON_START, args -> {
          if (Schemes.allowed(string(args, 3))) {
             this.loading = true;
+            this.aborted = null;
          } else {
             call(args, 8, 1);
          }
@@ -215,7 +243,13 @@ public final class WindowsWebView {
             o.addProperty("k", "fail");
             o.addProperty("text", "");
             o.addProperty("url", string(page, 4));
-            this.out.event(o);
+            long now = System.nanoTime();
+            if (error != ABORTED) {
+               this.out.event(o);
+            } else if (this.lastFile == 0L || now - this.lastFile > FILE_NANOS) {
+               this.aborted = o;
+               this.abortedAt = now;
+            }
          }
       });
       listen(page, 44, ON_NEW_WINDOW, args -> {
@@ -228,8 +262,14 @@ public final class WindowsWebView {
       Pointer page4 = query(page, WEBVIEW_4);
       if (page4 != null) {
          listen(page4, 75, ON_DOWNLOAD, args -> {
-            call(args, 5, 1);
-            this.out.event("download", "url", "");
+            this.lastFile = System.nanoTime();
+            this.aborted = null;
+            if (HostIn.flag(this.in.options, "files")) {
+               this.give(args);
+            } else {
+               call(args, 5, 1);
+               this.out.event("download", "url", "");
+            }
          });
       }
 
@@ -242,6 +282,114 @@ public final class WindowsWebView {
          check("Navigate", call(page, 5, new WString(HostIn.text(this.in.options, "url"))));
          System.err.println("WebView2 is running");
       })));
+   }
+
+   // ------------------------------------------------------------------ files
+
+   private void give(Pointer args) {
+      // Not Edge's own list of downloads.
+      call(args, 9, 1);
+      PointerByReference p = new PointerByReference();
+      if (this.given.size() >= MOST_DOWNLOADS || call(args, 3, p) < 0) {
+         call(args, 5, 1);
+         return;
+      }
+
+      Given f = new Given();
+      f.operation = p.getValue();
+      p = new PointerByReference();
+      if (call(args, 10, p) < 0) {
+         call(args, 5, 1);
+         call(f.operation, 2);
+         return;
+      }
+
+      f.wait = p.getValue();
+      f.args = args;
+      // Kept until the answer.
+      call(args, 1);
+      long id = ++this.lastGiven;
+      this.given.put(id, f);
+      listen(f.operation, 7, ON_DOWNLOAD_STATE, a -> this.lastChange = System.nanoTime());
+      String path = string(args, 6);
+      JsonObject o = new JsonObject();
+      o.addProperty("k", "download");
+      o.addProperty("id", id);
+      o.addProperty("url", string(f.operation, 9));
+      o.addProperty("name", path.substring(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1));
+      o.addProperty("size", Math.max(0L, big(f.operation, 12)));
+      this.out.event(o);
+   }
+
+   /** The game's answer: where it goes, or null for no. */
+   private void answer(long id, String path) {
+      Given f = this.given.get(id);
+      if (f == null) {
+         return;
+      }
+
+      if (f.wait != null) {
+         if (path == null || call(f.args, 7, new WString(path)) < 0) {
+            call(f.args, 5, 1);
+            f.over = path == null;
+         }
+
+         call(f.wait, 3);
+         call(f.wait, 2);
+         call(f.args, 2);
+         f.wait = null;
+         f.args = null;
+      } else if (path == null) {
+         call(f.operation, 18);
+         f.over = true;
+      }
+
+      if (f.over) {
+         this.forget(id);
+      }
+   }
+
+   private void forget(long id) {
+      Given f = this.given.remove(id);
+      if (f != null) {
+         call(f.operation, 2);
+      }
+   }
+
+   private void tellFiles() {
+      for (Map.Entry<Long, Given> e : List.copyOf(this.given.entrySet())) {
+         Given f = e.getValue();
+         if (f.wait != null) {
+            continue;
+         }
+
+         long got = big(f.operation, 13);
+         int state = number(f.operation, 16);
+         if (got != f.told) {
+            f.told = got;
+            JsonObject o = new JsonObject();
+            o.addProperty("k", "downloading");
+            o.addProperty("id", e.getKey());
+            o.addProperty("got", got);
+            o.addProperty("size", Math.max(0L, big(f.operation, 12)));
+            this.out.event(o);
+         }
+
+         if (state == DOWNLOAD_COMPLETED || state == DOWNLOAD_INTERRUPTED) {
+            JsonObject o = new JsonObject();
+            o.addProperty("k", "downloaded");
+            o.addProperty("id", e.getKey());
+            o.addProperty("ok", state == DOWNLOAD_COMPLETED);
+            if (state == DOWNLOAD_INTERRUPTED) {
+               System.err.println("A download stopped, reason " + number(f.operation, 17));
+               // Some could go on later; nobody will, so its beginning goes away.
+               call(f.operation, 18);
+            }
+
+            this.out.event(o);
+            this.forget(e.getKey());
+         }
+      }
    }
 
    // ------------------------------------------------------------------ commands
@@ -327,6 +475,8 @@ public final class WindowsWebView {
          case "wheel" -> this.mouse("mouseWheel", x, y, 0, HostIn.number(c, "dx"), HostIn.number(c, "dy"));
          case "text" -> this.cdp("Input.insertText", CdpInput.text(HostIn.text(c, "s")));
          case "key" -> CdpInput.key(HostIn.text(c, "s")).forEach(k -> this.cdp("Input.dispatchKeyEvent", k));
+         case "save" -> this.answer((long)HostIn.number(c, "id"), HostIn.text(c, "path"));
+         case "stopfile" -> this.answer((long)HostIn.number(c, "id"), null);
          case "size" -> this.size(c);
          case "fps" -> this.setFps(HostIn.number(c, "n"));
          case "active" -> {
@@ -367,6 +517,11 @@ public final class WindowsWebView {
       if (now >= this.nextState) {
          this.nextState = now + STATE_NANOS;
          this.tellState();
+         this.tellFiles();
+         if (this.aborted != null && now - this.abortedAt > FILE_NANOS) {
+            this.out.event(this.aborted);
+            this.aborted = null;
+         }
       }
 
       if (this.active && this.frameNanos > 0L && now >= this.nextFrame) {
@@ -417,6 +572,11 @@ public final class WindowsWebView {
       String s = p.getValue().getWideString(0L);
       NativeLibrary.getInstance("ole32").getFunction("CoTaskMemFree", Function.ALT_CONVENTION).invokeVoid(new Object[]{p.getValue()});
       return s;
+   }
+
+   private static long big(Pointer object, int method) {
+      LongByReference n = new LongByReference();
+      return call(object, method, n) < 0 ? 0L : n.getValue();
    }
 
    private static int number(Pointer object, int method) {

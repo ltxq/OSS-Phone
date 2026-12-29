@@ -46,6 +46,8 @@
   let pattern = null;
   let away = false;         // the app on the player's real phone has our place on the network, for a call of its own
   let vwriter = null;       // takes our pictures straight into the track, where the browser has that
+  let known = null;         // whom the player knows, by their names on the network; null: the game does not say
+  let near = new Set();     // those of them who are only in a group with the player
 
   /** What the game shows: with the server's help everything but calls works without the signaling server too. */
   function status(s, host, detail) {
@@ -70,8 +72,16 @@
     peer = p;
     let wasOpen = false;
     p.on('open', () => { if (p !== peer) return; wasOpen = true; backoff = 2000; status('online', h.host); });
-    p.on('connection', (conn) => { if (p === peer) adopt(conn, false); });
-    p.on('call', (mc) => { if (p === peer) ring(mc); });
+    p.on('connection', (conn) => {
+      if (p !== peer) return;
+      const note = conn.metadata && conn.metadata.friend;
+      if (note !== undefined) {
+        if (typeof note === 'string' && note.length <= NOTE_MAX) toGame({ t: 'friend', peer: conn.peer, note });
+        refuse(conn);
+      } else if (stranger(conn.peer)) refuse(conn, !(conn.metadata && conn.metadata.group)); // of a group we know nothing of yet: that asks for no friendship
+      else adopt(conn, false);
+    });
+    p.on('call', (mc) => { if (p !== peer) return; if (stranger(mc.peer)) refuse(mc, true); else ring(mc); });
     p.on('disconnected', () => {
       // Only a link that worked drops this way; a failed first connect comes as an error.
       if (p !== peer || p.destroyed || !wasOpen) return;
@@ -94,6 +104,8 @@
         }
         return;
       }
+      // One connection came to nothing (perhaps one we refused): we are still there for all the others.
+      if (type === 'webrtc' && p.open) { log('connection: ' + err); return; }
       if (type === 'unavailable-id') {
         status('idtaken', h.host);
         // Mostly our own app, in a call of its own: soon after that we want to be back.
@@ -122,6 +134,35 @@
     return all.size === 1 ? [...all][0] : '';
   }
 
+  // ------------------------------------------------------------ who may come near
+
+  // To answer a connection is to show our network address. So strangers get no answer, only a note may come from them: it
+  // rides along with a connection request that offers no address either (as Air does it), and is all there is to it.
+
+  const stranger = (id) => !!known && !known.has(id);
+
+  /** At once, before PeerJS has answered: that takes it a moment. */
+  function refuse(conn, tell) {
+    conn.on('error', () => {});
+    try { conn.close(); } catch (e) {}
+    if (tell) toGame({ t: 'stranger', peer: conn.peer });
+  }
+
+  /** A note about friendship, which shows them nothing of ours but what is written in it. */
+  function friendNote(id, note) {
+    const p = peer;
+    if (away || !p || p.destroyed || !p.open) return;
+    const usual = p.options.config;
+    let conn;
+    try {
+      p.options.config = QUIET;
+      conn = p.connect(id, { metadata: { friend: note }, serialization: 'json' });
+    } finally { p.options.config = usual; }
+    if (!conn) return;
+    conn.on('error', () => {});
+    setTimeout(() => { try { conn.close(); } catch (e) {} }, 6000);
+  }
+
   // ------------------------------------------------------------ data links
 
   function open(id) {
@@ -135,7 +176,7 @@
   /** From computer to computer. */
   function direct(id) {
     if (!peer || peer.destroyed || !peer.open) return;
-    const conn = peer.connect(id, { reliable: true, serialization: 'json' });
+    const conn = peer.connect(id, near.has(id) ? { reliable: true, serialization: 'json', metadata: { group: true } } : { reliable: true, serialization: 'json' });
     adopt(conn, true);
   }
 
@@ -193,6 +234,7 @@
         if (link.prints.size >= 8) link.prints.clear();
         link.prints.set(String(d.cid), String(d.fp));
         if (call && call.peer === id) confirm(call, id);
+        meshSure(id);
         return;
       }
       if (d.k === 'hangup' || d.k === 'decline' || d.k === 'busy') {
@@ -826,6 +868,7 @@
       const pc = call && call.peerConnection;
       const s = pc && pc.getSenders().find((x) => x.track && x.track.kind === 'audio');
       if (s) await s.replaceTrack(track);
+      if (mesh) for (const one of mesh.with.values()) await meshTrack(one);
       old.getTracks().forEach((t) => t.stop());
     }
     if (trialOn) await trialStart();
@@ -1028,7 +1071,7 @@
 
   /** The microphone opened too late, for a call that is over: let go of it, unless the next one has it already. */
   function unused() {
-    if (!callPeer && !call) stopMic();
+    if (!callPeer && !call && !mesh) stopMic();
   }
 
   function dropEarly() {
@@ -1040,19 +1083,21 @@
 
   function ring(mc) {
     const id = mc.peer;
+    if (mc.metadata && mc.metadata.group !== undefined) { meshKnock(mc); return; }
     const l = links.get(id);
+    if (l && l.only) { try { mc.close(); } catch (e) {} return; }
     if (!l || !l.verified) {
       // The offer comes through the server and can beat the check on the data link: wait for it a moment. No link at
       // all: it broke on this side only, and they do not know it yet.
       if (!early) {
         early = { mc, timer: setTimeout(() => { if (early && early.mc === mc) dropEarly(); }, 10000) };
-        if (!l) open(id);
+        if (!l && !stranger(id)) open(id);
         return;
       }
       try { mc.close(); } catch (e) {}
       return;
     }
-    if (call || incoming || callPeer) { sendTo(id, { k: 'busy' }); try { mc.close(); } catch (e) {} return; }
+    if (call || incoming || callPeer || mesh) { sendTo(id, { k: 'busy' }); try { mc.close(); } catch (e) {} return; }
     incoming = mc;
     mc.bound = l.bound;
     muted = false; // as the game has it for every new call
@@ -1092,6 +1137,7 @@
     if (local) local.getAudioTracks().forEach((t) => { t.enabled = !muted && ok; });
     if (vtrack) vtrack.enabled = camOn && ok;
     if (farCam) farCam.enabled = camOn && ok;
+    if (mesh) for (const one of mesh.with.values()) one.track.enabled = !muted && !!one.mc.safe;
   }
 
   function tellPrint(mc, id) {
@@ -1281,6 +1327,178 @@
     toGame({ t: 'callstate', s: 'ended', peer: id, reason });
   }
 
+  // ------------------------------------------------------------ calls of a group
+
+  // Everybody sends their voice to everybody else: one connection for each two, placed by the one whose id is smaller. Who
+  // is in the call the game knows (GroupCalls.java), here is only the sound. Each connection is checked like any other call:
+  // no voice leaves and none is played until its certificate is the one they named over the link that was checked.
+
+  let mesh = null;          // { id, want: Set, with: Map peerId -> one, ready, timer, ac, mix, out }
+  const knocks = new Map(); // peerId -> { mc, timer }: a voice that came before the game said that they are in the call
+  /** How long a connection may take. */
+  const MESH_MS = 15000;
+
+  async function meshIn(id, ringback) {
+    meshOut();
+    if (call || callPeer || incoming || away || !cfg) { toGame({ t: 'group', s: 'over' }); return; }
+    const m = mesh = { id, want: new Set(), with: new Map(), ready: false, timer: setInterval(meshLook, 3000) };
+    muted = false;
+    if (ringback) sound('out');
+    m.ac = new AudioContext({ latencyHint: 'interactive' });
+    m.out = m.ac.createMediaStreamDestination();
+    // Several who talk at once must not break up.
+    m.mix = m.ac.createDynamicsCompressor();
+    m.mix.threshold.value = -5; m.mix.knee.value = 0; m.mix.ratio.value = 20; m.mix.attack.value = 0.001; m.mix.release.value = 0.12;
+    m.mix.connect(m.out);
+    m.ac.resume().catch((e) => log('group sound: ' + e));
+    await mic();
+    if (mesh !== m) { unused(); return; } // left meanwhile
+    const v = voice();
+    plain = m.out.stream;
+    v.srcObject = plain;
+    v.play().catch((e) => log('voice: ' + e));
+    hear();
+    m.ready = true;
+    meshLook();
+  }
+
+  function meshOut() {
+    for (const id of [...knocks.keys()]) meshForget(id);
+    const m = mesh;
+    if (!m) return;
+    clearInterval(m.timer);
+    for (const id of [...m.with.keys()]) meshDrop(id);
+    mesh = null;
+    m.ac.close().catch(() => {});
+    loudly(voice(), null);
+    hear();
+    stopMic();
+    sound(null);
+  }
+
+  function meshForget(id) {
+    const k = knocks.get(id);
+    if (!k) return;
+    knocks.delete(id);
+    clearTimeout(k.timer);
+    try { k.mc.close(); } catch (e) {}
+  }
+
+  /** Somebody's voice of a group call wants in. It waits a moment for the game to say that they belong there. */
+  function meshKnock(mc) {
+    const id = mc.peer;
+    meshForget(id);
+    const k = { mc, timer: setTimeout(() => { if (knocks.get(id) === k) meshForget(id); }, 10000) };
+    knocks.set(id, k);
+    mc.on('error', () => {});
+    mc.on('close', () => { if (knocks.get(id) === k) meshForget(id); });
+    if (!links.get(id)) open(id);
+    meshLook();
+  }
+
+  /** Makes what is missing, and takes down what is not wanted any more. */
+  function meshLook() {
+    const m = mesh;
+    if (!m || !m.ready) return;
+    for (const one of [...m.with.values()]) if (!m.want.has(one.id) || !one.begun && performance.now() - one.at > MESH_MS) meshDrop(one.id);
+    for (const id of m.want) {
+      const l = links.get(id);
+      if (!l) open(id);
+      if (!l || !l.verified || !l.bound) continue;
+      const k = knocks.get(id);
+      if (k && k.mc.metadata.group === m.id) {
+        // Also if there is one already: they only call again when theirs is broken.
+        knocks.delete(id);
+        clearTimeout(k.timer);
+        meshJoin(id, k.mc);
+      } else if (!m.with.has(id) && cfg.id < id) meshJoin(id, null);
+    }
+  }
+
+  /** mc: what they placed; null: it is on us. */
+  function meshJoin(id, mc) {
+    const theirs = !!mc;
+    if (!theirs && (!peer || peer.destroyed || !peer.open)) return;
+    meshDrop(id);
+    const track = local.getAudioTracks()[0].clone();
+    track.enabled = false;
+    const stream = new MediaStream([track]);
+    if (!theirs) mc = peer.call(id, stream, { metadata: { group: mesh.id }, sdpTransform: clearVoice });
+    if (!mc) { track.stop(); return; }
+    mc.bound = true;
+    mc.safe = false;
+    const one = { id, mc, track, at: performance.now(), begun: false };
+    mesh.with.set(id, one);
+    const gone = () => { if (mesh && mesh.with.get(id) === one) meshDrop(id); };
+    mc.on('stream', (remote) => { one.remote = remote; meshSure(id); });
+    mc.on('close', gone);
+    mc.on('error', (e) => { log('group ' + id + ': ' + e); gone(); });
+    if (theirs) mc.answer(stream, { sdpTransform: clearVoice });
+    const pc = mc.peerConnection;
+    if (!pc) return;
+    pc.addEventListener('signalingstatechange', () => meshSure(id));
+    pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed') gone(); });
+    meshSure(id);
+  }
+
+  /** Says which certificate is ours, and looks whether theirs is the right one. */
+  function meshSure(id) {
+    const one = mesh && mesh.with.get(id);
+    if (!one) return;
+    const mc = one.mc;
+    const l = links.get(id);
+    const pc = mc.peerConnection;
+    tellPrint(mc, id);
+    const said = !mc.safe && l && l.verified && l.bound && l.prints.get(mc.connectionId);
+    if (said && pc && pc.remoteDescription) {
+      if (said !== print(pc.remoteDescription)) { log('group ' + id + ': somebody else is on the line'); meshDrop(id); return; }
+      mc.safe = true;
+      gate();
+    }
+    if (mc.safe && one.remote && !one.begun) meshHear(one);
+  }
+
+  function meshHear(one) {
+    one.begun = true;
+    const stream = new MediaStream(one.remote.getAudioTracks());
+    // The browser only gives a voice to the sound machine while a player has it too.
+    const el = one.el = document.createElement('audio');
+    el.muted = true;
+    el.srcObject = stream;
+    el.play().catch(() => {});
+    try {
+      one.from = mesh.ac.createMediaStreamSource(stream);
+      one.loud = window.ppLouder(mesh.ac, one.from);
+      one.loud.connect(mesh.mix);
+    } catch (e) { log('group sound: ' + e); el.muted = false; }
+    sound(null);
+    if (one.mc.peerConnection) voiceFirst(one.mc.peerConnection);
+    toGame({ t: 'group', s: 'voice', peer: one.id, on: true });
+  }
+
+  function meshDrop(id) {
+    const one = mesh && mesh.with.get(id);
+    if (!one) return;
+    mesh.with.delete(id);
+    try { one.mc.close(); } catch (e) {}
+    one.track.stop();
+    if (one.el) { one.el.pause(); one.el.srcObject = null; }
+    if (one.from) one.from.disconnect();
+    if (one.loud) one.loud.disconnect();
+    if (one.begun) toGame({ t: 'group', s: 'voice', peer: id, on: false });
+  }
+
+  /** Another microphone. */
+  async function meshTrack(one) {
+    const old = one.track;
+    one.track = local.getAudioTracks()[0].clone();
+    gate();
+    const pc = one.mc.peerConnection;
+    const s = pc && pc.getSenders().find((x) => x.track && x.track.kind === 'audio');
+    if (s) await s.replaceTrack(one.track).catch((e) => log('group microphone: ' + e));
+    old.stop();
+  }
+
   // ------------------------------------------------------------ tones (made here, no recorded sounds)
 
   function sound(kind) {
@@ -1317,8 +1535,8 @@
   const NOTE_MAX = 12000;
   let airId = null;
   let airPeer = null;
-  let airTimer = null;
-  let airWait = 2000;
+  // The names this player goes by here, one for each way to be found: { id, peer, timer, wait }. The first is airId.
+  let airs = [];
   /** transfer id -> { peer, timer } */
   const moves = new Map();
 
@@ -1328,19 +1546,26 @@
     return { host: h.host, port: h.port, secure: h.secure, path: h.path || '/', key: h.key || 'peerjs', config, debug: 0 };
   }
 
-  function airStart(id) {
-    if (id === airId && airPeer && !airPeer.destroyed) return;
+  function airStart(id, ...also) {
+    if (id === airId && airPeer && !airPeer.destroyed && airs.map((a) => a.id).join() === [id, ...also].join()) return;
     airStop();
     airId = id;
-    airWait = 2000;
+    airs = [id, ...also].map((name) => ({ id: name, peer: null, timer: null, wait: 2000 }));
     if (relayOn) toGame({ t: 'air', s: 'on', id });
-    airConnect();
+    airs.forEach(airConnect);
   }
 
   function airStop() {
-    clearTimeout(airTimer);
+    const old = airs;
+    airs = [];
     airId = null;
-    if (airPeer) { const p = airPeer; airPeer = null; try { p.destroy(); } catch (e) {} }
+    airPeer = null;
+    for (const a of old) {
+      clearTimeout(a.timer);
+      const p = a.peer;
+      a.peer = null;
+      if (p) { try { p.destroy(); } catch (e) {} }
+    }
   }
 
   // Found under a second name too (the id a server made up): whoever comes there is told the real one.
@@ -1358,6 +1583,16 @@
     const p = a.peer = new Peer(a.id, hostOptions({ iceServers: cfg.iceServers }));
     p.on('open', () => { a.wait = 2000; });
     p.on('connection', (conn) => {
+      const note = conn.metadata && conn.metadata.friend;
+      if (note !== undefined) {
+        // Somebody wants to be our friend, and only knows this name: they hear the real one, by a note as well.
+        let n = '';
+        try { n = String(JSON.parse(note).n).slice(0, 64); } catch (e) {}
+        refuse(conn);
+        friendNote(conn.peer, JSON.stringify({ w: 'moved', re: n, d: a.note }));
+        return;
+      }
+      if (stranger(conn.peer)) { refuse(conn, true); return; }
       conn.on('open', () => { conn.send(a.note); setTimeout(() => { try { conn.close(); } catch (e) {} }, 4000); });
       conn.on('error', () => {});
     });
@@ -1372,22 +1607,24 @@
     p.on('error', (err) => { if (!err || err.type !== 'peer-unavailable') again(); });
   }
 
-  function airConnect() {
-    const p = new Peer(airId, hostOptions(QUIET));
-    airPeer = p;
+  function airConnect(a) {
+    const first = a === airs[0];
+    const p = a.peer = new Peer(a.id, hostOptions(QUIET));
+    if (first) airPeer = p;
     const again = () => {
-      if (p !== airPeer) return;
-      if (!relayOn) toGame({ t: 'air', s: 'off' });
-      airPeer = null;
+      if (p !== a.peer) return;
+      if (first && !relayOn) toGame({ t: 'air', s: 'off' });
+      a.peer = null;
+      if (first) airPeer = null;
       try { p.destroy(); } catch (e) {}
-      clearTimeout(airTimer);
-      airTimer = setTimeout(() => { if (airId && !airPeer) airConnect(); }, airWait);
-      airWait = Math.min(60000, airWait * 2);
+      clearTimeout(a.timer);
+      a.timer = setTimeout(() => { if (airs.includes(a) && !a.peer) airConnect(a); }, a.wait);
+      a.wait = Math.min(60000, a.wait * 2);
     };
-    p.on('open', () => { if (p === airPeer) { airWait = 2000; toGame({ t: 'air', s: 'on', id: p.id }); } });
+    p.on('open', () => { if (p === a.peer) { a.wait = 2000; if (first) toGame({ t: 'air', s: 'on', id: p.id }); } });
     p.on('connection', (conn) => {
       const note = conn.metadata && conn.metadata.air;
-      if (p === airPeer && typeof note === 'string' && note.length <= NOTE_MAX) toGame({ t: 'air', s: 'note', from: conn.peer, note });
+      if (p === a.peer && typeof note === 'string' && note.length <= NOTE_MAX) toGame({ t: 'air', s: 'note', from: conn.peer, note });
       conn.on('error', () => {});
       setTimeout(() => { try { conn.close(); } catch (e) {} }, 1000);
     });
@@ -1402,8 +1639,9 @@
     });
   }
 
-  function airSay(to, note) {
-    const p = airPeer;
+  function airSay(to, note, from) {
+    const a = from ? airs.find((o) => o.id === from) : airs[0];
+    const p = a && a.peer;
     if (!p || !p.open) { toGame({ t: 'air', s: 'nobody', from: to }); return; }
     const conn = p.connect(to, { metadata: { air: note }, serialization: 'json' });
     if (!conn) return;
@@ -1517,8 +1755,15 @@
       drop(from);
       const l = links.get(to);
       if (callTo === to && l && l.verified && l.conn.open) startCall(to, callVideo);
-      else open(to);
+      else if (callTo === to) open(to);
     },
+    /** From now on only these get an answer from this computer; from anybody else no more than a note is taken. */
+    know(ids, group) { known = ids ? new Set(ids) : null; near = new Set(group || []); },
+    /** In the call of a group from now on, with those the game names. */
+    groupIn(id, ringback) { meshIn(id, ringback).catch((e) => { log('group: ' + e); meshOut(); toGame({ t: 'group', s: 'over' }); }); },
+    groupWith(ids) { if (mesh) { mesh.want = new Set(ids); meshLook(); } },
+    groupOut() { meshOut(); },
+    friendNote,
     /** The server carries for us from now on, or no longer does. */
     relay(on) {
       relayOn = on;
@@ -1526,7 +1771,7 @@
       if (airId) toGame({ t: 'air', s: on || (airPeer && airPeer.open) ? 'on' : 'off', id: airId });
       if (!on) return;
       // Who is here as well is moved over; the old link stays until the new one is there.
-      for (const [id, l] of links) if (l.conn.open && !l.conn.relay && id !== callPeer) toGame({ t: 'relayopen', to: id });
+      for (const [id, l] of links) if (l.conn.open && !l.conn.relay && id !== callPeer && !(mesh && mesh.with.has(id))) toGame({ t: 'relayopen', to: id });
     },
     /** A server that carries calls where two computers can't reach each other; null: none. For connections from now on. */
     between(server) {
@@ -1579,6 +1824,8 @@
       relayed.clear();
       old.forEach((conn) => { clearTimeout((links.get(conn.peer) || {}).timer); links.delete(conn.peer); });
       cfg = c;
+      known = c.friends ? new Set(c.friends) : null;
+      near = new Set(c.group || []);
       hostIndex = 0;
       backoff = 2000;
       connect();
@@ -1586,6 +1833,7 @@
     /** Off the network, until it is started again. */
     stop() {
       if (callPeer) this.hangup();
+      if (mesh) { meshOut(); toGame({ t: 'group', s: 'over' }); }
       clearTimeout(retryTimer);
       for (const id of [...links.keys()]) drop(id);
       const p = peer;
@@ -1598,7 +1846,7 @@
      */
     handOver(on) {
       if (on) {
-        if (callPeer || !cfg) return false;
+        if (callPeer || mesh || !cfg) return false;
         away = true;
         const gone = [...links.keys()];
         this.stop();
@@ -1607,7 +1855,7 @@
         return true;
       }
       // Never during a call: that goes on without the server, and a new line to it would end it.
-      if (cfg && !callPeer && (away || net.s !== 'online')) {
+      if (cfg && !callPeer && !mesh && (away || net.s !== 'online')) {
         away = false;
         // The server needs a moment to notice that the other one is gone.
         backoff = 1000;
@@ -1620,19 +1868,26 @@
     open,
     quick: sendQuick,
     send(id, d) { if (!sendTo(id, d)) toGame({ t: 'unsent', peer: id, d }); },
-    /** bound: they proved who they are for this very link, so what they say over it is theirs. */
-    verified(id, ok, bound) {
+    /**
+     * bound: they proved who they are for this very link, so what they say over it is theirs. only: no friend, but in a
+     * group with us; good for the calls of the group and for nothing else.
+     */
+    verified(id, ok, bound, only) {
       const l = links.get(id);
       if (!l) return;
       l.verified = ok;
       l.bound = !!bound;
+      l.only = !!only;
       if (!ok) { drop(id); return; }
+      meshSure(id);
+      meshLook();
+      if (only) return;
       if (call && call.peer === id) { tellPrint(call, id); confirm(call, id); }
       if (callTo === id) startCall(id, callVideo);
       if (early && early.mc.peer === id) { const mc = early.mc; clearTimeout(early.timer); early = null; ring(mc); }
     },
     call(id, video) {
-      if (callPeer) return;
+      if (callPeer || mesh) return;
       if (away) { toGame({ t: 'callstate', s: 'ended', peer: id, reason: 'away' }); return; }
       callPeer = id;
       callVideo = !!video;

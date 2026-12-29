@@ -92,7 +92,7 @@ public final class SettingsApp implements PhoneApp {
    // ------------------------------------------------------------ first page and search
 
    /** The rows of the first page, card by card. */
-   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font", "language"}, {"hand", "position"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"remote"}, {"about"}};
+   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font", "language"}, {"hand", "position", "others"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"remote"}, {"about"}};
    private static final String[] LOOK = {"Light", "Dark", "Automatic"};
    private static final String[] QUIET = {"Off", "On", "In Fights"};
    private float mainScroll;
@@ -157,6 +157,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Microphone", "mic voice noise reduce hear yourself \u0e44\u0e21\u0e04\u0e4c \u0e44\u0e21\u0e42\u0e04\u0e23\u0e42\u0e1f\u0e19", "sounds", "mic"),
       new Find("Video Quality", "calls toktok low medium high \u0e04\u0e38\u0e13\u0e20\u0e32\u0e1e\u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d \u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d\u0e04\u0e2d\u0e25", "quality", null),
       new Find("Video Call Angle", "facetime selfie front camera arm height distance zoom มุมกล้อง เฟซไทม์ วิดีโอคอล แขน ซูม", "angle", null),
+      new Find("Others' Headphones", "hide players earphones see show \u0e2b\u0e39\u0e1f\u0e31\u0e07 \u0e04\u0e19\u0e2d\u0e37\u0e48\u0e19 \u0e0b\u0e48\u0e2d\u0e19", "others", null),
       new Find("Blur Selfie Background", "camera call \u0e40\u0e1a\u0e25\u0e2d \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07", "blur", null),
       new Find("Real Phone", "remote control android app link pair qr code camera มือถือจริง รีโมต ควบคุม แอป กล้องจริง", "remote", null),
       new Find("About", "version software owner name \u0e40\u0e01\u0e35\u0e48\u0e22\u0e27\u0e01\u0e31\u0e1a \u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e0a\u0e31\u0e19", "about", null)
@@ -183,7 +184,7 @@ public final class SettingsApp implements PhoneApp {
    private static Color color(String page) {
       return switch (page) {
          case "case" -> Ui.PINK;
-         case "headphones" -> Ui.GREEN;
+         case "headphones", "others" -> Ui.GREEN;
          case "color" -> Ui.ORANGE;
          case "hand", "angle", "remote" -> Ui.BLUE;
          case "position", "alerts" -> Ui.RED;
@@ -200,7 +201,7 @@ public final class SettingsApp implements PhoneApp {
       return switch (page) {
          case "look" -> HALF;
          case "case" -> Icons.HEART;
-         case "headphones" -> HEADPHONES;
+         case "headphones", "others" -> HEADPHONES;
          case "color" -> Icons.PALETTE;
          case "hand" -> Icons.HAND;
          case "position", "angle" -> Icons.FLIP;
@@ -300,6 +301,13 @@ public final class SettingsApp implements PhoneApp {
          Ui.row(g, os, y, color(page), glyph(page), title, null, false, line, false);
          Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, cfg().blurBackground());
          this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setBlurBackground(!cfg().blurBackground()));
+         return;
+      }
+
+      if (page.equals("others")) {
+         Ui.row(g, os, y, color(page), glyph(page), title, null, false, line, false);
+         Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, cfg().othersHeadphones());
+         this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setOthersHeadphones(!cfg().othersHeadphones()));
          return;
       }
 
@@ -409,7 +417,7 @@ public final class SettingsApp implements PhoneApp {
          }
       } else if (dev.ossphone.os.Keys.enter(key)) {
          java.util.List<Find> found = this.typed.isBlank() ? java.util.List.of() : find(this.typed);
-         if (!found.isEmpty() && !found.get(0).page.equals("blur")) {
+         if (!found.isEmpty() && !found.get(0).page.equals("blur") && !found.get(0).page.equals("others")) {
             this.go(found.get(0).page, found.get(0).part);
          }
       } else {
@@ -643,7 +651,14 @@ public final class SettingsApp implements PhoneApp {
       this.choices(g, os, y, SHOWN, cfg().shownTo(), i -> cfg().setShownTo(i));
       y += Ui.ROW * 3.0F + 32.0F;
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Players with OSS Phone see that you hold it,", Ui.INSET + 18.0F, y);
-      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "never what is on it. Nobody does while Air is off.", Ui.INSET + 18.0F, y + 24.0F);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "and its screen only when you hold it out to them.", Ui.INSET + 18.0F, y + 24.0F);
+      y += 72.0F;
+      Ui.caption(g, os, "Whose screen I see", y, false);
+      y += 14.0F;
+      this.choices(g, os, y, SHOWN, cfg().looksAt(), i -> cfg().setLooksAt(i));
+      y += Ui.ROW * 3.0F + 20.0F;
+      Ui.card(g, y, Ui.ROW, Ui.CARD);
+      this.keyRow(g, os, y, Ui.BLUE, Icons.HAND, "Show My Screen", "show", false);
    }
 
    private static final String[] ALERTS = {"On Phone", "On Screen"};

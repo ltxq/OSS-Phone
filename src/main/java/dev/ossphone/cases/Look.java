@@ -29,6 +29,8 @@ public final class Look {
    public int cord = 0xEFE6D6;
    public float length = 66.0F;
    public float beadSize = 0.75F;
+   /** How little the strap swings: 0 as it likes, 1 hardly. */
+   public float stiff = 0.5F;
    public String name = "STEVE";
    /** The strap is round the wrist, else it hangs. */
    public boolean worn;
@@ -114,6 +116,7 @@ public final class Look {
       l.cord = this.cord;
       l.length = this.length;
       l.beadSize = this.beadSize;
+      l.stiff = this.stiff;
       l.name = this.name;
       l.worn = this.worn;
       l.repeat = this.repeat;
@@ -168,7 +171,7 @@ public final class Look {
             .append(Math.round(q.turn * 100.0F)).append(',').append((q.under ? 2 : 0) + (q.edge ? 1 : 0)).append('|');
       }
 
-      return s.toString();
+      return s.append(';').append(Math.round(this.stiff * 100.0F)).toString();
    }
 
    /** The same without what is not worn now: for the others. */
@@ -242,6 +245,11 @@ public final class Look {
                   l.stickers.add(new Sticker(art, within(p[1], -160, 160) / 4.0F, within(p[2], -320, 320) / 4.0F, within(p[3], 32, 280) / 4.0F, within(p[4], -400, 400) / 100.0F, (how & 2) != 0, (how & 1) != 0));
                }
             }
+         }
+
+         // Not in those from before 0.9.0.
+         if (f.length > 18) {
+            l.stiff = within(f[18], 0, 100) / 100.0F;
          }
 
          return l;

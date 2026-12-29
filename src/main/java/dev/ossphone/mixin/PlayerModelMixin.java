@@ -22,6 +22,11 @@ public abstract class PlayerModelMixin {
       PlayerModel<?> self = (PlayerModel<?>)(Object)this;
       self.leftArm.yScale = 1.0F;
       self.rightArm.yScale = 1.0F;
+      for (ModelPart p : new ModelPart[]{self.body, self.head}) {
+         p.x = 0.0F;
+         p.z = 0.0F;
+         p.zRot = 0.0F;
+      }
    }
 
    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
@@ -36,6 +41,9 @@ public abstract class PlayerModelMixin {
       self.leftSleeve.copyFrom(self.leftArm);
       self.rightSleeve.copyFrom(self.rightArm);
       self.hat.copyFrom(self.head);
+      self.jacket.copyFrom(self.body);
+      self.leftPants.copyFrom(self.leftLeg);
+      self.rightPants.copyFrom(self.rightLeg);
    }
    *///?} else {
    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))

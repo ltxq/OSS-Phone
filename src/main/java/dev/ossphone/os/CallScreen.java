@@ -96,6 +96,15 @@ final class CallScreen {
    }
 
    private static String status(Comms c) {
+      if (c.callGroup() != null) {
+         return switch (c.callState()) {
+            case OUTGOING -> c.callOut() ? "calling…" : "joining…";
+            case RINGING -> "OSS Phone group call";
+            case ACTIVE -> clock(c.callSeconds());
+            case IDLE -> "";
+         };
+      }
+
       return switch (c.callState()) {
          case OUTGOING -> c.cameraOn() ? "video calling…" : "calling…";
          case RINGING -> c.incomingVideo() ? "OSS Phone video call" : "OSS Phone call";
@@ -108,11 +117,63 @@ final class CallScreen {
       this.hits.clear();
       Comms c = comms();
       UUID peer = c.callPeer();
-      String name = peer == null || c.store() == null ? "" : c.store().name(peer);
-      if (videoLayout(c)) {
+      String name = c.callName();
+      String group = c.callGroup();
+      if (group != null) {
+         this.renderGroup(g, os, c, group, name);
+      } else if (videoLayout(c)) {
          this.renderVideo(g, os, c, peer, name);
       } else {
          this.renderVoice(g, os, c, peer, name);
+      }
+   }
+
+   /** Everybody in the call of a group: bright once their voice is there. */
+   private void renderGroup(Graphics2D g, PhoneOS os, Comms c, String group, String name) {
+      float w = PhoneOS.W;
+      g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(40, 56, 70), 0.0F, PhoneOS.H, new Color(14, 18, 24)));
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      java.awt.Font nf = os.fonts.regular(40.0F);
+      Ui.center(g, nf, Color.WHITE, Ui.fit(g, nf, name, w - 60), w / 2, 150.0F);
+      Ui.center(g, os.fonts.regular(22.0F), new Color(235, 235, 245, 170), status(c), w / 2, 188.0F);
+      this.notice(g, os, c, 222.0F);
+      java.util.List<dev.ossphone.comms.GroupCalls.Person> all = c.groupCalls().people();
+      boolean ringing = c.callState() == Comms.CallState.RINGING;
+      java.awt.Composite usual = g.getComposite();
+      int across = all.size() <= 4 ? 2 : 3;
+      float cell = (w - 40.0F) / across;
+      float r = across == 2 ? 48.0F : 38.0F;
+      for (int i = 0; i < all.size(); i++) {
+         int left = Math.min(across, all.size() - i / across * across);
+         float cx = w / 2 + (i % across - (left - 1) * 0.5F) * cell;
+         float cy = 320.0F + i / across * (r * 2.0F + 56.0F);
+         boolean there = ringing || all.get(i).voice();
+         String who = c.groups().name(all.get(i).id());
+         g.setComposite(there ? usual : java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 0.45F));
+         this.avatar(g, os, who, cx, cy, r);
+         java.awt.Font f = os.fonts.thai(18.0F);
+         Ui.center(g, f, Color.WHITE, Ui.fit(g, f, who, cell - 12.0F), cx, cy + r + 24.0F);
+         g.setComposite(usual);
+         if (!there) {
+            Ui.center(g, os.fonts.regular(14.0F), new Color(235, 235, 245, 150), "Connecting…", cx, cy + r + 43.0F);
+         }
+      }
+
+      if (all.isEmpty()) {
+         Ui.center(g, os.fonts.regular(20.0F), new Color(235, 235, 245, 170), "Waiting for the others to join", w / 2, 400.0F);
+      }
+
+      if (ringing) {
+         this.round(g, os, w * 0.27F, 860.0F, Ui.RED, Icons.HANDSET_DOWN, "Decline", c::hangUp);
+         this.round(g, os, w * 0.73F, 860.0F, Ui.GREEN, Icons.HANDSET, "Accept", c::answer);
+      } else {
+         if (c.callState() == Comms.CallState.ACTIVE) {
+            this.playHint(g, os, 988.0F);
+         }
+
+         boolean muted = c.muted();
+         this.toggle(g, os, w * 0.32F, 866.0F, 40.0F, muted, Icons.MIC, muted ? "Unmute" : "Mute", () -> c.setMuted(!c.muted()), false);
+         this.round(g, os, w * 0.68F, 860.0F, Ui.RED, Icons.HANDSET_DOWN, "Leave", c::hangUp);
       }
    }
 

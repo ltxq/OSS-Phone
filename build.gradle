@@ -31,7 +31,7 @@ dependencies {
 
 processResources {
     // Hooks that only some versions need: each with the versions it is for.
-    def hooks = [RenderTypeAccessor: '>=1.21.6 <1.21.9', MainTargetAccessor: '<1.21.6', NativeImageAccessor: '<1.21.5', HttpTextureAccessor: '<1.21.4', ItemInHandLayerMixin: '<1.21.2']
+    def hooks = [RenderTypeAccessor: '>=1.21.6 <1.21.9', MainTargetAccessor: '<1.21.6', NativeImageAccessor: '<1.21.5', HttpTextureAccessor: '<1.21.4', ItemInHandLayerMixin: '<1.21.2', HumanoidModelMixin: '>=1.21.9']
         .findAll { stonecutter.current.parsed.matches(it.value) }.keySet().collect { "\"${it}\", " }.join('')
     def values = [version: version, minecraft: mc, loader: loaderVersion, java: javaVersion, hooks: hooks]
     inputs.properties values
@@ -74,6 +74,8 @@ fabricApi {
         eula = false
     }
 }
+// The other checks use parts of the game that older ones do not have.
+if (stonecutter.eval(mc, '<1.21.9')) sourceSets.gametest.java.include '**/PhoneTest.java', '**/LeftOutTest.java', '**/LeaveHandsOutMixin.java'
 // As players have it.
 def playerJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
 // GAME=b: a second game next to the first one, with folders of its own (platform/talk-server.sh).
@@ -104,6 +106,11 @@ tasks.named('runClientGameTest') {
 }
 // OSS Link, for a world that carries for the phones (platform/talk-server.sh).
 if (System.getenv('LINK')) dependencies { add remapped ? 'modRuntimeOnly' : 'runtimeOnly', files(System.getenv('LINK')) }
+
+// MODS=a folder: other mods to try the phone with (IrisTest). Only for the version that is run: they fit no other.
+if (System.getenv('MODS') && gradle.startParameter.taskNames.any { it.startsWith(":${mc}:") }) dependencies {
+    add remapped ? 'modRuntimeOnly' : 'runtimeOnly', files(new File(System.getenv('MODS')).listFiles().findAll { it.name.endsWith('.jar') })
+}
 
 if (System.getenv('TESTS')) {
     tasks.named('processGametestResources') {

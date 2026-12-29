@@ -152,10 +152,10 @@ public final class ScreenAlerts {
       Comms.CallState state = comms.callState();
       UUID peer = comms.callPeer();
       if (state != Comms.CallState.IDLE && !comms.hushed()) {
-         String name = peer == null || comms.store() == null ? "OSS Phone" : comms.store().name(peer);
+         String name = peer == null || comms.store() == null ? "OSS Phone" : comms.callName();
          if (state == Comms.CallState.RINGING) {
             boolean keys = !OssPhone.answerKey.isUnbound();
-            card(g, width, GREEN, name, comms.incomingVideo() ? "Incoming video call" : "Incoming call", keys ? key(OssPhone.answerKey, "Answer") : key(OssPhone.openKey, "Open phone"),
+            card(g, width, GREEN, name, comms.callGroup() != null ? "Incoming group call" : comms.incomingVideo() ? "Incoming video call" : "Incoming call", keys ? key(OssPhone.answerKey, "Answer") : key(OssPhone.openKey, "Open phone"),
                OssPhone.hangUpKey.isUnbound() ? "" : key(OssPhone.hangUpKey, "Decline"));
          } else {
             int s = comms.callSeconds();

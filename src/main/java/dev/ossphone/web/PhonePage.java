@@ -35,8 +35,12 @@ public final class PhonePage implements AutoCloseable {
     * @param dir where cookies and logs are kept
     * @param store the name (a UUID) of the page's cookies on macOS
     * @param system false to go straight to the hidden Chrome
+    * @param files the listener asks the player about files the page gives (see Downloads); otherwise they are refused
     */
-   public record Setup(String name, Path dir, int width, int height, double scale, int fps, String url, String script, String store, boolean system) {
+   public record Setup(String name, Path dir, int width, int height, double scale, int fps, String url, String script, String store, boolean system, boolean files) {
+      public Setup(String name, Path dir, int width, int height, double scale, int fps, String url, String script, String store, boolean system) {
+         this(name, dir, width, height, scale, fps, url, script, store, system, false);
+      }
    }
 
    private static final Logger LOGGER = LoggerFactory.getLogger("ossphone-web");
@@ -112,7 +116,7 @@ public final class PhonePage implements AutoCloseable {
       this.since = System.nanoTime();
       try {
          this.host = SystemWeb.open(this.setup.dir().resolve("system"),
-            new PageOptions(this.url, this.width, this.height, this.scale, this.setup.fps(), HelperProcess.MAC ? IPHONE : ANDROID, this.script, this.setup.store()),
+            new PageOptions(this.url, this.width, this.height, this.scale, this.setup.fps(), HelperProcess.MAC ? IPHONE : ANDROID, this.script, this.setup.store(), this.setup.files()),
             new FromHost());
          return true;
       } catch (IOException | RuntimeException | LinkageError e) {
@@ -125,6 +129,16 @@ public final class PhonePage implements AutoCloseable {
    private void openChrome() {
       this.engine = new WebEngine(new WebEngineOptions(this.setup.dir(), "", List.of("--user-agent=" + ANDROID)));
       this.engine.addStatusListener(s -> this.revision++);
+      if (this.setup.files()) {
+         // It lets nothing through by itself; only says that there was something.
+         this.engine.onDownload(to -> {
+            JsonObject o = new JsonObject();
+            o.addProperty("k", "download");
+            o.addProperty("url", to);
+            this.tell(o);
+         });
+      }
+
       this.engine.start();
       this.page = this.engine.createPage(new WebPage.Options(this.setup.name(), this.width, this.height, this.scale, WebPage.Format.JPEG, 80, this.script, this.url));
       this.page.onMessage(this::onText);
@@ -175,6 +189,7 @@ public final class PhonePage implements AutoCloseable {
                LOGGER.warn("The page of {} ended; opening it again", this.setup.name());
                this.crashed = now;
                this.typing = false;
+               this.tellGone();
                if (this.openHost()) {
                   return;
                }
@@ -189,6 +204,7 @@ public final class PhonePage implements AutoCloseable {
 
          if (why != null) {
             SystemWeb.giveUp(why);
+            this.tellGone();
             this.host.close();
             this.host = null;
             this.frame = null;
@@ -245,6 +261,9 @@ public final class PhonePage implements AutoCloseable {
 
                this.choice = new Choice(texts, off, (int)HostIn.number(o, "at"));
             }
+            case "download", "downloading", "downloaded", "gone" -> {
+               // Only the engine itself can say so, not a script on the page.
+            }
             default -> this.tell(o);
          }
       } catch (RuntimeException e) {
@@ -275,7 +294,19 @@ public final class PhonePage implements AutoCloseable {
       }
    }
 
-   /** Gets what the page's own script sends (as JSON), "alert" and "download". Not on the render thread. */
+   /** The engine ended, and all it was downloading. */
+   private void tellGone() {
+      JsonObject o = new JsonObject();
+      o.addProperty("k", "gone");
+      this.tell(o);
+   }
+
+   /** What a page takes the phone's browser for. */
+   static String agent() {
+      return HelperProcess.MAC ? IPHONE : ANDROID;
+   }
+
+   /** Gets what the page's own script sends (as JSON), "alert", what is told about files ("download" and so on) and "gone". Not on the render thread. */
    public void onMessage(Consumer<JsonObject> listener) {
       synchronized (this.listeners) {
          this.listeners.add(listener);
@@ -364,6 +395,21 @@ public final class PhonePage implements AutoCloseable {
       if (index >= 0) {
          this.js("window.__phoneSelect&&__phoneSelect(" + index + ")");
       }
+   }
+
+   void saveDownload(long id, Path to) {
+      JsonObject o = command("save");
+      o.addProperty("id", id);
+      o.addProperty("path", to.toString());
+      this.send(o, p -> {
+      });
+   }
+
+   void stopDownload(long id) {
+      JsonObject o = command("stopfile");
+      o.addProperty("id", id);
+      this.send(o, p -> {
+      });
    }
 
    public void leaveFull() {

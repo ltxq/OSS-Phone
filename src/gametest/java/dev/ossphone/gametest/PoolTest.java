@@ -144,7 +144,7 @@ public final class PoolTest extends CallTest {
          d.addProperty("a", "invite");
          d.addProperty("g", "test");
          context.runOnClient(mc -> {
-            Comms.get().store().ensure(friend, "Alex");
+            Comms.get().store().met(friend, "Alex", "key", false);
             pool.onData(friend, d);
          });
          context.waitTicks(6);

@@ -5,48 +5,45 @@ import dev.ossphone.mc.Mc;
 import dev.ossphone.music.MusicPlayer;
 import dev.ossphone.music.NowPlaying;
 import dev.ossphone.os.Device;
+import dev.ossphone.render.HandPhone;
 import dev.ossphone.render.PhoneRenderer;
 import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
 
-/**
- * The headphones of this player, and where the plug is: one clock runs from 0 (it is in the pocket) to {@link #DONE} (it
- * is in the phone), and back when the music is over. Render thread.
- */
+/** The headphones of this player (see {@link Wearer}): what they listen to, and the window where they are fitted. Render thread. */
 public final class Headphones {
-   public static final float GRAB = 0.35F;
-   public static final float THERE = 1.0F;
-   public static final float IN = 1.35F;
-   public static final float DONE = 1.8F;
+   public static final float GRAB = 0.2F;
+   public static final float THERE = 0.76F;
+   public static final float IN = 1.02F;
+   public static final float DONE = 1.6F;
+   /** The hand keeps hold of the plug so long after it is in. */
+   static final float LET_GO = IN + 0.13F;
    private static final float CARRY = 0.45F;
    /** The phone's own music, paused so long, is over. */
    private static final long OWN_PAUSE = 60_000L;
 
-   private static HeadLook look;
-   private static float plugged;
-   private static float carry;
-   private static double clock;
-   private static double blinkAt = -9.0;
-   private static long last;
-   private static NowPlaying.State song = NowPlaying.State.OFF;
+   private static final Wearer ME = new Wearer();
    private static long ownAt;
    /** Tried out in the window where they are fitted. */
    private static NowPlaying.State tried;
    private static boolean fitting;
    private static boolean away;
    private static Object skin;
-   private static boolean slim;
-   private static final boolean[] OUTER = new boolean[128];
 
    private Headphones() {
    }
 
-   public static HeadLook look() {
-      if (look == null) {
-         look = OssConfig.get().headphones();
+   /** This player as one who wears them. */
+   public static Wearer me() {
+      if (ME.look == null) {
+         ME.look = OssConfig.get().headphones();
       }
 
-      return look;
+      return ME;
+   }
+
+   public static HeadLook look() {
+      return me().look;
    }
 
    public static void save() {
@@ -84,13 +81,11 @@ public final class Headphones {
 
    /** Another kind, or the cord on or off: as if it had always been so. */
    public static void settle() {
-      plugged = wants() ? DONE : 0.0F;
-      blinkAt = clock;
+      me().settle();
    }
 
    public static void unplug() {
-      plugged = 0.0F;
-      blinkAt = clock;
+      ME.unplug();
    }
 
    // ------------------------------------------------------------ the clock
@@ -98,8 +93,8 @@ public final class Headphones {
    /** Client tick. */
    public static void tick(Minecraft mc) {
       if (mc.level == null || mc.player == null) {
-         plugged = 0.0F;
-         song = NowPlaying.State.OFF;
+         ME.plugged = 0.0F;
+         ME.hears(false, false);
          return;
       }
 
@@ -117,12 +112,13 @@ public final class Headphones {
          now = NowPlaying.State.PAUSED;
       }
 
-      song(tried != null ? tried : now);
+      now = tried != null ? tried : now;
+      ME.hears(now != NowPlaying.State.OFF, now == NowPlaying.State.PLAYING);
       step();
       // Never in the way of what the player does with their hands.
       boolean hands = mc.options.keyAttack.isDown() || mc.options.keyUse.isDown() || mc.player.hurtTime > 0 || Mc.screen() != null;
       if (moving() && !fitting && !PhoneRenderer.state().held() && hands) {
-         plugged = wants() ? DONE : 0.0F;
+         ME.plugged = ME.wants() ? DONE : 0.0F;
       }
 
       Device.Skin s = Device.get().skin();
@@ -132,27 +128,22 @@ public final class Headphones {
       }
    }
 
-   private static void song(NowPlaying.State now) {
-      if (song == NowPlaying.State.OFF && now != NowPlaying.State.OFF) {
-         blinkAt = clock;
-      }
-
-      song = now;
-   }
-
    /** Any number of times a picture. */
    public static void step() {
-      long now = System.nanoTime();
-      float dt = Math.min(0.1F, (now - last) / 1.0E9F);
-      last = now;
-      clock += dt;
-      boolean held = held();
-      carry = clamp(carry + (held ? dt : -dt) / CARRY);
-      if (!look().wired()) {
-         plugged = 0.0F;
-      } else if (carry >= 1.0F || !moving()) {
-         plugged = Math.max(0.0F, Math.min(DONE, plugged + (wants() ? dt : -dt)));
-      }
+      boolean own = own();
+      me().step(PhoneRenderer.holdingPose() && !away, own ? CARRY : HandPhone.seconds(), own ? 0.7F : 0.88F);
+   }
+
+   /** The player looks with their own eyes: the phone just comes up, and nobody waits for a hand they do not see. */
+   private static boolean own() {
+      return !fitting && Minecraft.getInstance().options.getCameraType().isFirstPerson();
+   }
+
+   /** Where the phone is worn, for those who see this player; empty if they never chose. */
+   public static String place() {
+      HeadLook l = look();
+      String at = l.phone.told();
+      return l.worn() || !at.equals(new HeadLook.Place().told()) ? at : "";
    }
 
    /** The phone is out, or comes out for the plug. */
@@ -160,104 +151,43 @@ public final class Headphones {
       return PhoneRenderer.holdingPose() && !away || moving();
    }
 
-   private static boolean wants() {
-      return look().wired() && song != NowPlaying.State.OFF;
+   /** All about them, for those who see this player; empty if there are none. */
+   public static String told() {
+      return worn() ? me().told() : "";
    }
 
    public static boolean moving() {
-      return look().wired() && (wants() ? plugged < DONE : plugged > 0.0F);
-   }
-
-   public static boolean playing() {
-      return song == NowPlaying.State.PLAYING;
+      return me().moving();
    }
 
    public static float plugged() {
-      return plugged;
+      return ME.plugged();
    }
 
-   /** 0 put away, 1 in the hand. */
-   public static float hold() {
-      return smooth(0.0F, 1.0F, carry);
+   /** 0 put away, 1 in the hand; evenly. */
+   public static float carry() {
+      return ME.carry();
    }
 
-   /** How much the other hand is at the plug, and the phone held over to it. */
-   public static float busy() {
-      return smooth(0.0F, GRAB, plugged) * (1.0F - smooth(IN, DONE, plugged));
-   }
-
-   /** The same as the player sees it: the hand comes from out of the picture. */
-   public static float hand() {
-      return smooth(GRAB * 0.4F, GRAB, plugged) * (1.0F - smooth(IN, DONE, plugged));
-   }
-
-   /** The little push at the end. */
-   public static float nudge() {
-      return smooth(IN - 0.1F, IN, plugged) * (1.0F - smooth(IN, IN + 0.18F, plugged));
-   }
-
-   /** The blue light of those without a cord: quick while they find the phone, then a glimpse now and then. */
-   public static boolean lit() {
-      double s = clock - blinkAt;
-      return !look().wired() && (s < 1.6 ? (int)(s * 6.0) % 2 == 0 : playing() && clock % 3.0 < 0.12);
-   }
-
-   public static float smooth(float a, float b, float x) {
-      float t = clamp((x - a) / (b - a));
-      return t * t * (3.0F - 2.0F * t);
-   }
-
-   private static float clamp(float v) {
-      return Math.max(0.0F, Math.min(1.0F, v));
+   /** How far the hand without the phone put down what it had, to be free for the plug. */
+   public static float aside() {
+      return ME.aside();
    }
 
    // ------------------------------------------------------------ the skin
 
    private static void read(Device.Skin s) {
       BufferedImage i = s.image();
-      slim = s.slim();
+      ME.slim = s.slim();
       int k = Math.max(1, i.getWidth() / 64);
+      boolean[] outer = new boolean[128];
       for (int y = 0; y < 8; y++) {
          for (int z = 0; z < 8; z++) {
-            OUTER[y * 8 + z] = (i.getRGB((48 + z) * k, (8 + y) * k) >>> 24) > 25;
-            OUTER[64 + y * 8 + z] = (i.getRGB((39 - z) * k, (8 + y) * k) >>> 24) > 25;
+            outer[y * 8 + z] = (i.getRGB((48 + z) * k, (8 + y) * k) >>> 24) > 25;
+            outer[64 + y * 8 + z] = (i.getRGB((39 - z) * k, (8 + y) * k) >>> 24) > 25;
          }
       }
-   }
 
-   public static boolean slim() {
-      return slim;
-   }
-
-   private static boolean outer(boolean left, int y, int z) {
-      return y >= 0 && y < 8 && z >= 0 && z < 8 && OUTER[(left ? 0 : 64) + y * 8 + z];
-   }
-
-   /** How far the skin's outer layer stands out where this one sits. */
-   public static float lift(boolean left) {
-      HeadLook l = look();
-      HeadLook.Set s = l.set();
-      HeadLook.Ear e = s.ear(left);
-      boolean on = false;
-      if (l.over()) {
-         for (int y = 0; y < 8 && !on; y++) {
-            for (int z = 0; z < 8 && !on; z++) {
-               float a = Math.max(0.0F, Math.abs(8.0F - e.up - y - 0.5F) - 0.5F) / (HeadShapes.RY * s.size);
-               float b = Math.max(0.0F, Math.abs(4.0F - e.front - z - 0.5F) - 0.5F) / (HeadShapes.RZ * s.size);
-               on = a * a + b * b < 1.0F && outer(left, y, z);
-            }
-         }
-      } else if (l.clip()) {
-         for (int a = 0; a < 12 && !on; a++) {
-            for (float d : new float[]{0.0F, 1.1F, 2.1F}) {
-               double t = a * Math.PI / 6.0;
-               on |= outer(left, (int)Math.floor(8.0F - e.up - d * Math.sin(t) * s.size), (int)Math.floor(4.0F - e.front + d * Math.cos(t) * s.size));
-            }
-         }
-      } else {
-         on = outer(left, Math.max(0, Math.min(7, (int)Math.floor(8.0F - e.up))), Math.max(0, Math.min(7, (int)Math.floor(4.0F - e.front))));
-      }
-
-      return on ? 0.5F : 0.0F;
+      ME.outer = outer;
    }
 }

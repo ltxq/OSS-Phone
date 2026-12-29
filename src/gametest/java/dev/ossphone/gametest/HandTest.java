@@ -47,11 +47,16 @@ public final class HandTest extends CallTest {
 
    /** As if that player's phone had just said this. */
    @SuppressWarnings("unchecked")
-   private static void says(UUID who, Air.Held phone) {
+   static void says(UUID who, Air.Held phone) {
+      says(who, phone, null);
+   }
+
+   /** worn: their headphones, if they have any. */
+   static void says(UUID who, Air.Held phone, Air.Worn worn) {
       try {
          Constructor<?> c = Class.forName("dev.ossphone.air.Air$HeldNow").getDeclaredConstructors()[0];
          c.setAccessible(true);
-         ((Map<UUID, Object>)field(Air.class, Comms.get().air(), "held")).put(who, c.newInstance(phone, 1L, System.currentTimeMillis()));
+         ((Map<UUID, Object>)field(Air.class, Comms.get().air(), "held")).put(who, c.newInstance(phone, worn, 1L, System.currentTimeMillis()));
       } catch (ReflectiveOperationException e) {
          throw new IllegalStateException(e);
       }

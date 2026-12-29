@@ -100,8 +100,89 @@
     });
   }
 
-  // ---- "Full screen" fills the phone and turns it.
+  // ---- A finger held on the page (PagePictures): what is there, and the bytes of a picture for the phone's photos.
   if (!top) return;
+  const get = window.fetch.bind(window);
+  const MOST = 30000000;
+  let held = null;
+  let heldAt = '';
+  const under = (root, x, y) => {
+    const all = [];
+    for (const e of root.elementsFromPoint(x, y).slice(0, 12)) {
+      if (e.shadowRoot && root !== e.shadowRoot && all.length < 40) all.push(...under(e.shadowRoot, x, y));
+      if (!all.includes(e)) all.push(e);
+    }
+    return all;
+  };
+  const pictureOf = e => {
+    if (e.tagName === 'IMG') return e.naturalWidth > 16 || !e.complete ? e.currentSrc || e.src : '';
+    if (e.tagName === 'INPUT' && e.type === 'image') return e.src;
+    if (e.tagName === 'VIDEO') return e.poster;
+    if (e.localName === 'image' && e.href && e.href.baseVal) return new URL(e.href.baseVal, document.baseURI).href;
+    if (e === document.body || e === document.documentElement) return '';
+    const back = /url\((["']?)(.*?)\1\)/.exec(getComputedStyle(e).backgroundImage);
+    return back ? new URL(back[2], document.baseURI).href : '';
+  };
+  window.__phoneHold = (x, y, t) => {
+    let img = '';
+    let link = '';
+    held = null;
+    heldAt = '';
+    try {
+      const all = under(document, x, y);
+      const a = all.length && all[0].closest('a[href]') || all.find(e => e.localName === 'a' && e.href);
+      if (a && typeof a.href === 'string') link = a.href;
+      for (const e of all) {
+        const s = pictureOf(e);
+        if (s && /^(https?|data|blob):/i.test(s)) {
+          held = e;
+          heldAt = s;
+          // One made by the page can be very long, and only means something here.
+          img = /^https?:/i.test(s) ? s : 'page:';
+          break;
+        }
+      }
+    } catch (e) {}
+    send({ k: 'held', t, img: img.slice(0, 8000), link: link.length > 8000 ? '' : link });
+  };
+  const base64 = blob => new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).replace(/^[^,]*,/, ''));
+    r.onerror = fail;
+    r.readAsDataURL(blob);
+  });
+  const drawn = (what, w, h) => {
+    if (!w || !h || w * h > 40000000) return '';
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').drawImage(what, 0, 0);
+    return c.toDataURL('image/png').replace(/^[^,]*,/, '');
+  };
+  window.__phonePicture = async (t, url) => {
+    const from = url || heldAt;
+    let data = '';
+    try {
+      const stop = new AbortController();
+      setTimeout(() => stop.abort(), 8000);
+      const r = await get(from, { signal: stop.signal });
+      const b = r.ok ? await r.blob() : null;
+      if (b && b.size <= MOST) data = await base64(b);
+    } catch (e) {}
+    // Not every page may ask for its own pictures again. One of another site can't be drawn: the phone gets it itself.
+    try { if (!data && held && held.tagName === 'IMG' && from === heldAt) data = drawn(held, held.naturalWidth, held.naturalHeight); } catch (e) {}
+    send({ k: 'picture', t, data });
+  };
+  window.__phoneTurn = async (t, data, type) => {
+    let png = '';
+    try {
+      const p = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type }));
+      png = drawn(p, p.width, p.height);
+    } catch (e) {}
+    send({ k: 'picture', t, data: png });
+  };
+
+  // ---- "Full screen" fills the phone and turns it.
   // The hidden Chrome does not tell where the page is; the system's engines do.
   if (!(window.webkit && window.webkit.messageHandlers) && !(window.chrome && window.chrome.webview)) {
     let told = '';

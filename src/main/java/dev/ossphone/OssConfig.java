@@ -31,6 +31,8 @@ public final class OssConfig {
    private int alerts = 0;
    /** Up to 0.7.5, where 0 (friends) was what everybody had who never chose. Only "nobody" is still taken from it. */
    private int shownTo = 0;
+   private int looksAt = 1;
+   private boolean hideHeadphones;
    /** Who sees the phone in the player's hand: 0 = friends, 1 = everyone near, 2 = nobody (Air.Shown); null: not chosen. */
    private Integer handSeenBy;
    public static final int RING = 0;
@@ -381,6 +383,26 @@ public final class OssConfig {
 
    public void setShownTo(int who) {
       this.handSeenBy = who;
+      this.save();
+   }
+
+   /** Whose screen is seen when they hold their phone out: as {@link #shownTo}. */
+   public int looksAt() {
+      return this.looksAt >= 0 && this.looksAt <= 2 ? this.looksAt : 1;
+   }
+
+   public void setLooksAt(int whom) {
+      this.looksAt = whom;
+      this.save();
+   }
+
+   /** Are the headphones on other players drawn? */
+   public boolean othersHeadphones() {
+      return !this.hideHeadphones;
+   }
+
+   public void setOthersHeadphones(boolean on) {
+      this.hideHeadphones = !on;
       this.save();
    }
 

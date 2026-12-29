@@ -31,7 +31,7 @@ public final class HeadTest extends CallTest {
    }
 
    private void say(String what) {
-      this.ctx.runOnClient(mc -> System.out.println("[PHONETEST] HEAD " + what + " plugged " + Headphones.plugged() + " hold " + Headphones.hold() + " moving " + Headphones.moving() + " fps " + mc.getFps()));
+      this.ctx.runOnClient(mc -> System.out.println("[PHONETEST] HEAD " + what + " plugged " + Headphones.plugged() + " hold " + Headphones.carry() + " moving " + Headphones.moving() + " fps " + mc.getFps()));
    }
 
    @Override

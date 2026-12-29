@@ -358,3 +358,117 @@ test('on a poor line the picture gets smaller, but goes on moving', async () => 
   await settle();
   assert.equal(p.degradationPreference, 'maintain-framerate');
 });
+
+// ------------------------------------------------------------ friends
+
+/** The page as the game starts it since 0.9: it says who is known. */
+function shy(...friends) {
+  const w = page();
+  w.pp.start({ id: 'me', iceServers: ['stun'], friends });
+  w.peer.options = { config: { iceServers: ['stun'] } };
+  const main = w.peer;
+  const connect = w.peer.connect.bind(w.peer);
+  w.asked = [];
+  w.peer.connect = (id, o) => { w.asked.push({ id, o, config: main.options.config }); return connect(id); };
+  w.come = (id, metadata) => {
+    const c = new Conn(id, new Pc(sdp('ME'), sdp('THEM')));
+    c.metadata = metadata;
+    c.closed = 0;
+    c.close = () => { c.closed++; };
+    w.peer.emit('connection', c);
+    return c;
+  };
+  return w;
+}
+
+test('a stranger gets no connection, and so no address of ours', () => {
+  const w = shy('friend');
+  const c = w.come('mallory');
+  assert.equal(c.closed, 1);
+  assert.deepEqual(w.told('stranger').map((m) => m.peer), ['mallory']);
+  c.open = true;
+  c.emit('open');
+  assert.equal(w.told('open').length, 0);
+});
+
+test('a friend does', () => {
+  const w = shy('friend');
+  const c = w.come('friend');
+  c.open = true;
+  c.emit('open');
+  assert.equal(c.closed, 0);
+  assert.equal(w.told('open').length, 1);
+  assert.equal(w.told('stranger').length, 0);
+});
+
+test('a stranger who calls is not called back', () => {
+  const w = shy('friend');
+  const mc = new Media('mallory');
+  w.peer.emit('call', mc);
+  assert.equal(mc.closed, true);
+  assert.equal(w.dialed.length, 0);
+  assert.equal(w.told('incoming').length, 0);
+  assert.deepEqual(w.told('stranger').map((m) => m.peer), ['mallory']);
+});
+
+test('who has been removed is a stranger from then on, who was added is not', () => {
+  const w = shy('friend');
+  w.pp.know(['other']);
+  assert.equal(w.come('friend').closed, 1);
+  assert.equal(w.come('other').closed, 0);
+});
+
+test('a note is taken from anybody, and the connection it came with is not answered', () => {
+  const w = shy();
+  const c = w.come('ann', { friend: '{"w":"ask"}' });
+  assert.equal(c.closed, 1);
+  assert.deepEqual(w.told('friend').map((m) => [m.peer, m.note]), [['ann', '{"w":"ask"}']]);
+  assert.equal(w.told('stranger').length, 0);
+  w.come('ann', { friend: 'x'.repeat(20000) });
+  w.come('ann', { friend: { w: 'ask' } });
+  assert.equal(w.told('friend').length, 1);
+});
+
+test('our own note goes out without an address, and later connections have theirs', () => {
+  const w = shy();
+  w.pp.friendNote('bob', 'hello');
+  assert.equal(w.asked[0].o.metadata.friend, 'hello');
+  assert.equal(w.asked[0].config.iceTransportPolicy, 'relay');
+  assert.equal(w.asked[0].config.iceServers.length, 0);
+  assert.deepEqual(w.peer.options.config, { iceServers: ['stun'] });
+});
+
+test('a connection that failed does not take the phone off the network', () => {
+  const w = shy();
+  w.peer.emit('open');
+  const before = w.peer;
+  w.peer.emit('error', { type: 'webrtc' });
+  assert.equal(w.told('status').at(-1).s, 'online');
+  assert.equal(w.peer, before);
+});
+
+test('asked under the id of a server, the phone says by a note where it is', () => {
+  const w = shy();
+  const main = w.peer;
+  w.pp.alias('shown', { k: 'moved', id: 'me' });
+  const alias = w.peer;
+  const c = new Conn('ann', new Pc());
+  c.metadata = { friend: '{"w":"ask","n":"n1"}' };
+  let closed = 0;
+  c.close = () => { closed++; };
+  alias.emit('connection', c);
+  assert.equal(closed, 1);
+  assert.notEqual(alias, main);
+  assert.equal(w.asked[0].id, 'ann');
+  assert.deepEqual(JSON.parse(w.asked[0].o.metadata.friend), { w: 'moved', re: 'n1', d: { k: 'moved', id: 'me' } });
+});
+
+test('strangers may come by way of a server, which hides the address: the game decides', () => {
+  const w = shy();
+  w.pp.relay(true);
+  w.pp.relayUp('ann');
+  assert.deepEqual(w.told('open').map((m) => [m.peer, m.relay]), [['ann', true]]);
+  const mc = new Media('ann');
+  w.peer.emit('call', mc);
+  assert.equal(w.told('incoming').length, 0);
+});

@@ -48,7 +48,10 @@ public final class PhoneBrowser {
    private static final long CLOSE_AFTER_SECONDS = 300L;
 
    private final PageKeeper keeper = new PageKeeper(CLOSE_AFTER_SECONDS, this::open, away -> {
-   });
+   }, this::closing);
+   private final java.util.Queue<News> news = new java.util.concurrent.ConcurrentLinkedQueue<>();
+   private final Downloads downloads = new Downloads(this::tell);
+   private final PagePictures pictures = new PagePictures(this::tell);
    private List<BrowserTab> tabs;
    private int now;
    private List<Visit> visits;
@@ -61,10 +64,37 @@ public final class PhoneBrowser {
    private int height = 588;
    private double scale = 512.0 / 360.0;
    private List<Bookmark> bookmarks;
-   private volatile String news;
    private volatile boolean clearing;
 
    private PhoneBrowser() {
+      this.keeper.neededWhile(() -> !this.downloads.running().isEmpty());
+   }
+
+   /** Something to tell the player. {@code about}: a site or a file; empty for the browser itself. */
+   public record News(String about, String text) {
+   }
+
+   private void tell(String about, String text) {
+      if (this.news.size() < 6) {
+         this.news.add(new News(about, text));
+      }
+   }
+
+   /** Files that sites give. */
+   public Downloads downloads() {
+      return this.downloads;
+   }
+
+   /** What a finger is held on. */
+   public PagePictures pictures() {
+      return this.pictures;
+   }
+
+   private void closing() {
+      PhonePage page = this.keeper.page();
+      if (page != null) {
+         this.downloads.lost(page);
+      }
    }
 
    public static PhoneBrowser get() {
@@ -78,25 +108,46 @@ public final class PhoneBrowser {
    }
 
    private PhonePage open() {
-      PhonePage page = new PhonePage(new PhonePage.Setup("browser", dir(), this.width, this.height, this.scale, FPS, this.url(), "", STORE, true));
+      PhonePage page = new PhonePage(new PhonePage.Setup("browser", dir(), this.width, this.height, this.scale, FPS, this.url(), "", STORE, true, true));
       page.onMessage(o -> this.onMessage(page, o));
       return page;
    }
 
    private void onMessage(PhonePage page, JsonObject o) {
       switch (HostIn.text(o, "k")) {
-         case "alert" -> this.news = HostIn.text(o, "text");
-         case "download" -> this.news = "Files can't be downloaded on the phone.";
+         case "alert" -> this.tell(hostOf(page.url()), HostIn.text(o, "text"));
+         case "held", "picture" -> this.pictures.onMessage(o);
+         case "download" -> {
+            String url = HostIn.text(o, "url");
+            if (o.has("id")) {
+               this.downloads.offer(HostIn.text(o, "name"), sourceOf(url, page.url()), (long)HostIn.number(o, "size"), new Downloads.FromPage(page, (long)HostIn.number(o, "id")));
+            } else {
+               this.downloads.fetch(url, page.url(), PhonePage.agent());
+            }
+         }
+         case "downloading", "downloaded" -> {
+            Downloads.Item item = this.downloads.of(page, (long)HostIn.number(o, "id"));
+            if (item != null && HostIn.text(o, "k").equals("downloading")) {
+               this.downloads.progress(item, (long)HostIn.number(o, "got"), (long)HostIn.number(o, "size"));
+            } else if (item != null) {
+               // Reading a picture for the photos takes a while.
+               Thread.ofPlatform().daemon(true).name("ossphone-download").start(() -> this.downloads.done(item, HostIn.flag(o, "ok")));
+            }
+         }
+         case "gone" -> this.downloads.lost(page);
          default -> {
          }
       }
    }
 
+   /** Whose file it is. What a page made itself comes from that page. */
+   private static String sourceOf(String url, String page) {
+      return hostOf(WebFetch.can(url) ? url : url.startsWith("blob:") && WebFetch.can(url.substring(5)) ? url.substring(5) : page);
+   }
+
    /** Something to tell the player, once; or null. */
-   public String takeNews() {
-      String n = this.news;
-      this.news = null;
-      return n;
+   public News takeNews() {
+      return this.news.poll();
    }
 
    // ------------------------------------------------------------------ the page
@@ -491,7 +542,7 @@ public final class PhoneBrowser {
                Thread.sleep(500L);
             }
 
-            this.news = Files.exists(dir) ? "Some website data could not be removed." : "Website data removed.";
+            this.tell("", Files.exists(dir) ? "Some website data could not be removed." : "Website data removed.");
          } catch (InterruptedException | IOException | RuntimeException e) {
             LOGGER.warn("Could not remove the browser's data", e);
          } finally {

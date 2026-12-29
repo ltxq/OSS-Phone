@@ -770,7 +770,7 @@ public final class PoolApp implements PhoneApp {
       Ui.text(g, os.fonts.bold(38.0F), Color.WHITE, Lang.f("{} with a friend", Lang.t(this.mode().label)), LEFT + 36.0F, 88.0F);
       Comms comms = Comms.get();
       CommsStore store = comms.store();
-      List<CommsStore.Contact> all = store == null ? List.of() : store.contacts();
+      List<CommsStore.Contact> all = store == null ? List.of() : store.friends();
       if (all.isEmpty()) {
          Ui.text(g, os.fonts.regular(23.0F), FAINT, "Friends you add in Contacts or Air show here.", LEFT, 190.0F);
          return;

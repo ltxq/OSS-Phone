@@ -56,13 +56,35 @@
       clearTimeout(timer);
       // Whoever is connected stays so: only new ones need the signaling server.
       timer = setTimeout(() => { if (p !== peer) return; if (p.destroyed) connect(); else p.reconnect(); }, wait);
-      wait = Math.min(60000, wait * 2);
+      // Not longer: as long as we wait, the app looks for a game that is not there.
+      wait = Math.min(15000, wait * 2);
     };
     p.on('open', () => { wait = 2000; toGame({ s: 'net', on: true }); });
     p.on('connection', greet);
     p.on('disconnected', () => { toGame({ s: 'net', on: false }); again(); });
     p.on('error', (e) => { log((e && e.type) || e); if (p.destroyed) again(); });
   }
+
+  /**
+   * To the signaling server once more, at once. After this computer slept or changed its network the old line there is dead,
+   * but nobody says so for up to minutes; until then the app finds nobody. Whoever is connected stays so.
+   */
+  function renew(why) {
+    if (!peer || !cfg) return;
+    log('to the server once more: ' + why);
+    wait = 500;
+    if (peer.destroyed) connect();
+    else if (!peer.disconnected) peer.disconnect(); // which tells 'disconnected': it goes on there
+    else { clearTimeout(timer); peer.reconnect(); }
+  }
+  window.addEventListener('online', () => renew('the network is back'));
+  let ticked = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    const slept = now - ticked > 30000;
+    ticked = now;
+    if (slept) renew('the computer slept');
+  }, 5000);
 
   /**
    * The app wants to call by itself, but finds no way through to this computer to say so. So it says it by way of the
@@ -308,6 +330,7 @@
       case 'key': toGame({ s: 'key', k: String(d.k) }); break;
       case 'dial': if (callNow.s === 'idle') toGame({ s: 'dial', id: String(d.id), video: !!d.video }); break;
       case 'hangup': toGame({ s: 'hangup' }); break;
+      case 'friends': toGame({ s: 'friends' }); break;
       case 'line':
         if (d.on) me.conn.send({ t: 'line', on: callNow.s === 'idle' && window.pp.handOver(true) });
         else window.pp.handOver(false);
@@ -442,6 +465,8 @@
     },
     /** What the app needs to call without the game; empty: it may not, and forgets what it had. */
     calls(o) { if (app) app.conn.send({ t: 'calls', c: o.key ? o : null }); },
+    /** Which friends are online: { their name on the network: true or false }. */
+    there(o) { if (app) app.conn.send({ t: 'there', c: o }); },
     mirror(to) { mirror(to); },
     /** Back was pressed where there is nothing to go back from. */
     home() { if (app) app.conn.send({ t: 'home' }); },

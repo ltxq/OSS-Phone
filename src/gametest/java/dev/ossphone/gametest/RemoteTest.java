@@ -320,6 +320,8 @@ public class RemoteTest extends CallTest {
          WebEngine engine = (WebEngine)field(Comms.class, Comms.get(), "engine");
          LocalHttp http = (LocalHttp)field(Comms.class, Comms.get(), "http");
          UUID me = (UUID)field(Comms.class, Comms.get(), "me");
+         // Nobody else gets through.
+         Comms.get().store().ensure(this.other, "Alex");
          this.tester = engine.createPage(new WebPage.Options("tester", 700, 900, 1.0, WebPage.Format.JPEG, 10, "", http.url("tester.html")));
          this.tester.setFrameRate(1);
          this.tester.eval("window.__dsSend=undefined;setTimeout(()=>{$('me').value='" + this.other + "';$('them').value='" + me + "';$('name').value='Alex';$('tone').checked=true;$('start').click();},1500)");

@@ -4,7 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ossphone.air.Air;
 import dev.ossphone.comms.Comms;
+import dev.ossphone.headphones.HeadLook;
 import dev.ossphone.headphones.Headphones;
+import dev.ossphone.headphones.Wearer;
 import dev.ossphone.mc.Mc;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -12,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -27,7 +30,7 @@ import net.minecraft.world.entity.Pose;
 /**
  * The phone in the hand of a player's body: other players whose phone told ours (see {@link Air}), and this player in
  * the views from outside. A simple body of its own, since the one in the first person has 50,000 corners. What is on
- * the screen stays private: others see it lit, no more.
+ * the screen stays private: others see it lit, no more, unless it is held out to them ({@link Showing}).
  */
 //? if >=1.21.2 {
 public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel> {
@@ -46,12 +49,56 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
    private static final int FULL_BRIGHT = 15728880;
    private static final double DETAIL = 16.0 * 16.0;
 
+   /** Held out: the arm nearly level, in front of the shoulder. */
+   private static final float OUT_PITCH = -1.4F;
+   private static final float OUT_YAW = -0.12F;
+   /** The whole phone is a little larger then, so that others can read it. */
+   private static final float OUT_SIZE = 1.3F;
+
    /** One player's phone on its way up or down. */
    private static final class Hand {
+      final Showing.Swing show = new Showing.Swing();
+      long shownAt;
+      /** How the arm is turned while it is held out, and how far the player looks up or down. */
+      float pitch;
+      float yaw;
+      float aim;
+
+      void show(boolean on) {
+         long now = Moves.now();
+         this.show.step(on, this.shownAt == 0L ? 0.0F : Math.min(0.1F, (now - this.shownAt) / 1.0E9F));
+         this.shownAt = now;
+      }
+
       Air.Held phone;
+      /** 0 put away, 1 up; evenly. */
       float up;
       long nanos;
+      /** The phone counted from the hand, while it is on its way. */
+      org.joml.Matrix4f rel;
+      HeadLook.Place place;
+      /** Their headphones, or null: with them the phone is always there, in the hand or on the clothes. */
+      Wearer wearer;
+      private String at;
+
+      void at(Air.Held phone) {
+         this.phone = phone;
+         String at = phone.at().isEmpty() ? phone.left() ? "left" : "right" : phone.at();
+         if (!at.equals(this.at)) {
+            this.at = at;
+            HeadLook.Place p = phone.at().isEmpty() ? null : HeadLook.Place.read(at);
+            if (p == null) {
+               p = new HeadLook.Place();
+               p.spot = phone.left() ? "left" : "right";
+            }
+
+            this.place = p;
+         }
+      }
    }
+
+   /** How far in the clothes the phone of somebody is who does not wear it on them. */
+   private static final float POCKET = 1.6F;
 
    private static final Map<UUID, Hand> HANDS = new HashMap<>();
    /** This player's, who keeps it on their clothes while they wear headphones. */
@@ -65,6 +112,15 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       super(parent);
    }
 
+   /** How long this player takes to get the phone out or put it back. */
+   public static float seconds() {
+      return Reach.seconds(Headphones.look().phone, dev.ossphone.OssConfig.get().leftHand());
+   }
+
+   private static boolean slim(AvatarRenderState state) {
+      return state.skin.model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
+   }
+
    /** The hand of the player being drawn, or null if there is no phone in it. Render thread. */
    private static Hand hand(AvatarRenderState state) {
       Minecraft mc = Minecraft.getInstance();
@@ -74,11 +130,15 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
 
       UUID who;
       Air.Held now;
+      Air.Worn worn = null;
       if (state.id == mc.player.getId()) {
          if (Headphones.worn()) {
             Headphones.step();
+            MINE.wearer = Headphones.me();
             MINE.phone = PhoneRenderer.inHand();
-            MINE.up = Headphones.hold();
+            MINE.place = Headphones.look().phone;
+            MINE.up = Headphones.carry();
+            MINE.show(MINE.phone.shown());
             return MINE;
          }
 
@@ -93,28 +153,52 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
 
          who = e.getUUID();
          now = air.heldBy(who);
+         worn = dev.ossphone.OssConfig.get().othersHeadphones() ? air.wornBy(who) : null;
       }
 
       Hand h = HANDS.get(who);
       if (h == null) {
-         if (now == null) {
+         if (now == null && worn == null) {
             return null;
          }
 
          h = new Hand();
-         h.nanos = System.nanoTime();
+         h.nanos = Moves.now();
+         h.up = worn != null && now != null ? 1.0F : 0.0F;
          HANDS.put(who, h);
       }
 
-      long nanos = System.nanoTime();
+      h.show(now != null && now.shown() && h.up >= 1.0F);
+      // It comes back before it is put away.
+      boolean out = now != null || h.phone != null && h.up >= 1.0F && h.show.out.at > 0.25F;
+      long nanos = Moves.now();
       float dt = (nanos - h.nanos) / 1.0E9F;
       h.nanos = nanos;
       if (now != null) {
-         h.phone = now;
+         h.at(now);
+      } else if (worn != null) {
+         h.at(worn.phone());
       }
 
-      h.up = Math.max(0.0F, Math.min(1.0F, h.up + (now != null ? dt : -dt) / 0.25F));
-      if (now == null && h.up <= 0.0F) {
+      if (worn != null) {
+         Wearer w = h.wearer == null ? new Wearer() : h.wearer;
+         if (w != h.wearer) {
+            w.carried(h.up);
+         }
+
+         h.wearer = w.hear(worn.head(), h.place) ? w : null;
+         if (h.wearer != null) {
+            w.slim = slim(state);
+            w.step(out, Reach.seconds(h.place, h.phone.left()), 0.88F);
+            h.up = w.carry();
+            return h;
+         }
+      } else {
+         h.wearer = null;
+      }
+
+      h.up = Math.max(0.0F, Math.min(1.0F, h.up + (out ? dt : -dt) / Reach.seconds(h.place, h.phone.left())));
+      if (!out && h.up <= 0.0F) {
          HANDS.remove(who);
          return null;
       }
@@ -122,12 +206,12 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       return h;
    }
 
-   private static float lerp(float t, float a, float b) {
+   static float lerp(float t, float a, float b) {
       return a + (b - a) * t;
    }
 
-   /** Raises the arm that holds the phone in front of the chest. */
-   public static void pose(PlayerModel model, AvatarRenderState state) {
+   /** Raises the arm that holds the phone in front of the chest. Also for what is worn over the player. */
+   public static void pose(HumanoidModel<?> model, AvatarRenderState state) {
       Hand h = hand(state);
       if (h == MINE && Headphones.fitting()) {
          // Looking straight ahead, so that both ears are easy to see.
@@ -138,14 +222,64 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       if (h != null) {
          boolean left = h.phone.left();
          ModelPart arm = left ? model.leftArm : model.rightArm;
-         float t = h == MINE ? h.up : h.up * h.up * (3.0F - 2.0F * h.up);
-         arm.xRot = lerp(t, arm.xRot, PITCH);
-         arm.yRot = lerp(t, arm.yRot, left ? -YAW : YAW);
-         arm.zRot = lerp(t, arm.zRot, 0.0F);
-         if (h == MINE) {
-            HeadRender.pose(model, state, left);
+         if (h.up >= 1.0F) {
+            arm.xRot = PITCH;
+            arm.yRot = left ? -YAW : YAW;
+            arm.zRot = 0.0F;
+            h.rel = h.show.rests() ? HeadRender.held(left, h.phone.sideways()) : out(h, arm, model, state, left);
+         } else if (h.up > 0.0F) {
+            h.rel = Reach.pose(model, state, h.place, left, h.phone.sideways(), slim(state), h.up, new org.joml.Quaternionf().rotationZYX(0.0F, left ? -YAW : YAW, PITCH), h.wearer != null ? 0.0F : POCKET);
+         }
+
+         if (h.wearer != null) {
+            HeadRender.pose(h.wearer, h.rel, model, state, left);
          }
       }
+   }
+
+   /** The arm goes out to the others, its shoulder ahead, and points where the player looks. */
+   private static org.joml.Matrix4f out(Hand h, ModelPart arm, HumanoidModel<?> model, AvatarRenderState state, boolean left) {
+      float side = left ? -1.0F : 1.0F;
+      float o = h.show.out.at;
+      float bow = h.show.bow();
+      h.aim = Math.max(-0.7F, Math.min(0.6F, model.head.xRot)) * 0.75F * Math.max(0.0F, Math.min(1.0F, o));
+      if (state.hasPose(Pose.STANDING) || state.hasPose(Pose.CROUCHING)) {
+         org.joml.Quaternionf by = new org.joml.Quaternionf().rotationZYX(0.0F, 0.2F * side * o, 0.07F * o);
+         Reach.bend(model.head, by, false);
+         Reach.bend(model.body, by, true);
+         Reach.bend(model.leftArm, by, true);
+         Reach.bend(model.rightArm, by, true);
+      }
+
+      // The head goes along a moment later: a small nod to whoever looks.
+      model.head.xRot += 0.07F * h.show.face.at;
+      float still = 0.012F * o * (float)Math.sin(Moves.now() / 1.0E9 * 1.7);
+      h.pitch = lerp(o, PITCH, OUT_PITCH) + 0.2F * bow + h.aim + still;
+      h.yaw = lerp(o, YAW, OUT_YAW + Math.max(-0.5F, Math.min(0.5F, model.head.yRot * side)) * 0.6F) + 0.12F * bow;
+      arm.xRot = h.pitch;
+      arm.yRot = h.yaw * side;
+      arm.zRot = 0.0F;
+      arm.z -= 1.4F * o;
+      return HeadRender.held(shown(h, left, h.phone.sideways()));
+   }
+
+   private static float size(Hand h) {
+      return h.show.rests() ? 1.0F : lerp(Math.max(0.0F, Math.min(1.1F, h.show.out.at)), 1.0F, OUT_SIZE);
+   }
+
+   /** The same as {@link #inHand} while it is held out: upright, and turned round to the others. */
+   private static org.joml.Matrix4f shown(Hand h, boolean left, boolean sideways) {
+      float side = left ? -1.0F : 1.0F;
+      float o = h.show.out.at;
+      float f = h.show.face.at;
+      float half = (sideways ? PhoneModel.WIDTH : PhoneModel.HEIGHT) * 0.5F * SCALE * size(h);
+      org.joml.Matrix4f m = new org.joml.Matrix4f().translation(-0.0625F * side, 0.6F, 0.0F)
+         .rotateX(-h.pitch + lerp(o, LEAN, 0.0F) + h.aim + 0.25F * h.show.bow())
+         .rotateY(lerp(o, -YAW * 0.5F, -h.yaw * 0.4F) * side)
+         .rotateZ((float)Math.PI + 0.12F * side * (o - f))
+         .rotateY((float)Math.PI * f * side);
+      m.translate(0.0F, half + Tune.get("hpy", 0.045F), Tune.get("hpz", 0.0F));
+      return sideways ? m.rotateZ(-(float)Math.PI / 2.0F) : m;
    }
 
    /** Where the phone lies in a hand, not yet made smaller. */
@@ -183,8 +317,8 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       }
 
       Hand h = hand(state);
-      if (h == MINE) {
-         HeadRender.submit(pose, queue, this.getParentModel(), state, h.phone.left(), light);
+      if (h != null && h.wearer != null) {
+         HeadRender.submit(h.wearer, h.rel, h == MINE, pose, queue, this.getParentModel(), state, h.phone.left(), light);
       }
 
       // A call shows what the phone sees, so never the phone.
@@ -201,8 +335,11 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       ScreenCanvas.white(Minecraft.getInstance());
       Air.Held phone = h.phone;
       float side = phone.left() ? -1.0F : 1.0F;
-      if (h == MINE && h.up < 1.0F) {
-         this.put(pose, queue, state, phone, light);
+      if (!Reach.inHand(h.place, phone.left(), h.up)) {
+         if (h.wearer != null || h.rel != null && !Reach.lies(h.place, phone.left(), h.up)) {
+            this.put(pose, queue, state, h, light);
+         }
+
          return;
       }
 
@@ -211,14 +348,15 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       Mc.toHand(this.getParentModel(), state, phone.left() ? HumanoidArm.LEFT : HumanoidArm.RIGHT, pose);
       org.joml.Matrix4f arm = new org.joml.Matrix4f(pose.last().pose());
       pose.pushPose();
-      pose.mulPose(inHand(new org.joml.Matrix4f(), phone.left(), phone.sideways()));
-      if (h == MINE) {
-         pose.translate(0.0F, 0.22F / 16.0F * Headphones.nudge(), 0.0F);
+      pose.mulPose(h.show.rests() || h.up < 1.0F ? inHand(new org.joml.Matrix4f(), phone.left(), phone.sideways()) : shown(h, phone.left(), phone.sideways()));
+      if (h.wearer != null) {
+         pose.translate(0.0F, 0.22F / 16.0F * h.wearer.nudge(), 0.0F);
       }
 
-      pose.scale(SCALE, SCALE, SCALE);
-      this.body(pose, queue, state, phone, light, 1.0F);
-      boolean slim = state.skin.model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
+      float size = SCALE * size(h);
+      pose.scale(size, size, size);
+      this.body(pose, queue, state, phone, light, 1.0F, h.show.face.at > 0.02F ? screen(state, me) : null);
+      boolean slim = slim(state);
       boolean close = !phone.look().isEmpty() && Wardrobe.close(queue, phone.look(), state, me, root, arm, new org.joml.Matrix4f(pose.last().pose()), side, slim, light);
       if (!close && !phone.look().isEmpty()) {
          Wardrobe.submit(pose, queue, phone.look(), phone.back(), light);
@@ -233,8 +371,22 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
       pose.popPose();
    }
 
-   /** @param lit how bright the screen is */
-   private void body(PoseStack pose, SubmitNodeCollector queue, AvatarRenderState state, Air.Held phone, int light, float lit) {
+   /** What is on a phone that is held out, or null if that is not known. */
+   private static net.minecraft.resources.Identifier screen(AvatarRenderState state, boolean me) {
+      if (me) {
+         return Showing.on() || Showing.turned() ? ScreenCanvas.TEXTURE : null;
+      }
+
+      Entity e = Minecraft.getInstance().level.getEntity(state.id);
+      Air air = Comms.get().air();
+      return e == null || air == null ? null : OtherScreens.of(e.getUUID(), air.screenOf(e.getUUID()));
+   }
+
+   /**
+    * @param lit how bright the screen is
+    * @param shows the picture on it, or null
+    */
+   private void body(PoseStack pose, SubmitNodeCollector queue, AvatarRenderState state, Air.Held phone, int light, float lit, net.minecraft.resources.Identifier shows) {
       boolean near = state.distanceToCameraSq < DETAIL;
       queue.submitCustomGeometry(pose, RenderTypes.entityCutout(ScreenCanvas.WHITE), (entry, vc) -> {
          for (Quad q : BODY) {
@@ -243,6 +395,15 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
             }
          }
       });
+      if (shows != null) {
+         queue.submitCustomGeometry(pose, RenderTypes.text(shows), (entry, vc) -> {
+            for (Quad q : SCREEN) {
+               q.picture(vc, entry);
+            }
+         });
+         return;
+      }
+
       int shade = Math.round(255.0F * lit);
       queue.submitCustomGeometry(pose, RenderTypes.text(ScreenCanvas.WHITE), (entry, vc) -> {
          for (Quad q : SCREEN) {
@@ -252,10 +413,12 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
    }
 
    /** On the clothes, or on its way to or from there. A strap would only be in the way of the cord. */
-   private void put(PoseStack pose, SubmitNodeCollector queue, AvatarRenderState state, Air.Held phone, int light) {
+   private void put(PoseStack pose, SubmitNodeCollector queue, AvatarRenderState state, Hand h, int light) {
+      Air.Held phone = h.phone;
+      float grown = Reach.grown(h.place, phone.left(), h.up);
       pose.pushPose();
-      pose.mulPose(HeadRender.phone(this.getParentModel(), state, phone.left()));
-      this.body(pose, queue, state, phone, light, Math.max(MINE.up, Headphones.playing() ? 0.8F : 0.06F));
+      pose.mulPose(h.wearer != null ? HeadRender.phone(h.wearer, h.rel, this.getParentModel(), state, phone.left()) : HeadRender.phone(this.getParentModel(), phone.left(), slim(state), h.rel, grown));
+      this.body(pose, queue, state, phone, light, Math.max(grown, h.wearer != null && h.wearer.playing() ? 0.8F : 0.06F), null);
       if (!phone.look().isEmpty()) {
          Wardrobe.submit(pose, queue, phone.look(), phone.back(), light);
       }
@@ -267,6 +430,17 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
 
    /** Four corners (millimetres, x right, y up, z out of the screen), going round to the left as seen from outside. */
    private record Quad(PhoneModel.Part part, boolean fine, float[] p, float nx, float ny, float nz) {
+      void picture(VertexConsumer vc, PoseStack.Pose entry) {
+         for (int i = 0; i < 12; i += 3) {
+            vc.addVertex(entry, this.p[i], this.p[i + 1], this.p[i + 2])
+               .setColor(-1)
+               .setUv(0.5F + this.p[i] / LIT_W, 0.5F - this.p[i + 1] / LIT_H)
+               .setOverlay(OverlayTexture.NO_OVERLAY)
+               .setLight(FULL_BRIGHT)
+               .setNormal(entry, this.nx, this.ny, this.nz);
+         }
+      }
+
       void draw(VertexConsumer vc, PoseStack.Pose entry, int color, int light) {
          for (int i = 0; i < 12; i += 3) {
             vc.addVertex(entry, this.p[i], this.p[i + 1], this.p[i + 2])
@@ -278,6 +452,10 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
          }
       }
    }
+
+   /** The lit part of the screen, in millimetres. */
+   private static final float LIT_W = PhoneModel.WIDTH - 8.0F;
+   private static final float LIT_H = PhoneModel.HEIGHT - 8.0F;
 
    /** A lit screen, from light blue at the top to rose. */
    private static int glow(float y, int bright) {

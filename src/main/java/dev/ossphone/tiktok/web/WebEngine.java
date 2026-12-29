@@ -87,6 +87,8 @@ public final class WebEngine implements AutoCloseable {
 		timer.scheduleWithFixedDelay(this::tick, 1000, 1000, TimeUnit.MILLISECONDS);
 	}
 
+	private volatile Consumer<String> downloadListener;
+
 	public Status status() {
 		return status;
 	}
@@ -176,6 +178,11 @@ public final class WebEngine implements AutoCloseable {
 
 	public void finishSignIn() {
 		finishRequested = true;
+	}
+
+	/** Gets the address of a file that a page wanted to give. It is refused all the same. */
+	public void onDownload(Consumer<String> l) {
+		downloadListener = l;
 	}
 
 	/** Listeners run on the engine's callback thread. */
@@ -349,6 +356,7 @@ public final class WebEngine implements AutoCloseable {
 			c.send(null, "Target.setDiscoverTargets", discover).thenRun(listener::discovered);
 			JsonObject downloads = new JsonObject();
 			downloads.addProperty("behavior", "deny");
+			downloads.addProperty("eventsEnabled", true);
 			c.post(null, "Browser.setDownloadBehavior", downloads);
 			success = true;
 			if (c.isClosed()) {
@@ -743,6 +751,12 @@ public final class WebEngine implements AutoCloseable {
 						if (page.ownsTarget(target)) {
 							page.onTargetCrashed();
 						}
+					}
+				}
+				case "Browser.downloadWillBegin" -> {
+					Consumer<String> told = downloadListener;
+					if (told != null) {
+						callbacks.execute(() -> told.accept(CdpMessages.string(params, "url")));
 					}
 				}
 				case "Target.targetCreated" -> windowOpened(CdpMessages.object(params, "targetInfo"));

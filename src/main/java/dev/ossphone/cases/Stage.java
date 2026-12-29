@@ -414,6 +414,11 @@ public final class Stage {
          return;
       }
 
+      if (this.strap.stiff != look.stiff) {
+         this.strap.stiff = look.stiff;
+         this.strap.wake();
+      }
+
       boolean wear = look.worn && arm != null;
       // The look of a dress never changes: while nothing else did either, there is no need to write it all down.
       int way = !wear ? 0 : 1 | (this.flipped ? 2 : 0) | (this.r[4] > 0.7 ? 4 : 0) | (arm.y[0] > 0.0 ? 8 : 0) | (arm.wide < arm.half * 0.9 ? 16 : 0);

@@ -41,9 +41,12 @@ public final class PhoneCallApp implements PhoneApp {
    private enum Field { NONE, ADD, TURN_URL, TURN_USER, TURN_PASS }
 
    private final Hits hits = new Hits();
+   private final GroupsPage groups = new GroupsPage(this.hits);
    private int tab;
    private UUID detail;
    private boolean adding;
+   /** The page with those who want to be friends. */
+   private boolean asking;
    private Field field = Field.NONE;
    private String buffer = "";
    private String turnUrl;
@@ -86,6 +89,11 @@ public final class PhoneCallApp implements PhoneApp {
          return;
       }
 
+      if (this.asking) {
+         this.requests(g, os, store);
+         return;
+      }
+
       if (this.contactsOnly) {
          this.contacts(g, os, store);
          return;
@@ -94,10 +102,97 @@ public final class PhoneCallApp implements PhoneApp {
       switch (this.tab) {
          case 0 -> this.recents(g, os, store);
          case 1 -> this.contacts(g, os, store);
+         case 2 -> {
+            this.groups.render(g, os, store);
+            if (this.groups.deep()) {
+               return;
+            }
+         }
          default -> this.network(g, os);
       }
 
-      Ui.tabBar(g, os, new String[]{"Recents", "Contacts", "Network"}, new Icons.Glyph[]{Icons.CLOCK_SMALL, Icons.PERSON, Icons.GLOBE}, this.tab, ACCENT, false);
+      Ui.tabBar(g, os, new String[]{"Recents", "Contacts", "Groups", "Network"}, new Icons.Glyph[]{Icons.CLOCK_SMALL, Icons.PERSON, Icons.BUBBLE, Icons.GLOBE}, this.tab, ACCENT, false);
+      int n = store.requests().size();
+      if (n > 0) {
+         count(g, os, PhoneOS.W * 0.375F + 20.0F, 976.0F, n);
+      }
+
+      int asked = comms().groupInvitations();
+      if (asked > 0) {
+         count(g, os, PhoneOS.W * 0.625F + 20.0F, 976.0F, asked);
+      }
+   }
+
+   /** A red number. */
+   private static void count(Graphics2D g, PhoneOS os, float cx, float cy, int n) {
+      Font f = os.fonts.semibold(15.0F);
+      String s = String.valueOf(n);
+      float w = Math.max(24.0F, Ui.width(g, f, s) + 14.0F);
+      g.setColor(Ui.RED);
+      g.fill(Ui.round(cx - w * 0.5F, cy - 12.0F, w, 24.0F, 12.0F));
+      Ui.center(g, f, Color.WHITE, s, cx, cy + 5.5F);
+   }
+
+   private void requests(Graphics2D g, PhoneOS os, CommsStore store) {
+      List<CommsStore.Request> all = store.requests();
+      float row = 122.0F;
+      float y = LIST_TOP - this.scrollY;
+      for (CommsStore.Request r : all) {
+         if (y > PhoneOS.H) {
+            break;
+         }
+
+         if (y + row > LIST_TOP) {
+            UUID id = UUID.fromString(r.uuid);
+            avatar(g, os, r.name, Ui.MARGIN + 26, y + 36, 24);
+            Font nf = os.fonts.thaiBold(22.0F);
+            String name = Ui.fit(g, nf, r.name, PhoneOS.W - 200);
+            Ui.text(g, nf, Ui.LABEL, name, Ui.MARGIN + 64, y + 34);
+            if (r.account) {
+               badge(g, Ui.MARGIN + 78 + Ui.width(g, nf, name), y + 28, 18.0F);
+            }
+
+            Trust trust = r.account ? Trust.ACCOUNT : store.nameTaken(id, r.name) ? Trust.SAME_NAME : AccountProof.offline(id) ? Trust.OFFLINE : Trust.UNPROVEN;
+            Font sf = os.fonts.regular(17.0F);
+            Ui.text(g, sf, trust.color, Ui.fit(g, sf, trust.label, PhoneOS.W - Ui.MARGIN * 2 - 64), Ui.MARGIN + 64, y + 58);
+            Ui.right(g, sf, Ui.SECONDARY, when(r.at), PhoneOS.W - Ui.MARGIN, y + 34);
+            float w = (PhoneOS.W - Ui.MARGIN * 2 - 64 - 16) / 3.0F;
+            float x = Ui.MARGIN + 64;
+            this.choice(g, os, x, y + 70, w, "Accept", ACCENT, Color.WHITE, () -> comms().acceptFriend(id));
+            this.choice(g, os, x + w + 8, y + 70, w, "Decline", Ui.FILL, Ui.LABEL, () -> comms().declineFriend(id));
+            this.choice(g, os, x + (w + 8) * 2, y + 70, w, "Block", Ui.FILL, Ui.RED, () -> block(os, store, id));
+            g.setColor(Ui.SEPARATOR);
+            g.fillRect((int)Ui.MARGIN + 64, (int)(y + row - 1), PhoneOS.W - (int)Ui.MARGIN - 64, 1);
+         }
+
+         y += row;
+      }
+
+      if (all.isEmpty()) {
+         Ui.center(g, os.fonts.semibold(24.0F), Ui.LABEL, "No Requests", PhoneOS.W * 0.5F, 470.0F);
+      }
+
+      g.setColor(Ui.PAGE);
+      g.fillRect(0, 0, PhoneOS.W, (int)LIST_TOP - 10);
+      Ui.back(g, os, "Contacts", ACCENT);
+      this.hits.add(0, 66, 220, 58, this::leaveRequests);
+      Ui.largeTitle(g, os, "Friend Requests", 170.0F, Ui.LABEL);
+      Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, "Only friends can call and message you.", Ui.MARGIN + 2, 202.0F);
+   }
+
+   private void leaveRequests() {
+      this.asking = false;
+      this.scrollY = 0;
+   }
+
+   private void choice(Graphics2D g, PhoneOS os, float x, float y, float w, String label, Color fill, Color text, Runnable run) {
+      g.setColor(fill);
+      g.fill(Ui.round(x, y, w, 40, 12));
+      Font f = os.fonts.semibold(17.0F);
+      Ui.center(g, f, text, Ui.fit(g, f, label, w - 10), x + w / 2, y + 26);
+      if (y > LIST_TOP - 12) {
+         this.hits.add(x, y, w, 40, run);
+      }
    }
 
    // ------------------------------------------------------------ what can be done with somebody
@@ -119,8 +214,9 @@ public final class PhoneCallApp implements PhoneApp {
    private Menu contactMenu(PhoneOS os, CommsStore store, UUID id) {
       Menu m = new Menu();
       boolean known = store.contact(id) != null;
-      m.add("Call", Icons.HANDSET, () -> comms().call(id, false)).add("Video", Icons.VIDEO, () -> comms().call(id, true));
-      m.add(known, "Message", Icons.BUBBLE, () -> {
+      boolean friend = store.friend(id);
+      m.add(friend, "Call", Icons.HANDSET, () -> comms().call(id, false)).add(friend, "Video", Icons.VIDEO, () -> comms().call(id, true));
+      m.add(friend, "Message", Icons.BUBBLE, () -> {
          MessagesApp.openThread(id);
          os.openApp("messages");
       });
@@ -132,12 +228,12 @@ public final class PhoneCallApp implements PhoneApp {
    private void remove(PhoneOS os, CommsStore store, UUID id) {
       String name = store.name(id);
       this.detail = null;
-      os.undo(Lang.f("{} removed", name), store.remove(id));
+      os.undo(Lang.f("{} removed", name), comms().remove(id));
    }
 
    @Override
    public Menu menu(float x, float y, PhoneOS os) {
-      return this.detail == null && !this.contactsOnly && y > 958.0F ? null : this.hits.menu(x, y);
+      return this.detail == null && !this.contactsOnly && !this.inGroup() && y > 958.0F ? null : this.hits.menu(x, y);
    }
 
    // ------------------------------------------------------------ pieces
@@ -245,6 +341,11 @@ public final class PhoneCallApp implements PhoneApp {
       g.fillRect(0, 0, PhoneOS.W, (int)LIST_TOP - 10);
       Ui.largeTitle(g, os, title, 162.0F, Ui.LABEL);
       netLine(g, os, Ui.MARGIN + 2, 202.0F);
+      notice(g, os);
+   }
+
+   /** What there is to say about the last call, over the list. */
+   static void notice(Graphics2D g, PhoneOS os) {
       String notice = comms().notice();
       if (notice != null) {
          Font f = os.fonts.regular(17.0F);
@@ -265,10 +366,10 @@ public final class PhoneCallApp implements PhoneApp {
 
          if (y + CALL_ROW > LIST_TOP) {
             UUID id = UUID.fromString(c.uuid);
-            String name = store.name(id);
+            String name = c.group != null && c.groupName != null ? c.groupName : store.name(id);
             Font nf = os.fonts.thaiBold(22.0F);
             Ui.text(g, nf, c.missed ? Ui.RED : Ui.LABEL, Ui.fit(g, nf, name, PhoneOS.W - 200), Ui.MARGIN + 30, y + 34);
-            String sub = (c.video ? Lang.t("Video") + " · " : "") + Lang.t(c.out ? "Outgoing" : (c.missed ? "Missed" : "Incoming")) + (c.seconds > 0 ? String.format(" · %d:%02d", c.seconds / 60, c.seconds % 60) : "");
+            String sub = (c.group != null ? Lang.t("Group") + " · " : c.video ? Lang.t("Video") + " · " : "") + Lang.t(c.out ? "Outgoing" : (c.missed ? "Missed" : "Incoming")) + (c.seconds > 0 ? String.format(" · %d:%02d", c.seconds / 60, c.seconds % 60) : "");
             Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, sub, Ui.MARGIN + 30, y + 60);
             if (c.out || c.video) {
                (c.video ? Icons.VIDEO : Icons.HANDSET).draw(g, Ui.MARGIN + 10, y + 30, 16.0F, Ui.SECONDARY);
@@ -278,8 +379,14 @@ public final class PhoneCallApp implements PhoneApp {
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)Ui.MARGIN + 30, (int)(y + CALL_ROW - 1), PhoneOS.W - (int)Ui.MARGIN - 30, 1);
             boolean video = c.video;
-            this.hits.add(0, Math.max(y, LIST_TOP), PhoneOS.W, CALL_ROW, () -> comms().call(id, video));
-            this.hits.hold(0, Math.max(y, LIST_TOP), PhoneOS.W, CALL_ROW, () -> this.contactMenu(os, store, id).red("Delete Call", Icons.TRASH, () -> os.undo("Call deleted", store.forget(List.of(c)))));
+            this.hits.add(0, Math.max(y, LIST_TOP), PhoneOS.W, CALL_ROW, () -> {
+               if (c.group == null) {
+                  comms().call(id, video);
+               } else {
+                  comms().callGroup(c.group);
+               }
+            });
+            this.hits.hold(0, Math.max(y, LIST_TOP), PhoneOS.W, CALL_ROW, () -> (c.group == null ? this.contactMenu(os, store, id) : GroupsPage.menu(c.group)).red("Delete Call", Icons.TRASH, () -> os.undo("Call deleted", store.forget(List.of(c)))));
          }
 
          y += CALL_ROW;
@@ -303,6 +410,27 @@ public final class PhoneCallApp implements PhoneApp {
          y = this.addPanel(g, os, store, y);
       }
 
+      int waiting = store.requests().size();
+      if (waiting > 0) {
+         if (y + CALL_ROW > LIST_TOP) {
+            g.setColor(ACCENT);
+            g.fill(new Ellipse2D.Float(Ui.MARGIN + 2, y + CALL_ROW / 2 - 24, 48, 48));
+            Icons.PERSON.draw(g, Ui.MARGIN + 26, y + CALL_ROW / 2, 26.0F, Color.WHITE);
+            Ui.text(g, os.fonts.semibold(22.0F), Ui.LABEL, "Friend Requests", Ui.MARGIN + 64, y + 46);
+            count(g, os, PhoneOS.W - Ui.MARGIN - 20, y + CALL_ROW / 2, waiting);
+            this.hits.add(0, Math.max(y, LIST_TOP), PhoneOS.W, CALL_ROW, () -> {
+               this.asking = true;
+               this.adding = false;
+               this.field = Field.NONE;
+               this.scrollY = 0;
+            });
+            g.setColor(Ui.SEPARATOR);
+            g.fillRect((int)Ui.MARGIN + 64, (int)(y + CALL_ROW - 1), PhoneOS.W - (int)Ui.MARGIN - 64, 1);
+         }
+
+         y += CALL_ROW;
+      }
+
       List<CommsStore.Contact> all = store.contacts();
       comms().showing(all.stream().map(c -> UUID.fromString(c.uuid)).toList());
       for (CommsStore.Contact c : all) {
@@ -323,8 +451,14 @@ public final class PhoneCallApp implements PhoneApp {
 
             boolean live = trust == Trust.ACCOUNT && comms().verified(id);
             Font sf = os.fonts.regular(17.0F);
-            Ui.text(g, sf, blocked ? Ui.RED : live ? Ui.GREEN : trust.color, Ui.fit(g, sf, blocked ? "Blocked" : (c.nick != null ? c.name + " \u00b7 " : "") + (live ? "Connected" : trust.label), PhoneOS.W - 180), Ui.MARGIN + 64, y + 60);
-            Icons.HANDSET.draw(g, PhoneOS.W - Ui.MARGIN - 20, y + CALL_ROW / 2, 26.0F, ACCENT);
+            boolean friend = c.isFriend();
+            Ui.text(g, sf, blocked ? Ui.RED : live ? Ui.GREEN : friend ? trust.color : Ui.SECONDARY, Ui.fit(g, sf, blocked ? "Blocked" : !friend ? "Request sent" : (c.nick != null ? c.name + " \u00b7 " : "") + Lang.t(live ? "Connected" : trust.label), PhoneOS.W - 180), Ui.MARGIN + 64, y + 60);
+            if (friend) {
+               Icons.HANDSET.draw(g, PhoneOS.W - Ui.MARGIN - 20, y + CALL_ROW / 2, 26.0F, ACCENT);
+            } else {
+               Icons.CLOCK_SMALL.draw(g, PhoneOS.W - Ui.MARGIN - 20, y + CALL_ROW / 2, 22.0F, Ui.SECONDARY);
+            }
+
             this.hits.add(0, Math.max(y, LIST_TOP), PhoneOS.W - 90, CALL_ROW, () -> {
                this.detail = id;
                comms().reach(id);
@@ -349,7 +483,7 @@ public final class PhoneCallApp implements PhoneApp {
          }
       }
 
-      if (all.isEmpty() && !this.adding && store.blocked().isEmpty()) {
+      if (all.isEmpty() && !this.adding && waiting == 0 && store.blocked().isEmpty()) {
          Ui.center(g, os.fonts.semibold(24.0F), Ui.LABEL, "No Contacts", PhoneOS.W * 0.5F, 470.0F);
          Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Click + to add a player by name.", PhoneOS.W * 0.5F, 502.0F);
       }
@@ -399,12 +533,11 @@ public final class PhoneCallApp implements PhoneApp {
             }
 
             if (known) {
-               Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Added", PhoneOS.W - Ui.MARGIN, y + 34);
+               Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, store.friend(id) ? "Friend" : "Request sent", PhoneOS.W - Ui.MARGIN, y + 34);
             } else {
                Icons.PLUS.draw(g, PhoneOS.W - Ui.MARGIN - 14, y + 28, 22.0F, ACCENT);
                this.hits.add(0, y, PhoneOS.W, 52, () -> {
-                  comms().addByName(name, r -> {});
-                  this.addStatus = Lang.f("Added {}", name);
+                  comms().addByName(name, this::added);
                });
             }
 
@@ -425,10 +558,19 @@ public final class PhoneCallApp implements PhoneApp {
 
       this.addStatus = Lang.f("Looking up {}…", name);
       comms().addByName(name, found -> {
-         this.addStatus = found == null ? Lang.f("No Minecraft player called {}", name) : Lang.f("Added {}", found);
-         this.hits.bump();
+         if (found == null) {
+            this.addStatus = Lang.f("No Minecraft player called {}", name);
+            this.hits.bump();
+         } else {
+            this.added(found);
+         }
       });
       this.buffer = "";
+   }
+
+   private void added(Comms.Added who) {
+      this.addStatus = who == null ? null : who.friend() ? Lang.f("{} is your friend", who.name()) : Lang.f("Request sent to {}", who.name());
+      this.hits.bump();
    }
 
    private void textField(Graphics2D g, PhoneOS os, float x, float y, float w, String value, String placeholder, boolean focused, boolean secret) {
@@ -475,15 +617,23 @@ public final class PhoneCallApp implements PhoneApp {
       Ui.center(g, big, Ui.LABEL, Ui.fit(g, big, c.shown(), PhoneOS.W - 40), PhoneOS.W / 2.0F, 356);
       boolean blocked = store.blocked(id);
       boolean live = comms().verified(id);
-      Ui.center(g, os.fonts.regular(18.0F), blocked ? Ui.RED : live ? Ui.GREEN : Ui.SECONDARY, (c.nick != null ? c.name + " \u00b7 " : "") + (blocked ? "Blocked" : live ? "Connected" : "Not connected right now"), PhoneOS.W / 2.0F, 388);
-      // Call and Message.
-      float bw = (PhoneOS.W - Ui.MARGIN * 4) / 3;
-      this.action(g, os, Ui.MARGIN, 420, bw, Icons.HANDSET, "Call", () -> comms().call(id, false));
-      this.action(g, os, Ui.MARGIN * 2 + bw, 420, bw, Icons.VIDEO, "Video", () -> comms().call(id, true));
-      this.action(g, os, Ui.MARGIN * 3 + bw * 2, 420, bw, Icons.BUBBLE, "Message", () -> {
-         MessagesApp.openThread(id);
-         os.openApp("messages");
-      });
+      Ui.center(g, os.fonts.regular(18.0F), blocked ? Ui.RED : live ? Ui.GREEN : Ui.SECONDARY, (c.nick != null ? c.name + " \u00b7 " : "") + Lang.t(blocked ? "Blocked" : !c.isFriend() ? "Request sent" : live ? "Connected" : "Not connected right now"), PhoneOS.W / 2.0F, 388);
+      if (c.isFriend()) {
+         // Call and Message.
+         float bw = (PhoneOS.W - Ui.MARGIN * 4) / 3;
+         this.action(g, os, Ui.MARGIN, 420, bw, Icons.HANDSET, "Call", () -> comms().call(id, false));
+         this.action(g, os, Ui.MARGIN * 2 + bw, 420, bw, Icons.VIDEO, "Video", () -> comms().call(id, true));
+         this.action(g, os, Ui.MARGIN * 3 + bw * 2, 420, bw, Icons.BUBBLE, "Message", () -> {
+            MessagesApp.openThread(id);
+            os.openApp("messages");
+         });
+      } else {
+         Ui.card(g, 420, 96, Ui.GROUPED_BG);
+         Font wf = os.fonts.regular(17.0F);
+         Ui.center(g, wf, Ui.LABEL, Ui.fit(g, wf, Lang.f("Waiting for {} to accept your request", c.shown()), PhoneOS.W - Ui.INSET * 2 - 24), PhoneOS.W / 2.0F, 462);
+         Ui.center(g, os.fonts.regular(15.0F), Ui.SECONDARY, "You can call and message after that.", PhoneOS.W / 2.0F, 490);
+      }
+
       float y = 560;
       if (c.newKey != null) {
          Ui.card(g, y, 150, new Color(255, 59, 48, 30));
@@ -586,7 +736,7 @@ public final class PhoneCallApp implements PhoneApp {
          Ui.card(g, 716, 104, Ui.GROUPED_BG);
          Ui.text(g, os.fonts.regular(20.0F), Ui.LABEL, "Verified Accounts Only", Ui.INSET + 18, 750);
          Ui.text(g, hf, Ui.SECONDARY, "Strangers without a real Minecraft account can't", Ui.INSET + 18, 778);
-         Ui.text(g, hf, Ui.SECONDARY, "call or message you. Your contacts always can.", Ui.INSET + 18, 798);
+         Ui.text(g, hf, Ui.SECONDARY, "ask to be your friend.", Ui.INSET + 18, 798);
          Ui.toggle(g, PhoneOS.W - Ui.INSET - 84, 726, cfg.onlyAccounts);
          this.hits.add(Ui.INSET, 716, PhoneOS.W - Ui.INSET * 2, 104, () -> c.setOnlyAccounts(!cfg.onlyAccounts));
       }
@@ -644,10 +794,11 @@ public final class PhoneCallApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
-      int t = this.detail == null && comms().store() != null ? Ui.tabAt(x, y, 3) : -1;
+      int t = this.detail == null && !this.asking && !this.contactsOnly && !this.inGroup() && comms().store() != null ? Ui.tabAt(x, y, 4) : -1;
       if (t >= 0) {
          this.commitField();
          this.tab = t;
+         this.groups.reset();
          this.field = Field.NONE;
          this.adding = false;
          this.scrollY = 0;
@@ -665,9 +816,15 @@ public final class PhoneCallApp implements PhoneApp {
       return false;
    }
 
+   private boolean inGroup() {
+      return !this.contactsOnly && this.tab == 2 && this.groups.deep();
+   }
+
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
-      if (this.detail == null && this.tab < 2) {
+      if (this.detail == null && this.tab == 2 && !this.contactsOnly) {
+         this.groups.scroll(amount);
+      } else if (this.detail == null && this.tab < 2) {
          this.scrollY = Math.max(0, Math.min(3000, this.scrollY - (float)amount * CALL_ROW));
          this.hits.bump();
       }
@@ -724,9 +881,11 @@ public final class PhoneCallApp implements PhoneApp {
          this.adding = false;
       } else if (this.detail != null) {
          this.detail = null;
+      } else if (this.asking) {
+         this.leaveRequests();
       } else if (this.adding) {
          this.adding = false;
-      } else {
+      } else if (!this.inGroup() || !this.groups.back()) {
          return false;
       }
 
@@ -737,9 +896,15 @@ public final class PhoneCallApp implements PhoneApp {
    @Override
    public void opened(PhoneOS os) {
       this.turnUrl = null;
+      if (!this.contactsOnly && this.detail == null && !this.asking && comms().groupInvitations() > 0) {
+         // Somebody asks us into a group: that is what the phone was opened for.
+         this.tab = 2;
+         this.groups.reset();
+      }
+
       // Contacts app with nobody in it yet: go straight to adding by Minecraft name.
       CommsStore store = comms().store();
-      if (this.contactsOnly && this.detail == null && store != null && store.contacts().isEmpty()) {
+      if (this.contactsOnly && this.detail == null && store != null && store.contacts().isEmpty() && store.requests().isEmpty()) {
          this.adding = true;
          this.field = Field.ADD;
          this.buffer = "";
@@ -750,7 +915,7 @@ public final class PhoneCallApp implements PhoneApp {
    @Override
    public int stateHash() {
       int h = this.hits.revision() * 31 + this.buffer.hashCode() + comms().revision() * 17 + (comms().notice() != null ? 1 : 0);
-      h = 31 * h + comms().net().ordinal();
+      h = 31 * h + comms().net().ordinal() * 2 + this.groups.stateHash();
       return this.field != Field.NONE ? h * 31 + (int)(System.currentTimeMillis() / 530L) : h;
    }
 }

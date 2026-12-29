@@ -5,36 +5,44 @@ public final class Band {
    private static final double FREE = 0.3;
    private static final double HALF = 0.17;
    private static final double PAD = 0.42;
-   private static final float[][][] MADE = new float[3][][];
-   private static final String[] KEYS = new String[3];
+   /** Those of the players around, the last ones used. */
+   private static final java.util.Map<String, float[][]> MADE = new java.util.LinkedHashMap<>(16, 0.75F, true) {
+      @Override
+      protected boolean removeEldestEntry(java.util.Map.Entry<String, float[][]> eldest) {
+         return this.size() > 24;
+      }
+   };
 
    private Band() {
    }
 
    /** The band and the pad under it, in the head's own space. */
-   public static float[][] get(HeadLook look, int level) {
+   public static float[][] get(Wearer who, int level) {
+      HeadLook look = who.look;
       HeadLook.Set s = look.over;
-      float ll = Headphones.lift(true);
-      float lr = Headphones.lift(false);
-      String key = s.left.up + " " + s.left.front + " " + s.left.out + " " + s.left.tilt + " " + s.right.up + " " + s.right.front + " " + s.right.out + " " + s.right.tilt + " " + s.size + " " + s.band + " " + s.rise + " "
+      float ll = who.lift(true);
+      float lr = who.lift(false);
+      String key = level + " " + s.left.up + " " + s.left.front + " " + s.left.out + " " + s.left.tilt + " " + s.right.up + " " + s.right.front + " " + s.right.out + " " + s.right.tilt + " " + s.size + " " + s.band + " " + s.rise + " "
          + look.solid + ll + lr;
-      if (!key.equals(KEYS[level])) {
-         KEYS[level] = key;
+      float[][] made = MADE.get(key);
+      if (made == null) {
          int rows = level == 0 ? 56 : level == 1 ? 28 : 14;
          int ring = level == 0 ? 16 : level == 1 ? 8 : 6;
          double more = s.rise;
          for (int k = 0; k < 8; k++) {
-            MADE[level] = new float[2][];
-            double gap = bend(s, 4.0 + ll, 4.0 + lr, more, rows, ring, MADE[level]);
+            made = new float[2][];
+            double gap = bend(s, 4.0 + ll, 4.0 + lr, more, rows, ring, made);
             if (gap >= 0.1 || !look.solid) {
                break;
             }
 
             more += 0.13 - gap;
          }
+
+         MADE.put(key, made);
       }
 
-      return MADE[level];
+      return made;
    }
 
    private static double pow(double v, double p) {

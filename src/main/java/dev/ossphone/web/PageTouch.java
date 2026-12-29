@@ -52,6 +52,17 @@ public final class PageTouch {
       page.wheel(this.pressX / scale, this.pressY / scale, dx / scale, dy / scale);
    }
 
+   /** Down and not moved yet. */
+   public boolean resting() {
+      return this.down && !this.dragging;
+   }
+
+   /** The finger was meant for something else: letting go does nothing. */
+   public void cancel() {
+      this.down = false;
+      this.stop();
+   }
+
    /** @return true if it was a tap, which is then clicked */
    public boolean release(PhonePage page, double scale) {
       if (!this.down) {

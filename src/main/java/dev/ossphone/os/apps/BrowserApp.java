@@ -10,6 +10,8 @@ import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import dev.ossphone.web.BrowserTab;
+import dev.ossphone.web.Downloads;
+import dev.ossphone.web.PagePictures;
 import dev.ossphone.web.PageTouch;
 import dev.ossphone.web.PhoneBrowser;
 import dev.ossphone.web.PhonePage;
@@ -79,9 +81,37 @@ public final class BrowserApp implements PhoneApp {
    private float sheetY;
    private boolean onSheet;
    private boolean sheetMoved;
+   /** So long a finger stays on something of the page to hold it. */
+   private static final long HOLD_NANOS = 420_000_000L;
+   /** A question that just appeared must not be answered by a tap that was meant for the page. */
+   private static final long UNREAD_NANOS = 600_000_000L;
+   private long pressedAt;
+   private float heldX;
+   private float heldY;
+   /** The page was asked what is under this press. */
+   private boolean asked;
+   private float menuX;
+   private float menuY;
+   private Downloads.Item question;
+   private long questionAt;
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      this.draw(g, os);
+      this.held(os);
+      this.question(g, os);
+   }
+
+   @Override
+   public void background(PhoneOS os) {
+      // Also with another app open: a download goes on.
+      PhoneBrowser.News news = PhoneBrowser.get().takeNews();
+      if (news != null) {
+         os.notify("browser", news.about().isEmpty() ? "Browser" : news.about(), news.text());
+      }
+   }
+
+   private void draw(Graphics2D g, PhoneOS os) {
       PhoneBrowser browser = PhoneBrowser.get();
       this.land = os.landscapeLayout();
       this.hits.clear();
@@ -89,11 +119,6 @@ public final class BrowserApp implements PhoneApp {
       int h = (int)(this.land ? PhoneOS.LH : PhoneOS.H);
       g.setColor(this.home ? Ui.GROUPED_BG : BAR);
       g.fillRect(0, 0, w + 1, h + 1);
-      String news = browser.takeNews();
-      if (news != null) {
-         os.notify("browser", browser.visited() ? PhoneBrowser.hostOf(browser.url()) : "Browser", news);
-      }
-
       if (this.over != Over.NONE) {
          if (this.over == Over.TABS) {
             this.tabs(g, os, browser);
@@ -138,6 +163,10 @@ public final class BrowserApp implements PhoneApp {
          this.bar(g, os, page);
          this.tools(g, os, browser, page);
          os.drawStatusBar(g, false);
+      }
+
+      if (!full) {
+         this.coming(g, os, browser.downloads(), w, bottom);
       }
 
       if (page.choice() != null) {
@@ -224,6 +253,170 @@ public final class BrowserApp implements PhoneApp {
       g.setStroke(new BasicStroke(5.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       g.setColor(new Color(0, 0, 0, 110));
       g.draw(new Arc2D.Float(cx - 20.0F, cy - 20.0F, 40.0F, 40.0F, -a, 260.0F, Arc2D.OPEN));
+   }
+
+   // ------------------------------------------------------------------ pictures, links and files
+
+   private void ask(PhonePage page, float x, float y) {
+      this.asked = true;
+      this.heldX = x;
+      this.heldY = y;
+      PhoneBrowser.get().pictures().ask(page, x / this.scale(), (y - this.pageTop(page)) / this.scale());
+   }
+
+   /** Holding something on the page opens a menu, once the page has said what it is. */
+   private void held(PhoneOS os) {
+      PagePictures pictures = PhoneBrowser.get().pictures();
+      PhonePage page = this.current();
+      if (page == null) {
+         pictures.forget();
+         return;
+      }
+
+      if (this.onPage && !this.touch.resting() && this.asked) {
+         pictures.forget();
+      } else if (this.onPage && !this.asked && this.touch.resting() && System.nanoTime() - this.pressedAt > HOLD_NANOS) {
+         this.ask(page, this.heldX, this.heldY);
+      }
+
+      PagePictures.Held h = pictures.take();
+      if (h == null || h.picture().isEmpty() && h.link().isEmpty()) {
+         return;
+      }
+
+      // Not a tap any more.
+      this.onPage = false;
+      this.touch.cancel();
+      Menu m = new Menu();
+      m.add(!h.picture().isEmpty(), "Save Picture", Icons.PHOTO, () -> {
+         os.undo("Saving the picture…", null);
+         pictures.save(page, h.picture());
+      });
+      m.add(h.picture().startsWith("http"), "Copy Picture Link", Icons.COPY, () -> copy(os, h.picture()));
+      m.add(!h.link().isEmpty(), "Open in New Tab", Icons.PLUS, () -> {
+         PhoneBrowser.get().newTab();
+         this.open(h.link());
+      });
+      m.add(!h.link().isEmpty(), "Copy Link", Icons.COPY, () -> copy(os, h.link()));
+      os.show(m, this.heldX, this.heldY);
+   }
+
+   private static String size(long bytes) {
+      return bytes < 1L << 20 ? Math.max(1L, bytes / 1024L) + " KB"
+         : bytes < 1L << 30 ? String.format(java.util.Locale.ENGLISH, "%.1f MB", bytes / 1048576.0)
+         : String.format(java.util.Locale.ENGLISH, "%.2f GB", bytes / 1073741824.0);
+   }
+
+   /** The end of a file's name says what it is, so that always stays. */
+   private static String fitName(Graphics2D g, Font f, String name, float room) {
+      if (Ui.width(g, f, name) <= room) {
+         return name;
+      }
+
+      int dot = name.lastIndexOf('.');
+      String end = name.substring(Math.max(dot < 0 ? name.length() : dot, name.length() - 24));
+      String s = name.substring(0, name.length() - end.length());
+      while (!s.isEmpty() && Ui.width(g, f, s + "…" + end) > room) {
+         s = s.substring(0, s.offsetByCodePoints(s.length(), -1));
+      }
+
+      return s + "…" + end;
+   }
+
+   /** May a site give this file? Over everything else of the app, until it is answered. */
+   private void question(Graphics2D g, PhoneOS os) {
+      Downloads all = PhoneBrowser.get().downloads();
+      Downloads.Item item = all.question();
+      if (item != this.question) {
+         this.question = item;
+         this.questionAt = System.nanoTime();
+      }
+
+      if (item == null) {
+         return;
+      }
+
+      if (this.onPage) {
+         this.onPage = false;
+         this.touch.cancel();
+      }
+
+      this.hits.clear();
+      float areaW = this.land ? PhoneOS.LW : PhoneOS.W;
+      float areaH = this.land ? PhoneOS.LH : PhoneOS.H;
+      float w = 440.0F;
+      float h = item.care() ? 264.0F : 226.0F;
+      float x = (areaW - w) * 0.5F;
+      float y = (areaH - h) * 0.5F;
+      float cx = areaW * 0.5F;
+      g.setColor(new Color(0, 0, 0, 110));
+      g.fillRect(0, 0, (int)areaW + 1, (int)areaH + 1);
+      g.setColor(Ui.SHEET);
+      g.fill(Ui.round(x, y, w, h, 24.0F));
+      Font title = os.fonts.semibold(22.0F);
+      Ui.center(g, title, Ui.LABEL, Ui.fit(g, title, "Download this file?", w - 40.0F), cx, y + 44.0F);
+      Font name = os.fonts.thaiBold(19.0F);
+      Lang.written(() -> Ui.center(g, name, Ui.LABEL, fitName(g, name, item.name(), w - 44.0F), cx, y + 82.0F));
+      Font small = os.fonts.thai(17.0F);
+      String from = (item.size() > 0L ? size(item.size()) + "  ·  " : "") + item.host();
+      Lang.written(() -> Ui.center(g, small, Ui.SECONDARY, Ui.fit(g, small, from, w - 44.0F), cx, y + 110.0F));
+      Ui.center(g, small, Ui.SECONDARY, Ui.fit(g, small, "It goes into this computer's downloads.", w - 44.0F), cx, y + 137.0F);
+      if (item.care()) {
+         Ui.center(g, small, Ui.RED, Ui.fit(g, small, "It can run programs. Only from sites you trust.", w - 36.0F), cx, y + 172.0F);
+      }
+
+      float by = y + h - 60.0F;
+      g.setColor(Ui.SEPARATOR);
+      g.fillRect((int)x, (int)by, (int)w, 1);
+      g.fillRect((int)cx, (int)by, 1, 60);
+      boolean ready = System.nanoTime() - this.questionAt > UNREAD_NANOS;
+      Ui.center(g, os.fonts.regular(21.0F), Ui.BLUE, "Cancel", x + w * 0.25F, y + h - 22.0F);
+      Ui.center(g, os.fonts.semibold(21.0F), ready ? Ui.BLUE : Ui.TERTIARY, "Download", x + w * 0.75F, y + h - 22.0F);
+      this.hits.add(x, by, w * 0.5F, 60.0F, () -> all.answer(item, false));
+      this.hits.add(cx, by, w * 0.5F, 60.0F, () -> {
+         if (System.nanoTime() - this.questionAt > UNREAD_NANOS) {
+            all.answer(item, true);
+         }
+      });
+   }
+
+   /** What is being downloaded, at the lower end of the page. */
+   private void coming(Graphics2D g, PhoneOS os, Downloads all, int areaW, int bottom) {
+      List<Downloads.Item> running = all.running();
+      if (running.isEmpty()) {
+         return;
+      }
+
+      Downloads.Item item = running.get(0);
+      float w = 480.0F;
+      float x = (areaW - w) * 0.5F;
+      float y = bottom - 74.0F;
+      g.setColor(new Color(0, 0, 0, 40));
+      g.fill(Ui.round(x, y + 3.0F, w, 62.0F, 18.0F));
+      g.setColor(Ui.SHEET);
+      g.fill(Ui.round(x, y, w, 62.0F, 18.0F));
+      this.hits.add(x, y, w, 62.0F, () -> {
+      });
+      Icons.ARROW_DOWN.draw(g, x + 28.0F, y + 27.0F, 22.0F, Ui.BLUE);
+      Font small = os.fonts.regular(16.0F);
+      boolean known = item.size() > 0L;
+      String how = (known ? Math.min(100L, item.got() * 100L / item.size()) + "%" : size(item.got())) + (running.size() > 1 ? "  +" + (running.size() - 1) : "");
+      Ui.right(g, small, Ui.SECONDARY, how, x + w - 58.0F, y + 33.0F);
+      Font f = os.fonts.thai(18.0F);
+      float room = w - 58.0F - 52.0F - Ui.width(g, small, how) - 14.0F;
+      Lang.written(() -> Ui.text(g, f, Ui.LABEL, fitName(g, f, item.name(), room), x + 52.0F, y + 33.0F));
+      g.setColor(Ui.FILL);
+      g.fill(Ui.round(x + 52.0F, y + 46.0F, w - 110.0F, 5.0F, 2.5F));
+      if (known) {
+         g.setColor(Ui.BLUE);
+         g.fill(Ui.round(x + 52.0F, y + 46.0F, Math.max(5.0F, (w - 110.0F) * Math.min(1.0F, (float)item.got() / item.size())), 5.0F, 2.5F));
+      }
+
+      cross(g, x + w - 28.0F, y + 31.0F, 7.0F, Ui.SECONDARY);
+      this.hits.add(x + w - 54.0F, y, 54.0F, 62.0F, () -> {
+         all.cancel(item);
+         os.undo("Download cancelled", null);
+      });
    }
 
    // ------------------------------------------------------------------ bars
@@ -590,7 +783,22 @@ public final class BrowserApp implements PhoneApp {
 
    @Override
    public Menu menu(float x, float y, PhoneOS os) {
+      this.menuX = x;
+      this.menuY = y;
       return this.hits.menu(x, y);
+   }
+
+   /** A right click on the page: its menu comes when the page has answered. */
+   @Override
+   public boolean secondaryClick(PhoneOS os) {
+      PhonePage page = this.current();
+      if (this.question != null || page == null || page.choice() != null || page.failed() != null || this.hits.at(this.menuX, this.menuY)
+         || this.menuY < this.pageTop(page) || !this.land && this.menuY >= PAGE_END) {
+         return false;
+      }
+
+      this.ask(page, this.menuX, this.menuY);
+      return true;
    }
 
    // ------------------------------------------------------------------ the start page
@@ -747,6 +955,12 @@ public final class BrowserApp implements PhoneApp {
       PhonePage page = this.current();
       this.lastY = y;
       this.onPage = false;
+      PhoneBrowser.get().pictures().forget();
+      if (this.question != null) {
+         this.hits.press(x, y);
+         return false;
+      }
+
       this.onSheet = page != null && page.choice() != null;
       this.sheetMoved = false;
       if (this.onSheet) {
@@ -767,6 +981,10 @@ public final class BrowserApp implements PhoneApp {
 
       if (page != null && page.failed() == null && y >= this.pageTop(page) && (this.land || y < PAGE_END)) {
          this.onPage = true;
+         this.asked = false;
+         this.pressedAt = System.nanoTime();
+         this.heldX = x;
+         this.heldY = y;
          this.touch.press(x, y - this.pageTop(page));
       }
 
@@ -803,12 +1021,17 @@ public final class BrowserApp implements PhoneApp {
          this.releaseSheet(page, y);
       } else if (this.onPage) {
          this.onPage = false;
+         PhoneBrowser.get().pictures().forget();
          this.touch.release(page, this.scale());
       }
    }
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.question != null) {
+         return;
+      }
+
       if (this.over != Over.NONE) {
          this.overScroll -= (float)(amount * 90.0);
          this.hits.bump();
@@ -833,7 +1056,9 @@ public final class BrowserApp implements PhoneApp {
    public boolean back(PhoneOS os) {
       this.hits.bump();
       PhonePage page = this.current();
-      if (this.over != Over.NONE) {
+      if (this.question != null) {
+         PhoneBrowser.get().downloads().answer(this.question, false);
+      } else if (this.over != Over.NONE) {
          this.over = Over.NONE;
       } else if (this.typing) {
          this.typing = false;
@@ -938,13 +1163,15 @@ public final class BrowserApp implements PhoneApp {
    public int stateHash() {
       PhonePage page = this.current();
       int h = this.hits.revision() * 31 + this.query.hashCode() + (this.home ? 1 : 0) + this.over.ordinal() * 3 + PhoneBrowser.get().bookmarks().size() * 7
-         + (PhoneBrowser.get().clearing() ? 13 : 0);
+         + (PhoneBrowser.get().clearing() ? 13 : 0) + PhoneBrowser.get().downloads().revision() * 1009;
       if (page != null) {
          h = h * 31 + page.revision();
       }
 
       // The caret, the spinner and a gliding page move on their own.
-      boolean moving = this.typing || this.touch.gliding() || !this.home && this.over == Over.NONE && (page == null || page.frame() == null);
+      boolean holding = this.onPage && !this.asked && this.touch.resting() || PhoneBrowser.get().pictures().asking();
+      boolean unread = this.question != null && System.nanoTime() - this.questionAt < UNREAD_NANOS + 100_000_000L;
+      boolean moving = holding || unread || this.typing || this.touch.gliding() || !this.home && this.over == Over.NONE && (page == null || page.frame() == null);
       return moving ? h * 31 + (int)(System.nanoTime() / 16_000_000L) : h;
    }
 

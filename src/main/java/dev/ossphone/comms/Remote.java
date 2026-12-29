@@ -214,6 +214,15 @@ public final class Remote {
       this.comms.changed();
    }
 
+   /** Until when the app shows the list of friends; it says so again and again. */
+   private volatile long friendsUntil;
+   private String sentThere = "";
+   private static final long FRIENDS_MS = 10_000L;
+
+   boolean showsFriends() {
+      return this.connected != null && System.currentTimeMillis() < this.friendsUntil;
+   }
+
    private String sentCalls = "";
 
    /** The connected phone gets what it needs to call by itself, or hears that it may not. */
@@ -381,7 +390,7 @@ public final class Remote {
       Comms.CallState s = this.comms.callState();
       o.addProperty("s", s.name().toLowerCase(java.util.Locale.ROOT));
       UUID with = this.comms.callPeer();
-      o.addProperty("name", with == null ? "" : this.comms.nameOf(with));
+      o.addProperty("name", with == null ? "" : this.comms.callName());
       o.addProperty("real", this.camera);
       o.addProperty("cam", s != Comms.CallState.IDLE && this.comms.cameraOn());
       o.addProperty("muted", this.comms.muted());
@@ -394,6 +403,15 @@ public final class Remote {
       if (++this.ticks % 40 == 0) {
          // Contacts come and go.
          this.tellCalls();
+      }
+
+      if (this.ticks % 20 == 0 && this.showsFriends()) {
+         this.comms.showing(List.of());
+         String there = this.comms.whoIsThere().toString();
+         if (!there.equals(this.sentThere)) {
+            this.sentThere = there;
+            this.comms.eval("ppr.there(" + there + ")");
+         }
       }
 
       boolean t = PhoneRenderer.os().typing();
@@ -488,6 +506,13 @@ public final class Remote {
             }
          }
          case "hangup" -> this.comms.hangUp();
+         case "friends" -> {
+            if (!this.showsFriends()) {
+               this.sentThere = "";
+            }
+
+            this.friendsUntil = this.calls() ? System.currentTimeMillis() + FRIENDS_MS : 0L;
+         }
          case "cam" -> this.lens(o.get("on").getAsBoolean());
          default -> {
          }
@@ -598,6 +623,7 @@ public final class Remote {
       this.rate = 60;
       this.told = "";
       this.sentCalls = "";
+      this.friendsUntil = 0L;
       this.typing = false;
       synchronized (this) {
          for (Device d : this.saved.devices) {

@@ -269,7 +269,7 @@ public final class MessagesApp implements PhoneApp {
       this.hits.add(0, 66, 220, 58, () -> this.picking = false);
       Ui.largeTitle(g, os, "New Message", 170.0F, Ui.LABEL);
       float y = 200;
-      List<CommsStore.Contact> all = store.contacts();
+      List<CommsStore.Contact> all = store.friends();
       comms().showing(all.stream().map(c -> UUID.fromString(c.uuid)).toList());
       for (CommsStore.Contact c : all) {
          UUID id = UUID.fromString(c.uuid);
@@ -843,7 +843,8 @@ public final class MessagesApp implements PhoneApp {
          this.hits.add(0, 152, PhoneOS.W, 36, () -> comms().block(id, false));
       }
 
-      if (msgs.isEmpty()) {
+      boolean friend = store.friend(id);
+      if (msgs.isEmpty() && friend) {
          Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, live ? "Connected. Say hi!" : Lang.f("Messages wait here until {} is online.", name), PhoneOS.W / 2.0F, 470);
       }
 
@@ -855,7 +856,11 @@ public final class MessagesApp implements PhoneApp {
 
       g.setColor(Ui.BAR);
       g.fillRect(0, (int)this.bar, PhoneOS.W, (int)(PhoneOS.HOME_BAR_ZONE - this.bar));
-      if (comms().recordingNote()) {
+      if (!friend) {
+         // Nothing would get there before they say yes.
+         Font hint = os.fonts.regular(17.0F);
+         Ui.center(g, hint, Ui.SECONDARY, Ui.fit(g, hint, Lang.f("Waiting for {} to accept your request", name), PhoneOS.W - 40), PhoneOS.W / 2.0F, this.bar + 42);
+      } else if (comms().recordingNote()) {
          this.recording(g, os);
       } else {
          this.inputBar(g, os, f);
@@ -1011,7 +1016,8 @@ public final class MessagesApp implements PhoneApp {
    }
 
    private boolean writing() {
-      return this.thread != null && this.choosing == null && this.viewing == null && !comms().recordingNote();
+      return this.thread != null && this.choosing == null && this.viewing == null && !comms().recordingNote()
+         && comms().store() != null && comms().store().friend(this.thread);
    }
 
    @Override

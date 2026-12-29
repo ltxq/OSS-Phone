@@ -226,7 +226,7 @@ public final class CaseRender {
     * @param phone from the phone's millimetres to that
     */
    void hold(Matrix4f base, Matrix4f phone, Hold hold, SubmitNodeCollector queue, boolean flipped, boolean arm, int light) {
-      long now = System.nanoTime();
+      long now = Moves.now();
       double dt = Math.min(0.05, (now - this.last) / 1.0E9);
       boolean fresh = now - this.last > 300_000_000L;
       this.last = now;

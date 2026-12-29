@@ -874,8 +874,13 @@ public final class Fitting {
             this.ranged(p, "Headband height", "rise", 0.05, s.rise, Fitting::num, v -> s.rise = (float)v);
          } else {
             this.ranged(p, "Cord length", "length", 0.05, s.length, Fitting::percent, v -> s.length = (float)v);
+            this.slider(p, "Stiffness", 0.0, 1.0, 0.05, this.look.stiff, Fitting::percent, v -> this.look.stiff = (float)v);
          }
       });
+      if (!this.look.over()) {
+         this.note(p, "0% swings freely, 100% hardly moves.");
+      }
+
       this.card(p, () -> this.toggle(p, "Solid head", this.look.solid ? "Nothing goes through the head" : "They can go into the head", this.look.solid, () -> {
          this.look.solid = !this.look.solid;
          if (this.look.solid) {
@@ -892,6 +897,7 @@ public final class Fitting {
          s.rise = 0.0F;
          s.size = 1.0F;
          s.length = 1.0F;
+         this.look.stiff = 0.5F;
          for (int i = 0; i < 2; i++) {
             HeadLook.Ear a = s.ear(i == 0);
             HeadLook.Ear b = f.ear(i == 0);

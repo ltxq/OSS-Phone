@@ -11,13 +11,14 @@ public final class Strand {
    private final double[] old = new double[N * 3];
    private boolean ready;
    private double left;
+   private double was = STEP;
 
    public void forget() {
       this.ready = false;
    }
 
    /** @param phone the phone's place, so big: its box is kept free; side 1: it is in the right hand */
-   public void swing(Vector3f from, Vector3f to, Matrix4f phone, double length, double dt) {
+   public void swing(Vector3f from, Vector3f to, Matrix4f phone, double length, double stiff, double dt) {
       double[] a = {from.x, from.y, from.z};
       double[] b = {to.x, to.y, to.z};
       if (!this.ready || !Double.isFinite(this.pt[3]) || Math.abs(this.pt[N * 3 - 2] - b[1]) > 40.0) {
@@ -30,19 +31,36 @@ public final class Strand {
          }
 
          this.ready = true;
+         this.was = STEP;
       }
 
-      int n = Math.min(12, (int)Math.floor((this.left + dt) / STEP));
-      this.left = Math.min(0.1, this.left + dt - n * STEP);
+      this.left = Math.min(0.1, this.left + dt);
+      if (this.left < 1.0 / 260.0) {
+         return;
+      }
+
+      // A whole number of steps a picture, or it would tremble.
+      int n = (int)Math.ceil(this.left / STEP - 0.01);
+      double h = this.left / n;
+      this.left = 0.0;
+      double slows = 1.8 + 34.0 * stiff * stiff;
+      double most = 1.2 * h / STEP;
+      double[] pull = new double[3];
+      for (int q = 0; q < 3; q++) {
+         pull[q] = (b[q] - this.pt[(N - 1) * 3 + q]) / n * (1.0 - Math.exp(-34.0 * stiff * stiff * h));
+      }
+
       double l = 20.0 * length / (N - 1);
       Matrix4f in = new Matrix4f(phone).invert();
       Vector3f p = new Vector3f();
       int last = (N - 1) * 3;
       for (int s = 0; s < n; s++) {
+         double drag = Math.exp(-slows * h) * h / this.was;
+         this.was = h;
          for (int i = 3; i < last; i++) {
-            double v = (this.pt[i] - this.old[i]) * 0.985;
+            double v = (this.pt[i] - this.old[i]) * drag;
             this.old[i] = this.pt[i];
-            this.pt[i] += Math.max(-1.2, Math.min(1.2, v)) - (i % 3 == 1 ? 175.0 * STEP * STEP : 0.0);
+            this.pt[i] += Math.max(-most, Math.min(most, v)) + pull[i % 3] * i / last - (i % 3 == 1 ? 175.0 * h * h : 0.0);
          }
 
          for (int q = 0; q < 3; q++) {

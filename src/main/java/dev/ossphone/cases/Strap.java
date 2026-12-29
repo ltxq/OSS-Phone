@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * A loop of beads on a cord. Each bead is a point that is pulled down and held at its distance to the next, in steps of
- * 1/120 of a second; once it hangs still nothing is counted until something moves it. Millimetres.
+ * 1/120 of a second or less, a whole number of them a picture, or it would tremble; once it hangs still nothing is counted until something moves it. Millimetres.
  */
 public final class Strap {
    private static final float STEP = 1.0F / 120.0F;
@@ -42,8 +42,11 @@ public final class Strap {
    float grown = 1.0F;
    /** Heavy beads round a wrist that sticks out of a fist: slower, and held together more often, or they would never rest. */
    boolean calm;
+   /** 0: it swings as it likes, 1: it goes along with the hand and hardly swings. */
+   float stiff;
    private float left;
-   private int still;
+   private float was = STEP;
+   private float still;
    boolean awake = true;
    boolean fresh;
    /** Changes whenever a bead moved. */
@@ -207,7 +210,7 @@ public final class Strap {
 
    void wake() {
       this.awake = true;
-      this.still = 0;
+      this.still = 0.0F;
    }
 
    void put(int k, double x, double y, double z) {
@@ -243,15 +246,24 @@ public final class Strap {
       }
 
       this.left = Math.min(this.left + dt, STEP * 5.0F);
-      int steps = (int)(this.left / STEP);
-      this.left -= steps * STEP;
+      int steps = this.left < 1.0F / 260.0F ? 0 : (int)Math.ceil(this.left / STEP - 0.01F);
+      float h = steps == 0 ? STEP : this.left / steps;
+      this.left = steps == 0 ? this.left : 0.0F;
+      float part = h / STEP;
       float most = 0.0F;
       // On the arm hangs a longer string with all its weight on one edge: lighter, and pulled together more often.
-      float fall = (this.wears ? -3800.0F * Math.min(1.0F, 70.0F / n) : -7000.0F) * STEP * STEP;
+      float fall = (this.wears ? -3800.0F * Math.min(1.0F, 70.0F / n) : -7000.0F) * h * h;
       boolean calm = this.calm && this.wears;
       int rounds = calm ? 27 : this.wears ? 15 : 9;
-      float keeps = calm ? 0.965F : 0.986F;
-      float rubs = calm ? 0.6F : 0.3F;
+      float keeps = (float)Math.pow(calm ? 0.965F : 0.986F, part);
+      float rubs = 1.0F - (float)Math.pow(calm ? 0.4F : 0.7F, part);
+      float follows = 1.0F - (float)Math.exp(-40.0F * this.stiff * this.stiff * h);
+      float fast = 9.0F * part;
+      float[] goes = new float[3];
+      for (int c = 0; c < 3 && steps > 0; c++) {
+         goes[c] = (float)(a1[c] - a0[c]) / steps * follows;
+      }
+
       float sx = 0.0F;
       float sy = 0.0F;
       float sz = 0.0F;
@@ -268,10 +280,12 @@ public final class Strap {
          float ay = (float)(a0[1] + (a1[1] - a0[1]) * t);
          float az = (float)(a0[2] + (a1[2] - a0[2]) * t);
          room.time(t);
+         float drag = keeps * (1.0F - follows) * h / this.was;
+         this.was = h;
          for (int k = 0; k < n * 3; k++) {
-            float v = (p[k] - o[k]) * keeps;
+            float v = (p[k] - o[k]) * drag + goes[k % 3];
             o[k] = p[k];
-            p[k] += Math.max(-9.0F, Math.min(9.0F, v));
+            p[k] += Math.max(-fast, Math.min(fast, v));
          }
 
          for (int k = 1; k < n * 3; k += 3) {
@@ -307,7 +321,7 @@ public final class Strap {
             }
 
             for (int k = 0; k < n - 2; k++) {
-               this.apart(k, k + 2, (this.half(k) + this.half(k + 1) * 2.0F + this.half(k + 2)) * 0.8F);
+               this.apart(k, k + 2, (this.half(k) + this.half(k + 1) * 2.0F + this.half(k + 2)) * (this.wears ? 0.8F : 0.8F + 0.12F * this.stiff));
             }
 
             for (int k = 0, j = n - 1; k < j - 2; k++, j--) {
@@ -346,7 +360,7 @@ public final class Strap {
             this.fresh = true;
          }
 
-         this.still = most < (calm ? 0.16F : 0.045F) ? this.still + steps : 0;
+         this.still = most < (calm ? 0.16F : 0.045F) * part ? this.still + steps * part : 0.0F;
          if (this.still > 40) {
             this.awake = false;
          }
@@ -436,9 +450,10 @@ public final class Strap {
 
    /** The world moves by so much; no more than {@code most} at once, or beads would jump through the arm. */
    void sway(float x, float y, float z, float most) {
-      this.swayX += x;
-      this.swayY += y;
-      this.swayZ += z;
+      float feels = 1.0F - 0.9F * this.stiff;
+      this.swayX += x * feels;
+      this.swayY += y * feels;
+      this.swayZ += z * feels;
       this.mostSway = most;
       this.wake();
    }

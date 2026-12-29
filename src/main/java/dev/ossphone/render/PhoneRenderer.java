@@ -22,6 +22,11 @@ public final class PhoneRenderer {
    private static final PhoneOS OS = new PhoneOS();
    private static final ScreenCanvas CANVAS = new ScreenCanvas();
    private static final State STATE = new State();
+
+   static {
+      CANVAS.glimpse(Showing::glimpse);
+   }
+
    /** Blocks per millimetre of the model: the phone is about 0.62 blocks tall in view. */
    private static final int FULL_BRIGHT = 15728880;
    private static final Matrix4f INVERSE_MVP = new Matrix4f();
@@ -46,7 +51,7 @@ public final class PhoneRenderer {
 
    /** True while the phone should replace the item in the given arm, or both arms are out of the way to decorate it. */
    public static boolean coversArm(boolean rightArm) {
-      return STATE.visible() && (rightArm != OssConfig.get().leftHand() || CaseRender.decorating() || Headphones.moving());
+      return STATE.visible() && (rightArm != OssConfig.get().leftHand() || CaseRender.decorating() || Headphones.worn() && Headphones.aside() >= 1.0F);
    }
 
    /** While a photo is taken the phone and both hands are hidden. */
@@ -76,6 +81,11 @@ public final class PhoneRenderer {
       if (hook != null && STATE.held() && !photoMode && !drawn()) {
          hook.run();
       }
+
+      if (Showing.on() && !drawn()) {
+         // The others still look at it.
+         CANVAS.update(OS, -1000.0F, -1000.0F, 600.0F);
+      }
    }
 
    /** The crosshair is hidden while the phone screen is in use (mouse on the phone), zoomed, or in the selfie view. */
@@ -96,7 +106,7 @@ public final class PhoneRenderer {
    /** The phone in this player's hand as other players see it. */
    public static dev.ossphone.air.Air.Held inHand() {
       OssConfig cfg = OssConfig.get();
-      return new dev.ossphone.air.Air.Held(cfg.leftHand(), OS.rotation() > 0.5F, 0xFF000000 | cfg.frameColor(), 0xFF000000 | cfg.backColor(), dev.ossphone.cases.Cases.get().told());
+      return new dev.ossphone.air.Air.Held(cfg.leftHand(), OS.rotation() > 0.5F, 0xFF000000 | cfg.frameColor(), 0xFF000000 | cfg.backColor(), dev.ossphone.cases.Cases.get().told(), dev.ossphone.headphones.Headphones.place(), Showing.on());
    }
 
    public static void setBeforePhone(Runnable hook) {
@@ -131,6 +141,30 @@ public final class PhoneRenderer {
       return pose;
    }
 
+   private static boolean handStep;
+   private static boolean sent;
+
+   /** The game begins (or ends) its own step of drawing the hands. */
+   public static void handStep(boolean on) {
+      handStep = on;
+      sent = false;
+   }
+
+   /** In that step, and the phone was not sent yet: a shader mod left out the game's hands. */
+   public static boolean leftOut() {
+      return handStep && !sent;
+   }
+
+   /**
+    * True once in the game's own step. A shader mod (Iris) draws the hands earlier and by itself, twice a frame and
+    * through a view of its own: the phone is not for then, it goes over the finished picture and keeps its colors.
+    */
+   public static boolean takeTurn() {
+      boolean now = leftOut();
+      sent |= now;
+      return now;
+   }
+
    private static final Hold HOLD = new Hold();
    /** How it is held right now: glides to what the settings say, so a preset does not make the phone jump. */
    private static Hold.Way upright;
@@ -138,7 +172,7 @@ public final class PhoneRenderer {
    private static long followedAt;
 
    private static void followWay(OssConfig cfg) {
-      long now = System.nanoTime();
+      long now = Moves.now();
       float dt = (now - followedAt) / 1.0E9F;
       followedAt = now;
       float step = upright == null || dt > 0.5F ? 1.0F : 1.0F - (float)Math.exp(-dt * 18.0F);
@@ -158,7 +192,7 @@ public final class PhoneRenderer {
 
    /** Not while its screen is in use, of course. */
    private static boolean showsBack() {
-      if (!STATE.held || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
+      if (!STATE.held || Showing.on() || Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
          flipped = false;
       }
 
@@ -192,7 +226,6 @@ public final class PhoneRenderer {
 
          Minecraft mc = Minecraft.getInstance();
          OssConfig cfg = OssConfig.get();
-         float raise = STATE.raiseAmount();
          float zoom = STATE.zoom();
          boolean left = cfg.leftHand();
          Matrix4f projection = Mc.handProjection(mc);
@@ -208,8 +241,11 @@ public final class PhoneRenderer {
          HOLD.cover(cfg.cover(false), cfg.cover(true));
          HOLD.solve(shaken(upright, shake), shaken(sideways, shake), OS.rotation(), zoom, left ? -1 : 1, 1.0F / Math.abs(projection.m00()), 1.0F / Math.abs(projection.m11()));
          HeadRender.over(HOLD, left, zoom);
+         Showing.step();
+         Showing.over(HOLD, left);
+         Matrix4f way = STATE.way(HOLD.phone.transformPosition(new org.joml.Vector3f(0.0F, -0.25F * PhoneModel.HEIGHT, 0.0F)), left ? -1.0F : 1.0F);
          pose.pushPose();
-         pose.translate(0.0F, (raise - 1.0F) * 0.8F, 0.0F);
+         pose.mulPose(way);
          if (hand != null && !selfieView() && Tune.get("hand", 1.0F) > 0.5F) {
             // The hand grips the phone from below and behind, like holding a real phone.
             pose.pushPose();
@@ -219,7 +255,7 @@ public final class PhoneRenderer {
             HELD.submit(pose, queue, lastLight, HOLD, left);
          }
 
-         long now = System.nanoTime();
+         long now = Moves.now();
          float flip = CASE.flip(showsBack(), Math.min(0.1F, (now - flippedAt) / 1.0E9F));
          flippedAt = now;
          Matrix4f base = new Matrix4f(pose.last().pose());
@@ -229,7 +265,11 @@ public final class PhoneRenderer {
          }
 
          if (!selfieView()) {
-            HeadRender.own(pose, queue, hand, phone, left, lastLight);
+            // The other hand and the cord do not swing along with the phone.
+            pose.popPose();
+            HeadRender.own(pose, queue, hand, new Matrix4f(way).mul(phone), left, lastLight);
+            pose.pushPose();
+            pose.mulPose(way);
          }
 
          pose.mulPose(phone);
@@ -240,7 +280,7 @@ public final class PhoneRenderer {
          int back = 0xFF000000 | cfg.backColor();
          // In first person only the front and sides can be seen: the back and the camera (most of the
          // triangles) are skipped. The selfie view looks at the back, so it draws everything.
-         boolean frontOnly = !selfieView() && flip == 0.0F && !leans(phone);
+         boolean frontOnly = !selfieView() && flip == 0.0F && !Showing.turned() && !leans(new Matrix4f(way).mul(phone));
          if (MESH.usable()) {
             // The body lives on the GPU: only its transform is sent, and it is drawn in the hand pass.
             MESH.request(Mc.modelView().mul(pose.last().pose()), !frontOnly, MODEL, frame, back, light);
@@ -286,7 +326,7 @@ public final class PhoneRenderer {
             submitScreen(pose, queue);
          }
 
-         CASE.hold(base, phone, HOLD, queue, flip > 0.5F, hand != null && !selfieView(), light);
+         CASE.hold(base, phone, HOLD, queue, flip > 0.5F != Showing.turned(), hand != null && !selfieView(), light);
          pose.popPose();
       }
    }
@@ -509,7 +549,12 @@ public final class PhoneRenderer {
    public static final class State {
       private boolean held;
       private boolean zoomed;
-      private float raise;
+      private final Moves.Spring up = new Moves.Spring();
+      /** How far it is turned to the eye: after it is up. */
+      private final Moves.Spring turned = new Moves.Spring();
+      private boolean wanted;
+      /** Seconds since it was let go. */
+      private float going;
       private float zoom;
       private long lastNanos;
 
@@ -539,18 +584,39 @@ public final class PhoneRenderer {
          this.zoomed = false;
       }
 
+      /** Not before the eye any more. */
+      void away() {
+         this.zoomed = false;
+      }
+
       public void toggleZoom() {
          this.zoomed = !this.zoomed;
       }
 
       boolean visible() {
          this.step();
-         return this.held || this.raise > 0.0F;
+         return this.held || this.up.at > 0.0F;
       }
 
-      float raiseAmount() {
-         float t = this.raise;
-         return 1.0F - (1.0F - t) * (1.0F - t) * (1.0F - t);
+      /**
+       * Where it is on its way up: from beside the player in a bow, leaning back, turned to the eye a moment after it is
+       * there.
+       *
+       * @param grip where the hand holds it
+       */
+      Matrix4f way(org.joml.Vector3f grip, float side) {
+         float low = 1.0F - this.up.at;
+         float off = 1.0F - this.turned.at;
+         if (low == 0.0F && off == 0.0F) {
+            return new Matrix4f();
+         }
+
+         return new Matrix4f().translation(0.2F * side * low * Math.abs(low), -0.85F * low, 0.1F * low)
+            .translate(grip)
+            .rotateZ(-0.22F * side * off)
+            .rotateY(-0.5F * side * off)
+            .rotateX(-1.0F * off)
+            .translate(-grip.x, -grip.y, -grip.z);
       }
 
       float zoom() {
@@ -559,7 +625,7 @@ public final class PhoneRenderer {
       }
 
       private void step() {
-         long now = System.nanoTime();
+         long now = Moves.now();
          float dt = this.lastNanos == 0L ? 0.0F : Math.min(0.1F, (now - this.lastNanos) / 1.0E9F);
          this.lastNanos = now;
          // It also comes up by itself for the plug of the headphones.
@@ -567,15 +633,48 @@ public final class PhoneRenderer {
          if (Headphones.worn()) {
             Headphones.step();
             plug = !this.held && Headphones.moving();
-            if (plug && this.raise == 0.0F) {
+            if (plug && this.up.at == 0.0F) {
                OS.post(OS::lock);
                CANVAS.invalidate();
             }
          }
 
-         this.raise = approach(this.raise, this.held || plug ? 1.0F : 0.0F, dt / 0.28F);
+         this.move(this.held || plug, dt);
          this.zoom = approach(this.zoom, this.zoomed && this.held ? 1.0F : 0.0F, dt / 0.26F);
       }
+
+      private void move(boolean on, float dt) {
+         if (this.wanted && !on) {
+            // From where it is held it goes up a little first; on its way up it just turns back.
+            this.going = this.up.at > 0.8F ? 0.0F : LIFT;
+         }
+
+         this.wanted = on;
+         int n = Math.max(1, (int)Math.ceil(dt * 240.0F));
+         float h = dt / n;
+         for (int i = 0; i < n; i++) {
+            if (on) {
+               this.up.go(1.0F, h, 15.0F, 0.72F);
+            } else {
+               this.going += h;
+               if (this.going < LIFT) {
+                  this.up.go(1.06F, h, 20.0F, 1.0F);
+               } else {
+                  this.up.go(-0.3F, h, 12.0F, 1.0F);
+               }
+
+               if (this.up.at <= 0.0F) {
+                  this.up.rest(0.0F);
+                  this.turned.rest(0.0F);
+                  return;
+               }
+            }
+
+            this.turned.go(this.up.at, h, 19.0F, 0.62F);
+         }
+      }
+
+      private static final float LIFT = 0.07F;
 
       private static float approach(float value, float target, float step) {
          return value < target ? Math.min(target, value + step) : Math.max(target, value - step);

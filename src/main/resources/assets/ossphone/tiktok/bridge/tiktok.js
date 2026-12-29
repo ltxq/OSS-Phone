@@ -12,6 +12,7 @@
 	const ID = /^\d{15,22}$/;
 	const SLIDE_SECONDS = 3.2;
 	const RETRY_KEY = 'ds-tt-retry';
+	const AWAY_KEY = 'ds-tt-away';
 
 	function onFeed() {
 		return FEED_PATH.test(location.pathname) || VIDEO_PATH.test(location.pathname);
@@ -34,6 +35,9 @@
 			margin: 0 !important;
 			scrollbar-width: none !important;
 		}
+		/* ossphone: the site went to a part of its own that the phone has no screen for. */
+		html[data-ds-tt="away"] { background: #000 !important; }
+		html[data-ds-tt="away"] body { opacity: 0 !important; }
 		html[data-ds-tt="1"] ::-webkit-scrollbar { display: none !important; }
 		html[data-ds-tt="1"] tiktok-cookie-banner,
 		html[data-ds-tt="1"] [class*="TUXToastProvider"],
@@ -363,7 +367,8 @@
 	let frozenDir = 0;
 	let captchaSince = 0;
 	let declinedAt = 0;
-	let offSince = 0;
+	let awaySince = 0;
+	let leaving = 0;
 	let errorSince = 0;
 	let blocked = false;
 	let feedEnd = 0;
@@ -382,7 +387,9 @@
 	}
 
 	function captchaShown() {
-		return $$(CAPTCHA).some((el) => bigEnough(el) && ds.isVisible(el)) || (document.title === 'Verify to continue' && !$('main'));
+		// A page that is hidden by us has to show its check all the same.
+		const seen = awaySince ? ds.isShown : ds.isVisible;
+		return $$(CAPTCHA).some((el) => bigEnough(el) && seen(el)) || (document.title === 'Verify to continue' && !$('main'));
 	}
 
 	// The site's own skip or close control, known by its name in the markup and by nothing else.
@@ -429,12 +436,42 @@
 		}
 	}
 
-	// Anything outside the feed cannot be shown: sign in and verification pages, or wherever the site went.
+	// ossphone: only sign in and verification pages may be seen outside the feed. TikTok sometimes goes elsewhere by
+	// itself, to its short dramas for one, and that is the big site for computers: it is hidden and left at once.
+	function signInOrCheck() {
+		return AUTH_PATH.test(location.pathname) || captchaShown();
+	}
+
+	function place() {
+		return onFeed() ? '1' : signInOrCheck() ? '0' : 'away';
+	}
+
 	function offFeedGate(now) {
-		if (AUTH_PATH.test(location.pathname) || captchaShown()) return 'login or verification page';
-		const playing = $$('video').some((v) => !v.paused && ds.isShown(v));
-		offSince = playing ? 0 : offSince || now;
-		return offSince && now - offSince > 5000 ? 'left the feed' : '';
+		if (signInOrCheck()) {
+			awaySince = 0;
+			return 'login or verification page';
+		}
+		for (const v of $$('video')) if (!v.paused) v.pause();
+		if (!awaySince) awaySince = now;
+		if (now - awaySince < 300) return '';
+		return goHome(false) ? '' : 'left the feed';
+	}
+
+	// Back to the feed. Not again and again by itself, when the site will not stay there.
+	function goHome(asked) {
+		if (leaving && performance.now() - leaving < 8000) return true;
+		let times = [];
+		try {
+			if (!asked) times = JSON.parse(sessionStorage.getItem(AWAY_KEY) || '[]').filter((t) => Date.now() - t < 60000);
+			if (times.length >= 3) return false;
+			sessionStorage.setItem(AWAY_KEY, JSON.stringify(times.concat(Date.now())));
+		} catch (_) {
+			if (!asked) return false;
+		}
+		ds.debug('tiktok left the feed for ' + location.pathname);
+		leaving = performance.now();
+		location.replace('/foryou');
+		return true;
 	}
 
 	// TikTok locks scrolling for guests that still have to pass its login or age prompt. The lock is respected.
@@ -566,7 +603,7 @@
 
 	// The gate is re-checked here so a step can never run past an age, login or captcha wall.
 	function step(d) {
-		if (!onFeed()) return false;
+		if (!onFeed()) return !signInOrCheck() && goHome(true);
 		closePanel();
 		if (d < 0) feedEnd = 0;
 		ds.safe(updateGate);
@@ -1228,7 +1265,7 @@
 		if (frozenSince) frozenSince += gap;
 		if (captchaSince) captchaSince += gap;
 		if (declinedAt) declinedAt += gap;
-		if (offSince) offSince += gap;
+		if (awaySince) awaySince += gap;
 		if (pending) pending.since += gap;
 	}
 
@@ -1237,7 +1274,7 @@
 		const now = performance.now();
 		const gap = gapClock();
 		if (gap) skipGap(gap);
-		ds.setAttr('data-ds-tt', feed ? '1' : '0');
+		ds.setAttr('data-ds-tt', place());
 		if (!feed) {
 			hidePhotos();
 			markSolo(null);
@@ -1247,7 +1284,8 @@
 			gate = offFeedGate(now);
 			return;
 		}
-		offSince = 0;
+		awaySince = 0;
+		leaving = 0;
 		const list = articles();
 		const article = activeArticle(list) || (list.includes(curArticle) ? curArticle : null);
 		const before = solo;
@@ -1471,7 +1509,7 @@
 	if (!installed) return;
 
 	readRetry();
-	ds.setAttr('data-ds-tt', onFeed() ? '1' : '0');
+	ds.setAttr('data-ds-tt', place());
 	ds.loop(tick, 200);
 	ds.loop(tickSubs, 120);
 	pusher.start(200);

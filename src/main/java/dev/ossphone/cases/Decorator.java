@@ -2023,6 +2023,10 @@ public final class Decorator {
       this.slider(p, "Bead size", 50.0, 130.0, this.look.beadSize * 100.0, v -> Math.round(v) + "%", v -> this.look.beadSize = Math.round(v) / 100.0F);
       p.y += 4.0F;
       this.slider(p, "Length", 60.0, 170.0, this.look.length, v -> Math.round(v / 10.0) + " cm", v -> this.look.length = (float)v);
+      p.y += 4.0F;
+      this.slider(p, "Stiffness", 0.0, 100.0, this.look.stiff * 100.0, v -> Math.round(v) + "%", v -> this.look.stiff = Math.round(v) / 100.0F);
+      p.y += 4.0F;
+      this.note(p, "0% swings freely, 100% hardly moves.");
    }
 
    private static List<Look.Bead> copy(List<Look.Bead> of) {

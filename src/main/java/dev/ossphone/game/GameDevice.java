@@ -710,6 +710,7 @@ public final class GameDevice implements Device {
       return switch (what) {
          case "answer" -> OssPhone.answerKey;
          case "reply" -> OssPhone.replyKey;
+         case "show" -> OssPhone.showKey;
          default -> OssPhone.hangUpKey;
       };
    }

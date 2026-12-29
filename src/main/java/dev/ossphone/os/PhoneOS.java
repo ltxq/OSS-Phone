@@ -837,7 +837,18 @@ public final class PhoneOS {
       }
    }
 
+   private volatile boolean hushed;
+
+   /** Others look at the screen: what comes in meanwhile waits, it is not for them. */
+   public void hush(boolean on) {
+      this.hushed = on;
+   }
+
    private void drawBanner(Graphics2D g, float areaW) {
+      if (this.hushed) {
+         return;
+      }
+
       Lang.written(() -> this.banner(g, areaW));
    }
 

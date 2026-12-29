@@ -67,6 +67,41 @@ public final class HeadLook {
       public boolean face = true;
       public boolean leg = true;
 
+      /** In a few words, for other players' phones. */
+      public String told() {
+         return this.spot + "," + tenth(this.x) + "," + tenth(this.y) + "," + tenth(this.out) + "," + tenth(this.turn) + "," + tenth(this.tip) + "," + tenth(this.roll) + "," + (this.face ? 1 : 0) + "," + (this.leg ? 1 : 0);
+      }
+
+      private static float tenth(float v) {
+         return Math.round(v * 10.0F) / 10.0F;
+      }
+
+      /** Reads that, whoever wrote it; null if it is not one. */
+      public static Place read(String text) {
+         String[] s = text.length() > 90 ? new String[0] : text.split(",");
+         if (s.length != 9 || !java.util.List.of(SPOTS).contains(s[0])) {
+            return null;
+         }
+
+         HeadLook l = new HeadLook();
+         Place p = l.phone;
+         try {
+            p.spot = s[0];
+            p.x = Float.parseFloat(s[1]);
+            p.y = Float.parseFloat(s[2]);
+            p.out = Float.parseFloat(s[3]);
+            p.turn = Float.parseFloat(s[4]);
+            p.tip = Float.parseFloat(s[5]);
+            p.roll = Float.parseFloat(s[6]);
+            p.face = s[7].equals("1");
+            p.leg = s[8].equals("1");
+         } catch (NumberFormatException e) {
+            return null;
+         }
+
+         return l.fixed().phone;
+      }
+
       boolean onLeg() {
          return !this.spot.startsWith("arm") && this.y < -12.0F;
       }
@@ -79,6 +114,8 @@ public final class HeadLook {
    public boolean solid = true;
    /** The cord is put into the phone when music plays; without it there is no cord. */
    public boolean plug = true;
+   /** How little the cord swings: 0 as it likes, 1 hardly. */
+   public float stiff = 0.5F;
    public Place phone = new Place();
    public Set in = fresh(IN);
    public Set clip = fresh(CLIP);
@@ -118,6 +155,66 @@ public final class HeadLook {
    /** With its cord on. */
    public boolean wired() {
       return this.corded() && this.plug;
+   }
+
+   /** More than all this ever takes. */
+   static final int LONGEST = 400;
+
+   /** The kind they wear now in a few words, for the others. */
+   String toldSet() {
+      Set s = this.set();
+      StringBuilder o = new StringBuilder(this.kind).append(',').append(this.solid ? 1 : 0).append(',').append(this.plug ? 1 : 0);
+      for (float v : new float[]{this.stiff, s.size, s.band, s.rise, s.length}) {
+         o.append(',').append(Math.round(v * 100.0F));
+      }
+
+      o.append(',').append(s.cord & 0xFFFFFF).append(',').append(s.part & 0xFFFFFF);
+      for (Ear e : new Ear[]{s.left, s.right}) {
+         for (float v : new float[]{e.up, e.front, e.out, e.tilt}) {
+            o.append(',').append(Math.round(v * 100.0F));
+         }
+
+         o.append(',').append(e.bud & 0xFFFFFF).append(',').append(e.tip & 0xFFFFFF);
+      }
+
+      return o.toString();
+   }
+
+   /** Reads that, whoever wrote it; null if it is not one. */
+   static HeadLook readSet(String text) {
+      String[] f = text.split(",");
+      if (f.length < 22 || f[0].equals(NONE) || !java.util.List.of(KINDS).contains(f[0])) {
+         return null;
+      }
+
+      HeadLook l = new HeadLook();
+      l.kind = f[0];
+      l.solid = f[1].equals("1");
+      l.plug = f[2].equals("1");
+      Set s = l.set();
+      try {
+         l.stiff = Integer.parseInt(f[3]) / 100.0F;
+         s.size = Integer.parseInt(f[4]) / 100.0F;
+         s.band = Integer.parseInt(f[5]) / 100.0F;
+         s.rise = Integer.parseInt(f[6]) / 100.0F;
+         s.length = Integer.parseInt(f[7]) / 100.0F;
+         s.cord = Integer.parseInt(f[8]) & 0xFFFFFF;
+         s.part = Integer.parseInt(f[9]) & 0xFFFFFF;
+         for (int i = 0; i < 2; i++) {
+            Ear e = s.ear(i == 0);
+            int o = 10 + i * 6;
+            e.up = Integer.parseInt(f[o]) / 100.0F;
+            e.front = Integer.parseInt(f[o + 1]) / 100.0F;
+            e.out = Integer.parseInt(f[o + 2]) / 100.0F;
+            e.tilt = Integer.parseInt(f[o + 3]) / 100.0F;
+            e.bud = Integer.parseInt(f[o + 4]) & 0xFFFFFF;
+            e.tip = Integer.parseInt(f[o + 5]) & 0xFFFFFF;
+         }
+      } catch (NumberFormatException e) {
+         return null;
+      }
+
+      return l.fixed();
    }
 
    public Set set() {
@@ -174,6 +271,7 @@ public final class HeadLook {
          this.phone = new Place();
       }
 
+      this.stiff = clamp(this.stiff, 0.0F, 1.0F, 0.5F);
       Place p = this.phone;
       if (p.spot == null || !java.util.List.of(SPOTS).contains(p.spot)) {
          p.spot = "right";

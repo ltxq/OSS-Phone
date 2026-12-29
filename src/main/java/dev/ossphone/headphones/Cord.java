@@ -3,10 +3,11 @@ package dev.ossphone.headphones;
 import java.util.ArrayList;
 import java.util.List;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * The cord: points on a string, 120 times a second. Two branches from the ears meet at a joint, and one goes on to the
+ * The cord: points on a string, at least 120 times a second and always a whole number of times a picture, or it would tremble. Two branches from the ears meet at a joint, and one goes on to the
  * plug. Counted next to the player's body, in pixels of a skin; the body, the arms and the phone keep it out.
  */
 public final class Cord {
@@ -25,6 +26,8 @@ public final class Cord {
    public static final int[][] CHAIN = new int[3][];
    private static final int[] PINS = {0, NB, N - 1};
    private static final double STEP = 1.0 / 120.0;
+   /** Pictures come no quicker than this for the cord. */
+   private static final double LEAST = 1.0 / 260.0;
    private static final double NEAR = 0.4;
 
    static {
@@ -63,6 +66,8 @@ public final class Cord {
       /** Nothing holds the cord: it is carried round the body. */
       public boolean free;
       public double length = 1.0;
+      /** 0: it swings as it likes, 1: it goes along with the player and hardly swings. */
+      public float stiff;
       /** How much of the lower end is out of the pocket. */
       public double lower = 1.0;
       /** Thicker clothes. */
@@ -92,6 +97,11 @@ public final class Cord {
    private boolean wasBehind;
    private boolean wasClip;
    private double left;
+   /** How long the last step was. */
+   private double was = STEP;
+   private final Vector3f gone = new Vector3f();
+   /** How far the plug goes in this step. */
+   private final double[] pulls = new double[3];
    private double tight;
    private double pass;
 
@@ -138,6 +148,9 @@ public final class Cord {
       this.tight = 0.0;
       this.pass = 0.0;
       this.left = 0.0;
+      this.was = STEP;
+      this.gone.zero();
+      java.util.Arrays.fill(this.pulls, 0.0);
       this.wasBehind = r.behind;
       this.wasClip = r.clip;
       System.arraycopy(r.ends, 0, this.ends, 0, 9);
@@ -160,7 +173,7 @@ public final class Cord {
       }
 
       for (int k = 0; k < 240; k++) {
-         this.step();
+         this.step(STEP);
       }
 
       this.ready = true;
@@ -188,10 +201,12 @@ public final class Cord {
       this.walls();
       // The player turned: what hangs freely stays where it was in the world for the moment.
       if (r.turned != null) {
+         // A stiff one goes along.
+         Matrix4f turned = r.stiff > 0.0F ? new Matrix4f().rotation(new Quaternionf().slerp(r.turned.getNormalizedRotation(new Quaternionf()), 1.0F - 0.95F * r.stiff)) : r.turned;
          Vector3f p = new Vector3f();
          for (double[] a : new double[][]{this.pt, this.old, this.ends}) {
             for (int i = 0; i < a.length; i += 3) {
-               r.turned.transformPosition(p.set((float)a[i], (float)a[i + 1], (float)a[i + 2]));
+               turned.transformPosition(p.set((float)a[i], (float)a[i + 1], (float)a[i + 2]));
                a[i] = p.x;
                a[i + 1] = p.y;
                a[i + 2] = p.z;
@@ -199,18 +214,28 @@ public final class Cord {
          }
       }
 
-      int n = Math.min(12, (int)Math.floor((this.left + dt) / STEP));
-      this.left = Math.min(0.1, this.left + dt - n * STEP);
+      this.gone.add(r.went);
+      this.left = Math.min(0.1, this.left + dt);
+      if (this.left < LEAST) {
+         return;
+      }
+
+      int n = (int)Math.ceil(this.left / STEP - 0.01);
+      double h = this.left / n;
+      this.left = 0.0;
+      // A third of the way the player goes is felt by the cord.
+      double feels = 0.35 * (1.0 - 0.9 * r.stiff) / n;
+      for (int q = 0; q < 3; q++) {
+         this.pulls[q] = (r.ends[6 + q] - this.ends[6 + q]) / n;
+      }
+
       for (int k = 1; k <= n; k++) {
-         // A third of the way the player goes is felt by the cord.
          for (int i = 0; i < N; i++) {
             if (this.inv[i] > 0.0) {
-               this.pt[i * 3] -= r.went.x * 0.35 / n;
-               this.old[i * 3] -= r.went.x * 0.35 / n;
-               this.pt[i * 3 + 1] -= r.went.y * 0.35 / n;
-               this.old[i * 3 + 1] -= r.went.y * 0.35 / n;
-               this.pt[i * 3 + 2] -= r.went.z * 0.35 / n;
-               this.old[i * 3 + 2] -= r.went.z * 0.35 / n;
+               for (int q = 0; q < 3; q++) {
+                  this.pt[i * 3 + q] -= this.gone.get(q) * feels;
+                  this.old[i * 3 + q] -= this.gone.get(q) * feels;
+               }
             }
          }
 
@@ -222,12 +247,11 @@ public final class Cord {
             }
          }
 
-         this.step();
+         this.step(h);
       }
 
-      if (n > 0) {
-         System.arraycopy(r.ends, 0, this.ends, 0, 9);
-      }
+      this.gone.zero();
+      System.arraycopy(r.ends, 0, this.ends, 0, 9);
 
       for (int i = 0; i < this.pt.length; i += 3) {
          double d = Math.hypot(Math.hypot(this.pt[i] - r.ends[0], this.pt[i + 1] - r.ends[1]), this.pt[i + 2] - r.ends[2]);
@@ -238,17 +262,23 @@ public final class Cord {
       }
    }
 
-   private void step() {
-      double drag = Math.exp(-1.7 * STEP);
-      double g = 175.0 * STEP * STEP;
+   private void step(double h) {
+      double stiff = this.room.stiff;
+      double drag = Math.exp(-(1.7 + 34.0 * stiff * stiff) * h) * h / this.was;
+      double follows = 1.0 - Math.exp(-34.0 * stiff * stiff * h);
+      double most = 1.2 * h / STEP;
+      double g = 175.0 * h * h;
+      this.was = h;
       double[] pull = {this.room.down.x * g, this.room.down.y * g, this.room.down.z * g};
       for (int i = 0; i < N; i++) {
          if (this.inv[i] > 0.0) {
+            // How much this point has to do with the hand that holds the phone.
+            double hand = follows * Math.max(0, i - NB * 2 + 2) / (NS - 1.0);
             for (int k = 0; k < 3; k++) {
                int o = i * 3 + k;
                double v = (this.pt[o] - this.old[o]) * drag;
                this.old[o] = this.pt[o];
-               this.pt[o] += Math.max(-1.2, Math.min(1.2, v)) + pull[k];
+               this.pt[o] += Math.max(-most, Math.min(most, v)) + this.pulls[k] * hand + pull[k];
             }
          }
       }
@@ -267,7 +297,7 @@ public final class Cord {
 
             if (it % 3 == 0) {
                for (int i = 0; i + 2 < c.length; i++) {
-                  this.tie(c[i], c[i + 2], l * 1.72, 0.35, true);
+                  this.tie(c[i], c[i + 2], l * (1.72 + 0.2 * stiff), 0.35 + 0.25 * stiff, true);
                }
             }
          }
@@ -283,9 +313,9 @@ public final class Cord {
 
       // Caught behind a shoulder and pulled tight for half a second: it may slip through, and is led out again bit by bit.
       if (this.pass > 0.0) {
-         this.pass -= STEP;
+         this.pass -= h;
       } else {
-         this.tight = this.stretch() > 1.3 ? this.tight + STEP : 0.0;
+         this.tight = this.stretch() > 1.3 ? this.tight + h : 0.0;
          if (this.tight > 0.5) {
             this.tight = 0.0;
             this.pass = 0.45;

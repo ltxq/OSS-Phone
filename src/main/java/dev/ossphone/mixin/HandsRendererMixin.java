@@ -1,6 +1,7 @@
 package dev.ossphone.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.ossphone.render.PhoneHands;
 import dev.ossphone.render.PhoneRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -31,7 +32,7 @@ import net.minecraft.world.entity.player.PlayerModelPart;
 //?} else {
 /*@Mixin(ItemInHandRenderer.class)
 *///?}
-public abstract class HandsRendererMixin {
+public abstract class HandsRendererMixin implements PhoneHands {
    private int ossphone$light = 15728880;
 
    //? if >=26.3 {
@@ -87,6 +88,46 @@ public abstract class HandsRendererMixin {
       }
    }
 
+   /** The hand that is needed for the plug goes down with what it holds, as when another item is chosen, and comes back. */
+   @org.spongepowered.asm.mixin.injection.ModifyVariable(
+      //? if >=26.2 {
+      method = "submitArmWithItem",
+      //?} else {
+      /*method = "renderArmWithItem",
+      *///?}
+      at = @At("HEAD"),
+      ordinal = 3,
+      argsOnly = true
+   )
+   private float ossphone$aside(float down) {
+      return dev.ossphone.headphones.Headphones.worn() ? Math.max(down, dev.ossphone.headphones.Headphones.aside()) : down;
+   }
+
+   /** A fresh pose: no view bobbing or sway, so the screen always faces the camera square on. */
+   @Override
+   //? if >=26.3 {
+   public void ossphone$sendPhone(SubmitNodeCollector queue, net.minecraft.client.renderer.state.level.PlayerRenderState player) {
+      if (PhoneRenderer.takeTurn()) {
+         //? if >=26.4 {
+         /*PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> this.submitPlayerHand(p, queue, this.ossphone$light, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT, player));
+         *///?} else {
+         PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> this.renderPlayerHand(p, queue, this.ossphone$light, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT, player));
+         //?}
+      }
+   }
+   //?} else {
+   /*public void ossphone$sendPhone(SubmitNodeCollector queue, AbstractClientPlayer player) {
+      if (PhoneRenderer.takeTurn()) {
+         PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> ossphone$hand(p, queue, this.ossphone$light, right, player));
+         //? if <26.2 {
+         if (PhoneRenderer.meshPending()) {
+            PhoneRenderer.drawMesh(null);
+         }
+         //?}
+      }
+   }
+   *///?}
+
    //? if >=1.21.9 <26.2 {
    /*/^*
     * Before 26.2 the game draws the hands itself (renderAllFeatures) before this method returns, while the hand model-view
@@ -97,11 +138,7 @@ public abstract class HandsRendererMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;renderAllFeatures()V")
    )
    private void ossphone$submitPhone(float partialTick, PoseStack pose, SubmitNodeCollector queue, LocalPlayer player, int light, CallbackInfo ci) {
-      // A fresh pose: no view bobbing or sway, so the screen always faces the camera square on.
-      PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> ossphone$hand(p, queue, this.ossphone$light, right, player));
-      if (PhoneRenderer.meshPending()) {
-         PhoneRenderer.drawMesh(null);
-      }
+      this.ossphone$sendPhone(queue, player);
    }
    *///?}
 
@@ -109,12 +146,7 @@ public abstract class HandsRendererMixin {
    /*/^* Before 1.21.9 the hands go into the game's buffers, which are drawn at the end of this method. ^/
    @Inject(method = "renderHandsWithItems", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;endBatch()V"))
    private void ossphone$submitPhone(float partialTick, PoseStack pose, net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers, LocalPlayer player, int light, CallbackInfo ci) {
-      SubmitNodeCollector queue = new SubmitNodeCollector(buffers);
-      // A fresh pose: no view bobbing or sway, so the screen always faces the camera square on.
-      PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> ossphone$hand(p, queue, this.ossphone$light, right, player));
-      if (PhoneRenderer.meshPending()) {
-         PhoneRenderer.drawMesh(null);
-      }
+      this.ossphone$sendPhone(new SubmitNodeCollector(buffers), player);
    }
 
    @Inject(method = "renderHandsWithItems", at = @At("TAIL"))
@@ -140,18 +172,12 @@ public abstract class HandsRendererMixin {
    private void ossphone$submitPhone(
       float partialTick, PoseStack pose, SubmitNodeCollector queue, net.minecraft.client.renderer.state.level.PlayerRenderState player, FirstPersonHandsAndItemsRenderState state, CallbackInfo ci
    ) {
-      // A fresh pose: no view bobbing or sway, so the screen always faces the camera square on.
-      //? if >=26.4 {
-      /*PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> this.submitPlayerHand(p, queue, this.ossphone$light, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT, player));
-      *///?} else {
-      PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> this.renderPlayerHand(p, queue, this.ossphone$light, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT, player));
-      //?}
+      this.ossphone$sendPhone(queue, player);
    }
    //?} elif >=26.2 {
    /*@Inject(method = "submitHandsWithItems", at = @At("TAIL"))
    private void ossphone$submitPhone(float partialTick, PoseStack pose, SubmitNodeCollector queue, LocalPlayer player, int light, CallbackInfo ci) {
-      // A fresh pose: no view bobbing or sway, so the screen always faces the camera square on.
-      PhoneRenderer.submit(PhoneRenderer.steadyPose(), queue, (p, right) -> ossphone$hand(p, queue, this.ossphone$light, right, player));
+      this.ossphone$sendPhone(queue, player);
    }
    *///?}
 

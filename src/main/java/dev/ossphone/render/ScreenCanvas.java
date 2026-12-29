@@ -61,6 +61,14 @@ public final class ScreenCanvas {
    }
 
    private volatile Watcher watcher;
+   /** Others look at the screen that is held out to them; it gets a picture now and then after something changed. */
+   private volatile java.util.function.Supplier<dev.ossphone.air.Glimpse.Mine> glimpse = () -> null;
+   private boolean glimpseOwed;
+
+   void glimpse(java.util.function.Supplier<dev.ossphone.air.Glimpse.Mine> to) {
+      this.glimpse = to;
+   }
+
    /** Nanoseconds that drawing takes, about. */
    private double cost;
 
@@ -250,6 +258,7 @@ public final class ScreenCanvas {
                }
 
                this.cost += (System.nanoTime() - start - this.cost) * 0.05;
+               this.glimpseOwed = true;
                int[] pixels = ((DataBufferInt)image.getRaster().getDataBuffer()).getData();
                if (watched) {
                   eye.picture(pixels, w, h);
@@ -262,6 +271,12 @@ public final class ScreenCanvas {
                }
             } else if (seen && this.owed && image != null && start - this.allAt >= AGAIN_NANOS) {
                this.finish(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), image.getWidth(), image.getHeight(), scale);
+            }
+
+            dev.ossphone.air.Glimpse.Mine others = image != null ? this.glimpse.get() : null;
+            if (others != null && (this.glimpseOwed || others.fresh()) && others.wants()) {
+               this.glimpseOwed = false;
+               others.picture(((DataBufferInt)image.getRaster().getDataBuffer()).getData(), image.getWidth(), image.getHeight());
             }
          } catch (InterruptedException var14) {
             return;

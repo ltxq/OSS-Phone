@@ -1026,7 +1026,7 @@ public final class SportsApp implements PhoneApp {
       loud(g, os.fonts.bold(38.0F), Color.WHITE, "Who's in?", this.vw * 0.5F, this.top + 38.0F, 1.0);
       Comms comms = Comms.get();
       CommsStore store = comms.store();
-      List<CommsStore.Contact> all = store == null ? List.of() : store.contacts();
+      List<CommsStore.Contact> all = store == null ? List.of() : store.friends();
       float cx = this.vw * 0.5F + (this.wide ? 20.0F : 0.0F);
       if (all.isEmpty()) {
          loud(g, os.fonts.bold(24.0F), PAPER, "Add friends in Contacts or Air", cx, this.vh * 0.5F, 1.0);

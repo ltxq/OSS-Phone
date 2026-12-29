@@ -72,7 +72,7 @@ public final class Comms {
       public String mic = "";
       /** Takes steady noise (fans, keys) out of our voice. */
       public boolean quietNoise = true;
-      /** Turns away calls and messages from people who are not contacts and can't show a real Minecraft account. */
+      /** Turns away friend requests from people who can't show a real Minecraft account. */
       public boolean onlyAccounts;
       /** Who sees this phone in Air: OFF, OPEN (while Air is open; friends always) or EVERYONE. */
       public String air = "OPEN";
@@ -110,6 +110,10 @@ public final class Comms {
       boolean handedOver;
       /** Their proof was for this very link. Phones before 0.7.5 can't do that, nor confirm a reaction. */
       boolean bound;
+      /** No friend, but in a group with us: good for that and nothing else. */
+      boolean near;
+      /** Whether we are their friend: "yes", "ask" (they want us to be) or "no". Null: a phone from before 0.9, for which everybody is. */
+      String friend;
 
       Session(boolean relay, String mine, String theirs) {
          this.relay = relay;
@@ -126,6 +130,7 @@ public final class Comms {
    private volatile JsonObject myProof;
    private final Air air = new Air(new AirHost());
    private final ServerLine line = new ServerLine(dev.ossphone.game.ServerWire::send, new LineEvents());
+   private boolean wasShown;
    private boolean wasOut;
    private final Pool pool = new Pool(new GameLine("pool"));
    private final Chess chess = new Chess(new GameLine("chess"));
@@ -196,6 +201,10 @@ public final class Comms {
 
       // First of all: whatever else goes wrong below, hanging up works.
       this.sureItIsOver();
+      for (Runnable r = this.soon.poll(); r != null; r = this.soon.poll()) {
+         r.run();
+      }
+
       dev.ossphone.game.Quiet.tick(mc);
       dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body(), n.with()));
       if (this.engine == null) {
@@ -219,9 +228,11 @@ public final class Comms {
       }
 
       boolean out = PhoneRenderer.state().held();
-      if (++this.airTicks % 10 == 0 || out != this.wasOut) {
+      boolean shows = dev.ossphone.render.Showing.on();
+      if (++this.airTicks % (shows ? 5 : 10) == 0 || out != this.wasOut || shows != this.wasShown) {
          // At once when the phone is taken out or put away: others see it in the hand.
          this.wasOut = out;
+         this.wasShown = shows;
          this.air.tick(dev.ossphone.game.AirScout.look(mc));
       }
 
@@ -238,21 +249,29 @@ public final class Comms {
 
       if (this.airTicks % 100 == 0) {
          this.sessions.forEach(this::checkAccount);
+         this.sessions.forEach(this::checkNear);
       }
 
       if (this.net == Net.ONLINE && now - this.lastFlush > FLUSH_MS) {
          this.lastFlush = now;
          for (UUID id : this.store.waiting()) {
             Session s = this.sessions.get(id);
-            if (s == null || !s.verified) {
+            if ((s == null || !s.verified) && this.store.friend(id)) {
                this.js("pp.open", this.at(id));
             }
          }
       }
 
+      this.tellKnown();
       this.lookAround(now);
       if (this.airTicks % 20 == 0) {
          this.photos.tick(this::verified);
+         if (this.net == Net.ONLINE && this.pageReady()) {
+            this.friends.tick(now);
+            this.groups.tick(now);
+         }
+
+         this.groupCalls.tick(now);
       }
 
       this.followMic();
@@ -264,10 +283,502 @@ public final class Comms {
       }
 
       UUID with = this.callPeer;
-      if (this.airTicks % 40 == 0 && with != null && this.call != CallState.IDLE && now - this.callBegan > 3000L) {
+      if (this.airTicks % 40 == 0 && with != null && this.callGroup == null && this.call != CallState.IDLE && now - this.callBegan > 3000L) {
          // Should the two ever disagree, the phone would ring or be in a call forever.
          this.js("pp.still", this.at(with));
       }
+   }
+
+   private final Friends friends = new Friends(new FriendsHost());
+   private int toldKnown = -1;
+   private int toldGroups = -1;
+
+   /** Whom the page lets near. */
+   private JsonArray known() {
+      JsonArray all = new JsonArray();
+      this.toldKnown = this.store.changes();
+      for (CommsStore.Contact c : this.store.contacts()) {
+         UUID id = UUID.fromString(c.uuid);
+         if (!this.store.blocked(id)) {
+            all.add(id(id));
+         }
+      }
+
+      this.groupies().forEach(all::add);
+      return all;
+   }
+
+   /** Those of them who are no friends, but in a group with us. */
+   private JsonArray groupies() {
+      JsonArray all = new JsonArray();
+      this.toldGroups = this.groups.changes();
+      for (UUID id : this.groups.near()) {
+         if (this.store.contact(id) == null) {
+            all.add(id(id));
+         }
+      }
+
+      return all;
+   }
+
+   private void tellKnown() {
+      if (this.page != null && (this.toldKnown != this.store.changes() || this.toldGroups != this.groups.changes())) {
+         this.page.eval("pp.know(" + this.known() + "," + this.groupies() + ")");
+      }
+   }
+
+   // ------------------------------------------------------------ groups
+
+   private Groups groups;
+   private final GroupCalls groupCalls = new GroupCalls(new GroupCallsHost());
+   /** What groups want of the phone: they are locked while they say so, and the phone may be locked while it asks them. */
+   private final java.util.Queue<Runnable> soon = new java.util.concurrent.ConcurrentLinkedQueue<>();
+   /** The group of the call there is, or null: it is one with a single friend. */
+   private volatile String callGroup;
+   private volatile String callGroupName = "";
+
+   /** Null until a world was joined. */
+   public Groups groups() {
+      return this.groups;
+   }
+
+   public GroupCalls groupCalls() {
+      return this.groupCalls;
+   }
+
+   /** So many groups ask us in. */
+   public int groupInvitations() {
+      return this.groups == null ? 0 : this.groups.invitations();
+   }
+
+   public String callGroup() {
+      return this.callGroup;
+   }
+
+   public UUID me() {
+      return this.me;
+   }
+
+   /** Who is on the line: a friend, or a group. */
+   public String callName() {
+      UUID peer = this.callPeer;
+      return this.callGroup != null ? this.callGroupName : peer == null || this.store == null ? "" : this.store.name(peer);
+   }
+
+   /** Friends, by the ids they are found under now. */
+   private List<UUID> found(java.util.Collection<UUID> who) {
+      return who.stream().map(this.store::now).distinct().toList();
+   }
+
+   public Groups.Group createGroup(String name, java.util.Collection<UUID> friends) {
+      Groups.Group g = this.groups.create(name, this.found(friends));
+      this.tellKnown();
+      return g;
+   }
+
+   public void addToGroup(String id, java.util.Collection<UUID> friends) {
+      this.groups.add(id, this.found(friends));
+      this.tellKnown();
+   }
+
+   /** Calls everybody in the group, or comes into the call it has already. */
+   public void callGroup(String id) {
+      Groups.Group g = this.groups == null ? null : this.groups.get(id);
+      if (g == null || !g.joined || this.call != CallState.IDLE) {
+         return;
+      }
+
+      if (this.net != Net.ONLINE) {
+         this.say(this.net == Net.ID_TAKEN ? "Your number is in use elsewhere" : "You're offline — calls need the internet");
+         return;
+      }
+
+      List<UUID> others = this.groups.others(id);
+      if (others.isEmpty()) {
+         this.say("Nobody has joined this group yet");
+         return;
+      }
+
+      java.util.Set<UUID> there = this.groupCalls.there(id);
+      synchronized (this.callLock) {
+         this.newGroupCall(g, there.isEmpty() ? others.getFirst() : there.iterator().next());
+         this.callOut = there.isEmpty();
+         this.call = CallState.OUTGOING;
+      }
+
+      this.tellKnown();
+      this.groupCalls.join(id, System.currentTimeMillis());
+      this.revision.incrementAndGet();
+   }
+
+   private void newGroupCall(Groups.Group g, UUID with) {
+      this.callGroup = g.id;
+      this.callGroupName = g.name;
+      this.callPeer = with;
+      this.callBegan = System.currentTimeMillis();
+      this.hungUpAt = 0L;
+      this.muted = false;
+      this.camOn = false;
+      this.remoteCam = false;
+      this.incomingVideo = false;
+      this.callVideo = false;
+   }
+
+   private boolean near(UUID who) {
+      Session s = this.sessions.get(this.store.now(who));
+      return s != null && (s.verified || s.near) && s.bound;
+   }
+
+   /** Groups change: who may come near for one, and who no longer. */
+   private void checkNear(UUID peer, Session s) {
+      if (s.verified || s.theirKey == null || !s.proofOk) {
+         return;
+      }
+
+      boolean may = s.bound && this.groups.knows(peer, s.theirKey, s.account);
+      if (may && !s.near) {
+         s.near = true;
+         this.js("pp.verified", id(peer), true, true, true);
+         this.groupLink(peer);
+      } else if (!may && s.near) {
+         this.cut(peer);
+      }
+   }
+
+   /** A link that is good for groups. */
+   private void groupLink(UUID peer) {
+      this.groups.linked(peer);
+      this.groupCalls.linked(peer, System.currentTimeMillis());
+   }
+
+   private final class GroupsHost implements Groups.Host {
+      @Override
+      public UUID me() {
+         return Comms.this.me;
+      }
+
+      @Override
+      public String myName() {
+         return Comms.this.myName;
+      }
+
+      @Override
+      public Identity identity() {
+         return Comms.this.identity;
+      }
+
+      @Override
+      public boolean friend(UUID who) {
+         return Comms.this.store.friend(who);
+      }
+
+      @Override
+      public boolean blocked(UUID who) {
+         return Comms.this.store.blocked(who);
+      }
+
+      @Override
+      public String name(UUID who) {
+         CommsStore.Contact c = Comms.this.store.contact(who);
+         return c == null ? null : c.shown();
+      }
+
+      @Override
+      public String key(UUID who) {
+         CommsStore.Contact c = Comms.this.store.contact(who);
+         return c == null ? null : c.key;
+      }
+
+      @Override
+      public boolean linked(UUID who) {
+         return Comms.this.near(who);
+      }
+
+      @Override
+      public void send(UUID who, JsonObject d) {
+         Comms.this.sendData(who, d);
+      }
+
+      @Override
+      public void dial(UUID who) {
+         Comms.this.reach(who);
+      }
+
+      @Override
+      public void left(String group) {
+         if (Comms.this.groupCalls.left(group)) {
+            Comms.this.soon.add(() -> Comms.this.groupOver(group));
+         }
+      }
+
+      @Override
+      public void notify(String title, String body) {
+         Comms.this.soon.add(() -> Comms.this.notifyPhone("phone", title, body));
+      }
+
+      @Override
+      public void changed() {
+         Comms.this.revision.incrementAndGet();
+      }
+   }
+
+   private final class GroupCallsHost implements GroupCalls.Host {
+      @Override
+      public List<UUID> others(String group) {
+         return Comms.this.groups == null ? List.of() : Comms.this.groups.others(group);
+      }
+
+      @Override
+      public boolean linked(UUID who) {
+         return Comms.this.near(who);
+      }
+
+      @Override
+      public void dial(UUID who) {
+         if (Comms.this.net == Net.ONLINE) {
+            Comms.this.tellKnown();
+            Comms.this.js("pp.open", Comms.this.at(who));
+         }
+      }
+
+      @Override
+      public void send(UUID who, JsonObject d) {
+         Comms.this.sendData(who, d);
+      }
+
+      @Override
+      public void enter(String group, boolean first) {
+         Comms.this.js("pp.groupIn", group, first);
+      }
+
+      @Override
+      public void with(List<UUID> who) {
+         Comms.this.js("pp.groupWith", who.stream().map(Comms.this::at).toList());
+      }
+
+      @Override
+      public void out() {
+         Comms.this.js("pp.groupOut");
+      }
+
+      @Override
+      public void rings(String group, UUID from) {
+         Comms.this.soon.add(() -> Comms.this.groupRings(group, from));
+      }
+
+      @Override
+      public void begun() {
+         Comms.this.soon.add(Comms.this::groupBegun);
+      }
+
+      @Override
+      public void over(String group) {
+         Comms.this.soon.add(() -> Comms.this.groupOver(group));
+      }
+
+      @Override
+      public void changed() {
+         Comms.this.revision.incrementAndGet();
+      }
+   }
+
+   private void groupRings(String id, UUID from) {
+      Groups.Group g = this.groups.get(id);
+      boolean rings;
+      synchronized (this.callLock) {
+         rings = g != null && g.joined && this.call == CallState.IDLE;
+         if (rings) {
+            this.hushed = dev.ossphone.game.Quiet.hushes(from);
+            this.newGroupCall(g, from);
+            this.callOut = false;
+            this.call = CallState.RINGING;
+         }
+      }
+
+      if (!rings) {
+         this.groupCalls.quiet(id);
+         if (g != null) {
+            this.notifyPhone("phone", g.name, "A group call has started");
+         }
+
+         return;
+      }
+
+      this.raise();
+      this.revision.incrementAndGet();
+   }
+
+   private void groupBegun() {
+      synchronized (this.callLock) {
+         if (this.callGroup == null || this.call != CallState.OUTGOING) {
+            return;
+         }
+
+         this.call = CallState.ACTIVE;
+      }
+
+      this.connected();
+      this.revision.incrementAndGet();
+   }
+
+   private void groupOver(String id) {
+      if (id.equals(this.callGroup)) {
+         this.endCall(this.call == CallState.RINGING ? "missed" : "hangup");
+         this.revision.incrementAndGet();
+      }
+   }
+
+   /** The way of {@link Friends} to the page, the contacts and the player. */
+   private final class FriendsHost implements Friends.Host {
+      @Override
+      public CommsStore store() {
+         return Comms.this.store;
+      }
+
+      @Override
+      public Identity identity() {
+         return Comms.this.identity;
+      }
+
+      @Override
+      public String id() {
+         return Comms.this.myId;
+      }
+
+      @Override
+      public String name() {
+         return Comms.this.myName;
+      }
+
+      @Override
+      public JsonObject proof() {
+         return Comms.this.myProof;
+      }
+
+      @Override
+      public AccountProof accounts() {
+         return Comms.this.accounts;
+      }
+
+      @Override
+      public boolean onlyAccounts() {
+         return Comms.this.config != null && Comms.this.config.onlyAccounts;
+      }
+
+      @Override
+      public void note(String to, String note) {
+         Comms.this.js("pp.friendNote", to, note);
+      }
+
+      @Override
+      public void dial(UUID friend) {
+         Comms.this.tellKnown();
+         Comms.this.reach(friend);
+      }
+
+      @Override
+      public void dialOld(UUID who) {
+         Comms.this.tellKnown();
+         Comms.this.js("pp.open", Comms.this.at(who));
+      }
+
+      @Override
+      public void moved(UUID shown, JsonObject note) {
+         Comms.this.onMoved(shown, note);
+      }
+
+      @Override
+      public void lookUp(UUID who, Consumer<String> done) {
+         for (PlayerInfo p : Comms.this.serverPlayers()) {
+            if (p.getProfile().id().equals(who)) {
+               done.accept(p.getProfile().name());
+               return;
+            }
+         }
+
+         if (!AccountProof.offline(who)) {
+            Comms.this.accountName(who, name -> Minecraft.getInstance().execute(() -> done.accept(name)));
+         }
+      }
+
+      @Override
+      public void befriended(UUID who) {
+         Comms.this.tellKnown();
+         UUID id = Comms.this.store.now(who);
+         Session s = Comms.this.sessions.get(id);
+         if (s == null || s.verified || s.theirKey == null || !s.proofOk) {
+            return;
+         }
+
+         if (s.friend == null) {
+            // It thinks that we had everything it said: on a new connection it says it again.
+            Comms.this.cut(id);
+            Comms.this.reach(id);
+            return;
+         }
+
+         JsonObject d = new JsonObject();
+         d.addProperty("k", "friend");
+         d.addProperty("w", "yes");
+         Comms.this.sendData(id, d);
+         Comms.this.checkVerified(id, s);
+      }
+
+      @Override
+      public void keyChanged(UUID who, String key) {
+         Comms.this.keyChanged(who, key);
+      }
+
+      @Override
+      public void notify(String title, String body) {
+         Comms.this.notifyPhone("contacts", title, body);
+      }
+
+      @Override
+      public void changed() {
+         Comms.this.revision.incrementAndGet();
+      }
+   }
+
+   private void cut(UUID now) {
+      this.sessions.remove(now);
+      this.js("pp.verified", id(now), false);
+   }
+
+   private void keyChanged(UUID who, String key) {
+      this.store.setKey(who, key, false);
+      this.notifyPhone("phone", this.store.name(who), "Identity key changed — check before talking");
+   }
+
+   public void acceptFriend(UUID id) {
+      this.friends.accept(id);
+   }
+
+   public void declineFriend(UUID id) {
+      this.friends.decline(id, System.currentTimeMillis());
+   }
+
+   /** So many want to be friends. */
+   public int friendRequests() {
+      return this.store == null ? 0 : this.store.requests().size();
+   }
+
+   /** Out of the contacts, and out of reach for them. Returns what brings them back. */
+   public Runnable remove(UUID id) {
+      UUID now = this.store.now(id);
+      this.friends.removed(id);
+      Runnable back = this.store.remove(id);
+      if (this.callGroup == null && now.equals(this.callPeer)) {
+         this.hangUp();
+      }
+
+      this.cut(now);
+      this.tellKnown();
+      this.revision.incrementAndGet();
+      return () -> {
+         back.run();
+         this.revision.incrementAndGet();
+      };
    }
 
    private final Presence presence = new Presence();
@@ -280,7 +791,7 @@ public final class Comms {
       }
 
       if (this.call == CallState.IDLE) {
-         UUID id = this.presence.next(who -> this.verified(who) || this.store.blocked(who), now);
+         UUID id = this.presence.next(who -> this.verified(who) || this.store.blocked(who) || !this.store.friend(who), now);
          if (id != null) {
             this.js("pp.open", this.at(id));
          }
@@ -294,13 +805,33 @@ public final class Comms {
    /** These friends are on the screen now: {@link #presence(UUID)} will know about them soon. */
    public void showing(java.util.Collection<UUID> who) {
       if (this.store != null) {
-         this.presence.shown(who.stream().map(this.store::now).toList(), System.currentTimeMillis());
+         java.util.Set<UUID> all = new java.util.LinkedHashSet<>();
+         who.forEach(id -> all.add(this.store.now(id)));
+         if (this.remote != null && this.remote.showsFriends()) {
+            this.store.friends().forEach(c -> all.add(UUID.fromString(c.uuid)));
+         }
+
+         this.presence.shown(all, System.currentTimeMillis());
       }
+   }
+
+   /** Who is there, by their names on the network: for the list on the player's real phone. */
+   JsonObject whoIsThere() {
+      JsonObject o = new JsonObject();
+      for (CommsStore.Contact c : this.store.friends()) {
+         UUID id = UUID.fromString(c.uuid);
+         Presence.State s = this.presence(id);
+         if (s != Presence.State.UNKNOWN) {
+            o.addProperty(this.at(id), s == Presence.State.ONLINE);
+         }
+      }
+
+      return o;
    }
 
    /** Whether somebody has their game open now. */
    public Presence.State presence(UUID id) {
-      if (this.store == null || this.store.blocked(id)) {
+      if (this.store == null || this.store.blocked(id) || !this.store.friend(id)) {
          return Presence.State.UNKNOWN;
       }
 
@@ -743,6 +1274,8 @@ public final class Comms {
          this.myId = id(this.me);
          this.dir = this.ownFolder(Device.get().dataDir().resolve("comms"));
          this.identity = Identity.load(this.dir.resolve("identity.json"), WebEngineOptions.defaultDataDir().resolveSibling("OssPhone").resolve("Keys"), this.me);
+         // Before the store: with that the phone counts as started.
+         this.groups = new Groups(new GroupsHost(), this.dir.resolve("groups.json"));
          this.store = new CommsStore(this.dir);
          this.photos = new PhotoPost(this.store, this::sendData, (from, what) -> {
             this.notifyChat(from, what.secs > 0 ? "Sent a voice message" : "Sent a photo");
@@ -894,6 +1427,7 @@ public final class Comms {
       }
 
       LOGGER.info("OSS Phone: the player this server calls {} is found as {}", shown, real);
+      this.groups.moved(old, real);
       dev.ossphone.OssConfig.get().moved(shown, real);
       dev.ossphone.OssConfig.get().moved(old, real);
       this.sessions.remove(shown);
@@ -910,13 +1444,18 @@ public final class Comms {
          // We were linked all along: what was written to them under the other id can go now.
          this.sendWaiting(real);
       } else {
-         this.js("pp.open", id(real));
+         this.tellKnown();
+         this.reach(real);
       }
    }
 
    /** Not found: perhaps they have a new id since, which the one the server gave them still leads to. */
    private void onUnavailable(UUID peer) {
       long now = System.currentTimeMillis();
+      if (!this.store.friend(peer)) {
+         return;
+      }
+
       for (UUID shown : this.store.before(peer)) {
          Long asked = this.askedBefore.get(shown);
          if (asked == null || now - asked > 60_000L) {
@@ -930,6 +1469,7 @@ public final class Comms {
       if (this.call != CallState.IDLE && this.page != null) {
          // The game is being closed during a call: say so, or the other side sits in a dead call for half a minute.
          try {
+            this.groupCalls.leave();
             this.page.evalString("pp.hangup(),'ok'").get(500, java.util.concurrent.TimeUnit.MILLISECONDS);
             Thread.sleep(200L);
          } catch (Exception ignored) {
@@ -1007,6 +1547,8 @@ public final class Comms {
       o.addProperty("id", this.myId);
       o.add("hosts", GSON.toJsonTree(this.config.hosts));
       o.add("iceServers", this.ownServers());
+      o.add("friends", this.known());
+      o.add("group", this.groupies());
       o.addProperty("mic", this.config.mic == null ? "" : this.config.mic);
       o.addProperty("noise", this.config.quietNoise);
       return o;
@@ -1056,7 +1598,7 @@ public final class Comms {
       // Not the proof of the account: with it a phone that was removed could go on as this one until the proof runs out.
       // Friends know the key already.
       JsonArray all = new JsonArray();
-      for (CommsStore.Contact c : this.store.contacts()) {
+      for (CommsStore.Contact c : this.store.friends()) {
          UUID who = UUID.fromString(c.uuid);
          if (this.store.blocked(who)) {
             continue;
@@ -1357,10 +1899,32 @@ public final class Comms {
                   this.onData(peer, o.getAsJsonObject("d"));
                }
             }
+            case "friend" -> {
+               if (peer != null && !peer.equals(this.me)) {
+                  this.friends.onNote(peer, o.get("note").getAsString(), System.currentTimeMillis());
+               }
+            }
+            case "stranger" -> {
+               if (peer != null && !peer.equals(this.me)) {
+                  this.friends.onStranger(peer, System.currentTimeMillis());
+               }
+            }
             case "incoming" -> {
                if (peer != null) {
                   this.incomingVideo = o.has("video") && o.get("video").getAsBoolean();
                   this.onIncoming(peer);
+               }
+            }
+            case "group" -> {
+               if (o.get("s").getAsString().equals("over")) {
+                  // The page can't: no network, or it is in another call.
+                  String group = this.callGroup;
+                  if (group != null) {
+                     this.groupCalls.leave();
+                     this.soon.add(() -> this.groupOver(group));
+                  }
+               } else if (peer != null) {
+                  this.groupCalls.voice(peer, o.get("on").getAsBoolean());
                }
             }
             case "noframes" -> this.filmPage = true;
@@ -1411,6 +1975,7 @@ public final class Comms {
       if (this.net == Net.ONLINE && before != Net.ONLINE) {
          // Back online: try the outbox right away.
          this.lastFlush = 0L;
+         this.friends.again();
          LOGGER.info("OSS Phone calls: online via {}", host);
       }
    }
@@ -1422,6 +1987,8 @@ public final class Comms {
       hello.addProperty("pub", this.identity.publicKey());
       hello.addProperty("nonce", s.nonce);
       hello.addProperty("name", this.myName);
+      CommsStore.Contact c = this.store.contact(peer);
+      hello.addProperty("friend", c == null || this.store.blocked(peer) ? "no" : c.isFriend() ? "yes" : "ask");
       JsonObject proof = this.myProof;
       if (proof != null) {
          hello.add("account", proof);
@@ -1446,6 +2013,12 @@ public final class Comms {
 
       switch (d.get("k").getAsString()) {
          case "hello" -> this.onHello(peer, s, d);
+         case "friend" -> {
+            if (!s.verified && s.friend != null && d.get("w").getAsString().equals("yes")) {
+               s.friend = "yes";
+               this.checkVerified(peer, s);
+            }
+         }
          case "moved" -> this.onMoved(peer, d);
          case "account" -> {
             if (d.has("account") && d.get("account").isJsonObject()) {
@@ -1492,6 +2065,16 @@ public final class Comms {
             ack.addProperty("k", "ack");
             ack.addProperty("id", msgId);
             this.sendData(peer, ack);
+         }
+         case "group" -> {
+            if (s.bound && (s.verified || s.near)) {
+               this.groups.onData(peer, d, s.verified);
+            }
+         }
+         case "gcall" -> {
+            if (s.bound && (s.verified || s.near)) {
+               this.groupCalls.onData(peer, d, System.currentTimeMillis());
+            }
          }
          case "want" -> {
             if (s.verified) {
@@ -1560,6 +2143,8 @@ public final class Comms {
          if (s.verified) {
             this.store.proven(peer, s.theirKey);
             this.revision.incrementAndGet();
+         } else if (s.proofOk && this.store.request(peer) != null) {
+            this.friends.wants(peer, s.theirName, s.theirKey, true, true, System.currentTimeMillis());
          }
       }
    }
@@ -1575,11 +2160,12 @@ public final class Comms {
       s.handedOver = c != null && Identity.handedOver(d, c.key, key);
       if (c != null && c.key != null && !c.key.equals(key) && !s.account && !s.handedOver) {
          // Not the key this contact had before: someone else may be using their id. Stop until the user decides.
-         this.store.setKey(peer, key, false);
-         this.notifyPhone("phone", c.name, "Identity key changed — check before talking");
+         this.keyChanged(peer, key);
          this.js("pp.verified", id(peer), false);
          return;
       }
+
+      s.friend = d.has("friend") ? d.get("friend").getAsString() : null;
 
       s.shown = d.has("shown") && d.get("shown").isJsonObject() ? d.getAsJsonObject("shown") : null;
       s.theirKey = key;
@@ -1613,18 +2199,36 @@ public final class Comms {
       }
 
       CommsStore.Contact c = this.store.contact(peer);
-      boolean known = c != null;
-      if (!known && !s.account && this.config.onlyAccounts) {
-         LOGGER.info("OSS Phone: turned away {}, who has no verified account", peer);
-         this.js("pp.verified", id(peer), false);
+      if (c == null || "no".equals(s.friend)) {
+         this.checkNear(peer, s);
+      }
+
+      if (c == null) {
+         // A stranger. Only a server or a group lets them come this far.
+         if (!"no".equals(s.friend)) {
+            this.friends.wants(peer, s.theirName, s.theirKey, s.account, "ask".equals(s.friend), System.currentTimeMillis());
+         }
+
+         if (!s.relay && !s.near) {
+            this.cut(peer);
+         }
+
+         return;
+      }
+
+      if ("no".equals(s.friend)) {
+         // Not yet, for them; they say so if that changes.
          return;
       }
 
       s.verified = true;
-      this.store.ensure(peer, known ? null : s.theirName);
+      if (!c.isFriend()) {
+         this.friends.yes(peer, s.theirKey, s.account);
+      }
+
       if (s.account) {
          // Mojang vouches for them. A key that differs is their new install, or shows the old one was somebody else.
-         if (known && c.key != null && !c.key.equals(s.theirKey) && !s.handedOver) {
+         if (c.key != null && !c.key.equals(s.theirKey) && !s.handedOver) {
             this.notifyPhone("phone", c.name, "New phone — confirmed by their Minecraft account");
          }
 
@@ -1642,6 +2246,7 @@ public final class Comms {
             && id(peer).equals(s.shown.get("id").getAsString()) && Identity.verifyText(s.theirKey, s.shown.get("sig").getAsString(), movedText(id(shown), id(peer)))) {
             UUID old = this.store.now(shown);
             this.store.move(shown, peer, s.theirKey);
+            this.groups.moved(old, peer);
             if (shown.equals(this.callPeer) || old.equals(this.callPeer)) {
                // The call goes on under the real id, or its picture and its end would be taken for somebody else's.
                this.callPeer = peer;
@@ -1651,12 +2256,11 @@ public final class Comms {
          }
       }
 
-      if (!known) {
-         this.lookUpName(peer);
-      }
-
       this.js("pp.verified", id(peer), true, s.bound);
       this.sendWaiting(peer);
+      if (s.bound) {
+         this.groupLink(peer);
+      }
    }
 
    /** What waited for them. */
@@ -1689,8 +2293,8 @@ public final class Comms {
       if (this.store != null && this.store.mark(with, m.id, m.mine, emoji.equals(m.myMark) ? null : emoji, true)) {
          if (this.verified(with)) {
             this.sendMarks(with);
-         } else if (this.net == Net.ONLINE) {
-            this.js("pp.open", this.at(with));
+         } else {
+            this.reach(with);
          }
 
          this.revision.incrementAndGet();
@@ -1819,8 +2423,8 @@ public final class Comms {
    private void post(UUID to, CommsStore.Message m) {
       if (this.verified(to)) {
          this.sendMessage(to, m);
-      } else if (this.net == Net.ONLINE) {
-         this.js("pp.open", this.at(to));
+      } else {
+         this.reach(to);
       }
    }
 
@@ -1901,6 +2505,12 @@ public final class Comms {
    }
 
    private void onIncoming(UUID peer) {
+      if (this.callGroup != null) {
+         // A group rings, or we are on our way into its call.
+         this.js("pp.hangup");
+         return;
+      }
+
       // First of all: from RINGING on the game thread rings.
       this.hushed = dev.ossphone.game.Quiet.hushes(peer);
       this.hungUpAt = 0L;
@@ -1912,6 +2522,10 @@ public final class Comms {
       this.camOn = false;
       this.remoteCam = this.incomingVideo;
       this.callVideo = this.incomingVideo;
+      this.raise();
+   }
+
+   private void raise() {
       if (!this.hushed && !dev.ossphone.game.ScreenAlerts.on()) {
          // The phone comes up in the hand by itself, so that a call is not missed; the mouse stays with the game.
          Minecraft mc = Minecraft.getInstance();
@@ -1925,6 +2539,11 @@ public final class Comms {
    }
 
    private void onCallState(UUID peer, String state, String reason) {
+      if (this.callGroup != null) {
+         // About a single friend who was turned away meanwhile.
+         return;
+      }
+
       switch (state) {
          case "outgoing" -> {
          }
@@ -1939,19 +2558,23 @@ public final class Comms {
                this.call = CallState.ACTIVE;
             }
 
-            this.callStart = System.currentTimeMillis();
-            // Connected: give the mouse and keys back to the game. The phone stays up showing the call.
-            Minecraft mc = Minecraft.getInstance();
-            mc.execute(() -> {
-               if (Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
-                  Mc.setScreen(null);
-               }
-            });
+            this.connected();
          }
          case "ended" -> this.endCall(reason);
          default -> {
          }
       }
+   }
+
+   private void connected() {
+      this.callStart = System.currentTimeMillis();
+      // Connected: give the mouse and keys back to the game. The phone stays up showing the call.
+      Minecraft mc = Minecraft.getInstance();
+      mc.execute(() -> {
+         if (Mc.screen() instanceof dev.ossphone.ui.PhoneUiScreen) {
+            Mc.setScreen(null);
+         }
+      });
    }
 
    private final Object callLock = new Object();
@@ -1962,6 +2585,10 @@ public final class Comms {
 
    /** Whatever call there is, is over. */
    private void endCall(String reason) {
+      if (this.callGroup != null) {
+         this.groupCalls.leave();
+      }
+
       synchronized (this.callLock) {
          CallState was = this.call;
          UUID peer = this.callPeer;
@@ -1983,9 +2610,11 @@ public final class Comms {
 
          int secs = was == CallState.ACTIVE ? (int)((System.currentTimeMillis() - this.callStart) / 1000L) : 0;
          boolean missed = !this.callOut && was == CallState.RINGING && !reason.equals("local");
-         this.store.logCall(peer, this.callOut, secs, missed, this.callVideo);
+         String name = this.callName();
+         this.store.logCall(peer, this.callOut, secs, missed, this.callVideo, this.callGroup, this.callGroup == null ? null : name);
          this.call = CallState.IDLE;
          this.callPeer = null;
+         this.callGroup = null;
          this.muted = false;
          this.camOn = false;
          this.remoteCam = false;
@@ -1994,7 +2623,7 @@ public final class Comms {
          this.localPreview = null;
          this.friend = new FriendPicture();
          if (missed) {
-            this.notifyPhone("phone", this.store.name(peer), "Missed call");
+            this.notifyPhone("phone", name, "Missed call");
          }
 
          String why = switch (reason) {
@@ -2089,7 +2718,8 @@ public final class Comms {
             case "pp.airStart" -> Comms.this.line.near((String)args[0]);
             case "pp.airStop" -> Comms.this.line.near(null);
             case "pp.airSay" -> {
-               if (Comms.this.line.note((String)args[0], (String)args[1])) {
+               // The OSS Link server knows this player by the first name only.
+               if (args[2].equals("") && Comms.this.line.note((String)args[0], (String)args[1])) {
                   return;
                }
             }
@@ -2147,6 +2777,11 @@ public final class Comms {
       @Override
       public Air.Shown shown() {
          return Air.Shown.values()[dev.ossphone.OssConfig.get().shownTo()];
+      }
+
+      @Override
+      public Air.Shown looksAt() {
+         return Air.Shown.values()[dev.ossphone.OssConfig.get().looksAt()];
       }
 
       @Override
@@ -2210,13 +2845,6 @@ public final class Comms {
 
    // ------------------------------------------------------------ names
 
-   private void lookUpName(UUID id) {
-      this.accountName(id, name -> {
-         this.store.ensure(id, name);
-         this.revision.incrementAndGet();
-      });
-   }
-
    /** The name Mojang has for an account; not called when there is no such account. */
    public void accountName(UUID id, Consumer<String> done) {
       URI uri = URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + id.toString().replace("-", ""));
@@ -2229,8 +2857,16 @@ public final class Comms {
          .exceptionally(e -> null);
    }
 
-   /** Finds a player by name (on this server first, then Mojang) and adds them. done gets null if not found. */
-   public void addByName(String name, Consumer<String> done) {
+   /** {@code friend}: they had asked us already; else they are asked now. */
+   public record Added(String name, boolean friend) {
+   }
+
+   private Added add(UUID id, String name) {
+      return id.equals(this.me) ? null : new Added(name, this.friends.add(id, name));
+   }
+
+   /** Finds a player by name (on this server first, then Mojang) and asks them to be a friend. done gets null if not found. */
+   public void addByName(String name, Consumer<Added> done) {
       String wanted = name.strip();
       Minecraft mc = Minecraft.getInstance();
       if (!mc.isSameThread()) {
@@ -2242,9 +2878,7 @@ public final class Comms {
       if (mc.getConnection() != null) {
          for (PlayerInfo p : mc.getConnection().getOnlinePlayers()) {
             if (p.getProfile().name().equalsIgnoreCase(wanted)) {
-               this.store.ensure(p.getProfile().id(), p.getProfile().name());
-               this.revision.incrementAndGet();
-               done.accept(p.getProfile().name());
+               done.accept(this.add(p.getProfile().id(), p.getProfile().name()));
                return;
             }
          }
@@ -2265,9 +2899,8 @@ public final class Comms {
                return;
             }
 
-            this.store.ensure(id, o.get("name").getAsString());
-            this.revision.incrementAndGet();
-            done.accept(o.get("name").getAsString());
+            String found = o.get("name").getAsString();
+            mc.execute(() -> done.accept(this.add(id, found)));
          })
          .exceptionally(e -> {
             done.accept(null);
@@ -2375,6 +3008,11 @@ public final class Comms {
       }
 
       CommsStore.Contact c = this.store.contact(id);
+      if (c == null || !c.isFriend()) {
+         this.say(dev.ossphone.os.Lang.f(c == null ? "Add {} as a friend first" : "{} has not accepted your request yet", this.store.name(id)));
+         return;
+      }
+
       if (c != null && c.newKey != null) {
          this.say(dev.ossphone.os.Lang.f("Check {}'s new identity key first", c.name));
          return;
@@ -2395,6 +3033,22 @@ public final class Comms {
    }
 
    public void answer() {
+      String group = this.callGroup;
+      if (group != null) {
+         synchronized (this.callLock) {
+            if (this.call != CallState.RINGING) {
+               return;
+            }
+
+            this.callBegan = System.currentTimeMillis();
+            this.call = CallState.OUTGOING;
+         }
+
+         this.groupCalls.join(group, System.currentTimeMillis());
+         this.revision.incrementAndGet();
+         return;
+      }
+
       if (this.call == CallState.RINGING) {
          this.camOn = this.incomingVideo;
          this.js("pp.answer", this.incomingVideo);
@@ -2402,6 +3056,11 @@ public final class Comms {
    }
 
    public void hangUp() {
+      if (this.callGroup != null) {
+         this.endCall("local");
+         return;
+      }
+
       synchronized (this.callLock) {
          if (this.call == CallState.IDLE) {
             return;
@@ -2423,7 +3082,7 @@ public final class Comms {
    }
 
    public void setCamera(boolean on) {
-      if (this.call == CallState.IDLE) {
+      if (this.call == CallState.IDLE || this.callGroup != null) {
          return;
       }
 
@@ -2598,8 +3257,8 @@ public final class Comms {
    private void goOut(UUID to, CommsStore.Message m) {
       if (this.verified(to)) {
          this.sendMessage(to, m);
-      } else if (this.net == Net.ONLINE) {
-         this.js("pp.open", this.at(to));
+      } else {
+         this.reach(to);
       }
 
       this.revision.incrementAndGet();
@@ -2639,7 +3298,7 @@ public final class Comms {
       if (c != null && c.newKey != null) {
          this.store.setKey(id, c.newKey, true);
          this.sessions.remove(this.store.now(id));
-         this.js("pp.open", this.at(id));
+         this.reach(id);
          this.revision.incrementAndGet();
       }
    }
@@ -2654,21 +3313,23 @@ public final class Comms {
       this.store.block(id, on);
       this.sessions.remove(now);
       if (on) {
-         if (now.equals(this.callPeer)) {
+         if (this.callGroup == null && now.equals(this.callPeer)) {
             this.hangUp();
          }
 
          this.js("pp.verified", id(now), false);
-      } else if (this.net == Net.ONLINE) {
-         this.js("pp.open", this.at(id));
+         this.tellKnown();
+      } else {
+         this.tellKnown();
+         this.reach(id);
       }
 
       this.revision.incrementAndGet();
    }
 
-   /** Tries to reach a contact now (after adding them, or to send what waits). */
+   /** Tries to reach a friend now, to send what waits. */
    public void reach(UUID id) {
-      if (this.net == Net.ONLINE && !this.verified(id) && !this.store.blocked(id)) {
+      if (this.net == Net.ONLINE && !this.verified(id) && !this.store.blocked(id) && this.store.friend(id)) {
          this.js("pp.open", this.at(id));
       }
    }

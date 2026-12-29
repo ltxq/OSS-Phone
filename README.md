@@ -13,6 +13,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **Y**: take the phone out / put it away
 - **J**: keep holding the phone and play; press again to use it
 - **Z**: bring the phone to the middle of the screen, bigger; press again to put it back
+- **U**: hold the phone out, with its screen to the others; press again to take it back. Players within 16 blocks who have
+  this version then see what is on it: a small picture whenever it changes and a sharp one when it rests, sealed so that no
+  server can read it. Notifications wait meanwhile. Who may see it, and whose screens you see: Settings ▸ Hold Phone In
 - **Esc**: back inside an app, or go home; at the home screen it puts the phone away
 - Your keys for walking, jumping, sneaking and sprinting keep moving you while you use the phone (not while you type on
   it); hold the mouse button beside the phone and move the mouse to look around
@@ -25,7 +28,9 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   can be set in the game's controls (none at first).
 - Settings ▸ Headphones: in-ear, clip-on or over the ears, in your colors, fitted by dragging them on your head. Those with a
   cord are plugged into the phone when music plays (Spotify's app, or the phone's own Music), and the phone goes where you
-  want it on your clothes when you put it away. Only you see them
+  want it on your clothes when you put it away. Players near you who have this version too see them, as they see the phone
+  in your hand (Settings ▸ Hold Phone In, "Who sees it in my hand")
+- "Stiffness" sets how much the headphones' cord and the strap swing: 0% freely, 100% hardly at all
 - Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
   with limits, and the hand stays on the phone wherever it goes. "Zoomed in" sets how much of your view the screen fills when
   you zoom; sideways it goes from edge to edge.
@@ -46,8 +51,10 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home
 
 ## Apps
-- **Phone**: recent calls, contacts, network status; voice and video calls; delete calls, block people
-- **Contacts**: add players by their Minecraft name, or with one tap from the players on your server; give them another name
+- **Phone**: recent calls, contacts, network status; voice and video calls; delete calls, block people;
+  groups of up to 8 friends to call all together
+- **Contacts**: ask players to be friends by their Minecraft name, or with one tap from the players on your server; give them
+  another name. They get a request and have to accept it. Until then neither can call or message the other
 - **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online. A green dot marks friends who are online now, a gray one those who are not. A message or a chat can be deleted on your side
 - **Camera**: photos, selfies, portraits with a blurred background, panoramas, bursts (hold the shutter), videos with the
   sounds of the game and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
@@ -62,7 +69,10 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **MeTube**: YouTube: search, Shorts, full videos, full screen sideways, and its own volume (the speaker at the
   top; sideways also the mouse wheel). A few videos may only be played on YouTube itself, by their owner's choice. The clock at the top puts a video aside to watch later, kept on your computer only
 - **Browser**: the web: search, tabs, history, bookmarks, typing, sideways. Its data is kept apart from the other apps and can be
-  removed on its start page. Sites get no camera, microphone or location, and files can't be downloaded
+  removed on its start page. Sites get no camera, microphone or location. Hold a picture (or right click it) to save it in Photos.
+  Files go into your computer's downloads folder, each only after you said yes; programs (.exe, .bat and the like) are refused,
+  mods (.jar) come with a warning, and the phone never opens any of them. On macOS and with Chrome or Edge as the engine, files
+  that need signing in to the site can't be downloaded
 - **Music**: your own song files (MP3, M4A, FLAC, WAV and more), which go on while the phone is put away. Pick songs in the app, or put them
   in `<minecraft>/ossphone/music`; sort them, put them in your own order and in playlists.
   Spotify: when its app is open on the computer the phone shows the song and its cover, and can play, pause, skip, move in
@@ -138,7 +148,17 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
 - A phone also proves whose Minecraft account it belongs to, with the certificate Mojang gives the game for signing
   chat. Such contacts show a blue badge, and only the account's owner can take over the contact with a new phone.
   Cracked (offline) accounts have no certificate: they can be contacts, but show as "Offline account" or "Not
-  verified", since anybody can use their name. Phone > Network > Verified Accounts Only turns away strangers without one.
+  verified", since anybody can use their name. Phone > Network > Verified Accounts Only turns away friend requests of players
+  without one.
+- Whoever is not a friend gets no connection: only a signed friend request reaches the other phone. A declined one is not shown
+  again for a week, and the other player is not told. Players with a version before 0.9.0 can be friends too: when they add or
+  call you, that shows as a request. After the update, contacts you have written to or called stay friends; the others have to
+  be accepted once.
+- Groups (Phone > Groups): whoever makes a group asks friends in, and is the only one who can change it; the others have to say
+  yes first. One tap calls everybody, and whoever missed it can still come in while the call lasts. Voices only, sent straight
+  from each phone to each other one. For that the phones of a group connect to each other even if two of the players are not
+  friends: they see each other's IP address as friends do, but can't write or call each other outside the group. Everybody
+  needs 0.9.0 or newer.
 - Video calls: the front camera draws your own character into a separate picture, so the game view never turns
   around; once a call connects, the mouse and keys go back to the game and you can keep playing. Behind you is what
   really is behind you: the world is drawn once more, a few times a second (with an Iris shader pack on, only the colours of

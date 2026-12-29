@@ -244,6 +244,16 @@ public final class Hold {
    private static final float SHOULDER = -2.25F / 16.0F;
    private static final float FINGERS = 10.25F / 16.0F;
 
+   /** Where the palm lies on the phone's back, in the eye's view. */
+   Vector3f grip() {
+      return new Matrix4f(this.hand).mul(joint(this.side)).transformPosition(new Vector3f(-this.side / 16.0F, FINGERS - 3.0F / 16.0F, HALF));
+   }
+
+   /** How thick the hand is, as it is drawn. */
+   float thick() {
+      return 2.0F * HALF * this.hand.getScale(new Vector3f()).z;
+   }
+
    /** From the arm's own place (its joint, along the arm) to where the game is asked to draw it. */
    static Matrix4f joint(int side) {
       return new Matrix4f().translation(-side * 5.0F / 16.0F, 2.0F / 16.0F, 0.0F).rotateZ(side * 0.1F);

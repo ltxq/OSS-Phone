@@ -25,6 +25,7 @@ public final class OssPhone implements ClientModInitializer {
    /** Not set until the player chooses a key for it. */
    public static KeyMapping answerKey;
    public static KeyMapping backKey;
+   public static KeyMapping showKey;
    public static KeyMapping hangUpKey;
    /** Answers the message that just came in, right in its notification. */
    public static KeyMapping replyKey;
@@ -54,6 +55,7 @@ public final class OssPhone implements ClientModInitializer {
       zoomKey = Mc.key("key.ossphone.zoom", InputConstants.KEY_Z);
       rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
       backKey = Mc.key("key.ossphone.back", InputConstants.UNKNOWN.getValue());
+      showKey = Mc.key("key.ossphone.show", InputConstants.KEY_U);
       answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
       hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.KEY_H);
       replyKey = Mc.key("key.ossphone.reply", InputConstants.KEY_RETURN);
@@ -175,8 +177,15 @@ public final class OssPhone implements ClientModInitializer {
          }
       }
 
+      while (showKey.consumeClick()) {
+         if (Mc.screen() == null) {
+            dev.ossphone.render.Showing.toggle(mc);
+         }
+      }
+
+      dev.ossphone.render.Showing.tick();
       while (zoomKey.consumeClick()) {
-         if (Mc.screen() == null && PhoneRenderer.state().held()) {
+         if (Mc.screen() == null && PhoneRenderer.state().held() && !dev.ossphone.render.Showing.on()) {
             PhoneRenderer.state().toggleZoom();
          }
       }

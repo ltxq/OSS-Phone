@@ -10,7 +10,9 @@ import dev.ossphone.headphones.HeadShapes;
 import dev.ossphone.headphones.Headphones;
 import dev.ossphone.mc.Mc;
 import dev.ossphone.headphones.Strand;
+import dev.ossphone.headphones.Wearer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -26,7 +28,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * This player's headphones: on the head, their cord down to the phone, and the phone put away on the clothes. Counted in
+ * Headphones: on the head, their cord down to the phone, and the phone put away on the clothes. Counted in
  * pixels of the skin from the neck: x to the player's left, y up, z ahead.
  */
 public final class HeadRender {
@@ -50,27 +52,59 @@ public final class HeadRender {
       final Cord.Room room = new Cord.Room();
       long last;
       Matrix3f was;
+      /** This player's own. */
+      boolean mine;
       double x;
       double y;
       double z;
    }
 
-   private static final View[] VIEWS = {new View(), new View(), new View()};
+   private static final java.util.Map<Wearer, View[]> VIEWS = new java.util.WeakHashMap<>();
+   /** Farther away nobody sees a cord, and no more than so many of other players swing at once. */
+   private static final double CORDS = 20.0;
+   private static final int MOST = 8;
 
    private HeadRender() {
    }
 
    // ------------------------------------------------------------ where everything is
 
+   /** Where the parts of a player's body are. */
+   static Matrix4f[] parts(HumanoidModel<?> model) {
+      Matrix4f[] parts = new Matrix4f[7];
+      parts[Cord.HEAD] = part(model.head);
+      parts[Cord.BODY] = part(model.body);
+      parts[Cord.ARM_R] = part(model.rightArm);
+      parts[Cord.ARM_L] = part(model.leftArm);
+      parts[Cord.LEG_R] = part(model.rightLeg);
+      parts[Cord.LEG_L] = part(model.leftLeg);
+      return parts;
+   }
+
+   /** The end of an arm, as the game counts from there what is in the hand. */
+   static Matrix4f hand(ModelPart arm, boolean left, boolean slim) {
+      return new Matrix4f().translation(arm.x + (slim ? left ? -0.5F : 0.5F : 0.0F), -arm.y, -arm.z).rotateZ(-arm.zRot).rotateY(-arm.yRot).rotateX(arm.xRot);
+   }
+
+   /** The phone counted from that. */
+   static Matrix4f held(boolean left, boolean sideways) {
+      return held(HandPhone.inHand(new Matrix4f(), left, sideways));
+   }
+
+   static Matrix4f held(Matrix4f in) {
+      in.setTranslation(in.m30() * 16.0F, in.m31() * 16.0F, in.m32() * 16.0F);
+      return new Matrix4f(TURN).mul(in).mul(LIES);
+   }
+
    private static Matrix4f part(ModelPart p) {
       return new Matrix4f().translation(p.x, -p.y, -p.z).rotateZ(-p.zRot).rotateY(-p.yRot).rotateX(p.xRot);
    }
 
-   private static Vector3f at(Matrix4f m, float x, float y, float z) {
+   static Vector3f at(Matrix4f m, float x, float y, float z) {
       return m.transformPosition(new Vector3f(x, y, z));
    }
 
-   private static Matrix4f between(Matrix4f a, Matrix4f b, float t) {
+   static Matrix4f between(Matrix4f a, Matrix4f b, float t) {
       if (t <= 0.0F) {
          return new Matrix4f(a);
       }
@@ -82,6 +116,12 @@ public final class HeadRender {
       Quaternionf q = a.getUnnormalizedRotation(new Quaternionf()).slerp(b.getUnnormalizedRotation(new Quaternionf()), t);
       Vector3f p = a.getTranslation(new Vector3f()).lerp(b.getTranslation(new Vector3f()), t);
       return new Matrix4f().translation(p).rotate(q);
+   }
+
+   /** The same, but turned further than it went. */
+   private static Matrix4f between(Matrix4f a, Matrix4f b, float t, float turn) {
+      Vector3f p = a.getTranslation(new Vector3f()).lerp(b.getTranslation(new Vector3f()), t);
+      return between(a, b, turn).setTranslation(p);
    }
 
    private static float mix(float a, float b, float t) {
@@ -97,15 +137,25 @@ public final class HeadRender {
       return state.chestEquipment.isEmpty() || state.chestEquipment.is(Items.ELYTRA) ? 0.0F : 0.85F;
    }
 
-   private static Matrix4f stowed(Matrix4f[] parts, AvatarRenderState state) {
-      HeadLook.Place p = Headphones.look().phone;
-      boolean arm = p.spot.startsWith("arm");
-      float nx = switch (p.spot) {
-         case "right", "armR" -> -1.0F;
-         case "left", "armL" -> 1.0F;
-         default -> 0.0F;
+   /** Which way the clothes face there. */
+   private static Vector3f faces(HeadLook.Place p) {
+      return switch (p.spot) {
+         case "right", "armR" -> new Vector3f(-1.0F, 0.0F, 0.0F);
+         case "left", "armL" -> new Vector3f(1.0F, 0.0F, 0.0F);
+         case "back" -> new Vector3f(0.0F, 0.0F, -1.0F);
+         default -> new Vector3f(0.0F, 0.0F, 1.0F);
       };
-      float nz = p.spot.equals("front") ? 1.0F : p.spot.equals("back") ? -1.0F : 0.0F;
+   }
+
+   static Vector3f outward(Matrix4f[] parts, HeadLook.Place p) {
+      return parts[p.spot.equals("armR") ? Cord.ARM_R : p.spot.equals("armL") ? Cord.ARM_L : Cord.BODY].transformDirection(faces(p));
+   }
+
+   /** The phone put away on the clothes. */
+   static Matrix4f stowed(Matrix4f[] parts, AvatarRenderState state, HeadLook.Place p, boolean slim) {
+      boolean arm = p.spot.startsWith("arm");
+      float nx = faces(p).x;
+      float nz = faces(p).z;
       Matrix4f turn = new Matrix4f().rotateY((float)Math.toRadians(p.turn)).rotateX((float)Math.toRadians(p.tip)).rotateZ((float)Math.toRadians(p.roll));
       if (!p.face) {
          turn.rotateZ(PI);
@@ -118,7 +168,7 @@ public final class HeadRender {
       Vector3f o = nz != 0.0F ? new Vector3f(p.x, p.y, nz * (2.0F + deep)) : new Vector3f(nx * (4.0F + deep), p.y, p.x);
       if (arm) {
          on = nx < 0.0F ? Cord.ARM_R : Cord.ARM_L;
-         o.set(nx * ((Headphones.slim() ? 2.0F : 3.0F) + deep), p.y + 1.0F, p.x);
+         o.set(nx * ((slim ? 2.0F : 3.0F) + deep), p.y + 1.0F, p.x);
       } else if (low && p.leg) {
          boolean right = nz != 0.0F ? p.x < 0.0F : nx < 0.0F;
          on = right ? Cord.LEG_R : Cord.LEG_L;
@@ -131,19 +181,23 @@ public final class HeadRender {
       return new Matrix4f(parts[on]).translate(o).mul(lies).mul(turn);
    }
 
-   private static Matrix4f plug(Matrix4f phone, float size, Matrix4f pocket, Vector3f out, float small) {
-      float u = Headphones.plugged();
+   private static Matrix4f plug(Wearer who, Matrix4f phone, float size, Matrix4f pocket, Vector3f out, float small) {
+      float u = who.plugged();
       if (u <= Headphones.GRAB) {
          return pocket;
       }
 
       if (u >= Headphones.THERE) {
-         float t = Headphones.smooth(Headphones.THERE, Headphones.IN, u);
-         return new Matrix4f(phone).translate(0.0F, 0.0F, -2.55F * size - 1.7F * small * (1.0F - t * t));
+         // It looks for the hole, draws back a little, and is pushed in.
+         float x = Math.min(1.0F, (u - Headphones.THERE) / (Headphones.IN - Headphones.THERE));
+         float t = 2.9F * x * x * x - 1.9F * x * x;
+         return before(phone, size, small, 1.0F - t, 1.0F - Moves.ease(0.0F, 0.55F, x));
       }
 
-      float t = Headphones.smooth(Headphones.GRAB, Headphones.THERE, u);
-      Matrix4f m = between(pocket, new Matrix4f(phone).translate(0.0F, 0.0F, -2.55F * size - 1.7F * small), t);
+      // Off quickly, and slower and slower towards the hole; it points there before it arrives.
+      float x = (float)Math.pow((u - Headphones.GRAB) / (Headphones.THERE - Headphones.GRAB), 0.8);
+      float t = Moves.ease(0.0F, 1.0F, x);
+      Matrix4f m = between(pocket, before(phone, size, small, 1.0F, 1.0F), t, Moves.ease(0.0F, 0.85F, x));
       float b = (float)Math.sin(t * Math.PI);
       m.m30(m.m30() + out.x * b);
       m.m31(m.m31() + out.y * b);
@@ -151,62 +205,58 @@ public final class HeadRender {
       return m;
    }
 
+   /** The plug at the hole. far: 1 just before it, 0 in it; askew: 1 not yet straight. */
+   private static Matrix4f before(Matrix4f phone, float size, float small, float far, float askew) {
+      return new Matrix4f(phone).translate(0.3F * small * askew, 0.0F, -2.55F * size - 1.4F * small * far).rotateY(0.14F * askew).rotateX(0.1F * askew);
+   }
+
    /** Fills in where the parts of the body, the phone and the plug are. Returns the plug, or null. */
-   private static Matrix4f find(PlayerModel model, AvatarRenderState state, boolean left, Matrix4f[] parts, float[] size) {
-      parts[Cord.HEAD] = part(model.head);
-      parts[Cord.BODY] = part(model.body);
-      parts[Cord.ARM_R] = part(model.rightArm);
-      parts[Cord.ARM_L] = part(model.leftArm);
-      parts[Cord.LEG_R] = part(model.rightLeg);
-      parts[Cord.LEG_L] = part(model.leftLeg);
-      float hold = Headphones.hold();
+   private static Matrix4f find(Wearer who, Matrix4f rel, HumanoidModel<?> model, AvatarRenderState state, boolean left, Matrix4f[] parts, float[] size) {
+      System.arraycopy(parts(model), 0, parts, 0, 7);
       float side = left ? -1.0F : 1.0F;
-      Matrix4f put = stowed(parts, state);
-      if (hold > 0.0F) {
-         PoseStack s = new PoseStack();
-         Mc.toHand(model, state, left ? HumanoidArm.LEFT : HumanoidArm.RIGHT, s);
-         Matrix4f in = HandPhone.inHand(s.last().pose(), left, PhoneRenderer.inHand().sideways());
-         in.setTranslation(in.m30() * 16.0F, in.m31() * 16.0F, in.m32() * 16.0F);
-         in = new Matrix4f(TURN).mul(in).mul(LIES).translate(0.0F, 0.0F, 0.22F * Headphones.nudge());
-         // On its way it goes round the body, not through it.
-         boolean behind = Headphones.look().phone.spot.equals("back");
-         Vector3f way = parts[Cord.BODY].transformDirection(new Vector3f(behind ? -6.0F * side : 0.0F, 0.0F, behind ? 0.0F : 2.0F)).mul((float)Math.sin(hold * Math.PI));
-         put = new Matrix4f().translation(way).mul(between(put.rotateY(PI), in, hold));
+      Matrix4f put;
+      if (who.carry() > 0.0F && rel != null) {
+         put = hand(left ? model.leftArm : model.rightArm, left, who.slim).mul(rel).translate(0.0F, 0.0F, 0.22F * who.nudge());
       } else {
          // Put away, its end with the hole is up.
-         put.rotateY(PI);
+         put = stowed(parts, state, who.look.phone, who.slim).rotateY(PI);
       }
 
       parts[Cord.PHONE] = put;
-      size[0] = mix(1.0F, HELD, hold);
-      if (!Headphones.look().wired()) {
+      size[0] = mix(1.0F, HELD, Reach.grown(who.look.phone, left, who.carry()));
+      if (!who.look.wired()) {
          return null;
       }
 
       Matrix4f pocket = new Matrix4f(parts[Cord.BODY]).translate(2.9F * side, -11.7F, 1.8F).rotateX(PI / 2.0F);
-      return plug(put, size[0], pocket, parts[Cord.BODY].transformDirection(new Vector3f(1.5F * side, 0.0F, 3.0F)), 1.0F);
+      return plug(who, put, size[0], pocket, parts[Cord.BODY].transformDirection(new Vector3f(1.5F * side, 0.0F, 3.0F)), 1.0F);
    }
 
    /** The arms while the plug goes in or out; after the one with the phone was raised. */
-   static void pose(PlayerModel model, AvatarRenderState state, boolean left) {
-      float h = Headphones.busy();
-      if (h <= 0.0F || !Headphones.look().wired()) {
+   static void pose(Wearer who, Matrix4f rel, HumanoidModel<?> model, AvatarRenderState state, boolean left) {
+      float over = who.busy();
+      float h = who.reach();
+      if (over == 0.0F && h <= 0.0F || !who.look.wired()) {
          return;
       }
 
       float side = left ? -1.0F : 1.0F;
       ModelPart holds = left ? model.leftArm : model.rightArm;
-      holds.yRot -= 0.3F * h * Headphones.hold() * side;
-      model.head.xRot += 0.2F * h;
+      holds.yRot -= 0.3F * over * who.carry() * side;
+      model.head.xRot += 0.2F * over;
+      if (h <= 0.0F) {
+         return;
+      }
+
       Matrix4f[] parts = new Matrix4f[7];
-      Matrix4f plug = find(model, state, left, parts, new float[1]);
+      Matrix4f plug = find(who, rel, model, state, left, parts, new float[1]);
       Vector3f g = at(plug, 0.0F, 0.0F, -0.45F);
       ModelPart arm = left ? model.rightArm : model.leftArm;
       Vector3f from = new Vector3f(arm.x, -arm.y, -arm.z);
       Vector3f d = new Vector3f(g).sub(from).normalize();
       float turn = (float)Math.atan2(d.x, d.z);
       float up = (float)Math.acos(Math.max(-1.0F, Math.min(1.0F, -d.y)));
-      Vector3f hand = new Matrix4f().rotateY(turn).rotateX(-up).transformPosition(new Vector3f((Headphones.slim() ? 0.5F : 1.0F) * side, -10.3F, 0.0F));
+      Vector3f hand = new Matrix4f().rotateY(turn).rotateX(-up).transformPosition(new Vector3f((who.slim ? 0.5F : 1.0F) * side, -10.3F, 0.0F));
       Vector3f o = g.sub(hand).sub(from);
       arm.xRot = mix(arm.xRot, -up, h);
       arm.yRot = mix(arm.yRot, -turn, h);
@@ -216,11 +266,11 @@ public final class HeadRender {
       arm.z -= o.z * h;
    }
 
-   private static Matrix4f ear(HeadLook look, Matrix4f head, boolean left) {
-      HeadLook.Set s = look.set();
+   private static Matrix4f ear(Wearer who, Matrix4f head, boolean left) {
+      HeadLook.Set s = who.look.set();
       HeadLook.Ear e = s.ear(left);
       float q = left ? 1.0F : -1.0F;
-      Matrix4f m = new Matrix4f(head).translate(q * (4.0F + Headphones.lift(left) + e.out), e.up, e.front);
+      Matrix4f m = new Matrix4f(head).translate(q * (4.0F + who.lift(left) + e.out), e.up, e.front);
       if (!left) {
          m.rotateY(PI);
       }
@@ -232,10 +282,11 @@ public final class HeadRender {
 
    /**
     * @param pose the player's root, in blocks
+    * @param rel the phone counted from the hand, or null
     * @param left the phone is held in the left hand
     */
-   static void submit(PoseStack pose, SubmitNodeCollector queue, PlayerModel model, AvatarRenderState state, boolean left, int light) {
-      HeadLook look = Headphones.look();
+   static void submit(Wearer who, Matrix4f rel, boolean me, PoseStack pose, SubmitNodeCollector queue, PlayerModel model, AvatarRenderState state, boolean left, int light) {
+      HeadLook look = who.look;
       Matrix4f root = new Matrix4f(pose.last().pose()).scale(1.0F / 16.0F).mul(TURN);
       float big = pose.last().pose().getScale(new Vector3f()).x;
       boolean picture = big > 10.0F;
@@ -245,25 +296,26 @@ public final class HeadRender {
          return;
       }
 
-      int level = Headphones.fitting() && !picture ? 0 : far < 10.0 ? 1 : 2;
-      View view = VIEWS[which];
+      int level = me && Headphones.fitting() && !picture ? 0 : far < 10.0 ? 1 : 2;
+      View view = VIEWS.computeIfAbsent(who, w -> new View[]{new View(), new View(), new View()})[which];
+      view.mine = me;
       Cord.Room r = view.room;
       Matrix4f[] parts = new Matrix4f[7];
       float[] size = new float[1];
-      Matrix4f plug = find(model, state, left, parts, size);
-      if (which == WORLD) {
+      Matrix4f plug = find(who, rel, model, state, left, parts, size);
+      if (me && which == WORLD) {
          seenRoot = root;
          seenParts = parts;
       }
 
       HeadPaint to = HeadPaint.begin(root, picture, light);
       if (!state.isSpectator) {
-         pieces(to, look, parts[Cord.HEAD], level);
+         pieces(to, who, parts[Cord.HEAD], level);
       }
 
-      if (plug != null) {
+      if (plug != null && (me || far < CORDS && room(view))) {
          System.arraycopy(parts, 0, r.part, 0, 7);
-         move(view, root, state, look, plug, picture);
+         move(view, who, root, state, left, plug, picture);
          cord(to, view.cord, look, level);
          plug(to, look, plug, 1.0F, level);
       } else {
@@ -272,12 +324,19 @@ public final class HeadRender {
 
       to.send(queue);
       if (look.clip() && level < 2) {
-         mark(queue, root, look, parts[Cord.HEAD], light);
+         mark(queue, root, who, parts[Cord.HEAD], light);
       }
    }
 
-   private static void move(View view, Matrix4f root, AvatarRenderState state, HeadLook look, Matrix4f plug, boolean picture) {
-      long now = System.nanoTime();
+   /** Whether this cord may swing: it did just now, or not too many others do. */
+   private static boolean room(View view) {
+      long now = Moves.now();
+      return now - view.last < 200_000_000L || VIEWS.values().stream().flatMap(java.util.Arrays::stream).filter(v -> !v.mine && now - v.last < 200_000_000L).count() < MOST;
+   }
+
+   private static void move(View view, Wearer who, Matrix4f root, AvatarRenderState state, boolean left, Matrix4f plug, boolean picture) {
+      HeadLook look = who.look;
+      long now = Moves.now();
       double dt = (now - view.last) / 1.0E9;
       view.last = now;
       Cord.Room r = view.room;
@@ -308,16 +367,17 @@ public final class HeadRender {
       view.x = state.x;
       view.y = state.y;
       view.z = state.z;
-      float hold = Headphones.hold();
+      float carry = who.carry();
       HeadLook.Place p = look.phone;
       r.clip = look.clip();
       r.solid = look.solid;
-      r.put = hold <= 0.0F;
+      r.put = Reach.lies(p, left, carry);
       r.faceOut = p.face;
-      r.behind = r.put && Headphones.plugged() >= Headphones.DONE && p.spot.equals("back");
-      r.free = !r.put && hold < 1.0F && Headphones.plugged() > 0.0F && p.spot.equals("back");
+      r.behind = r.put && who.plugged() >= Headphones.DONE && p.spot.equals("back");
+      r.free = !r.put && carry < 1.0F && who.plugged() > 0.0F && p.spot.equals("back");
       r.length = look.set().length;
-      r.lower = mix(0.62F, 1.0F, Headphones.smooth(Headphones.GRAB, Headphones.THERE, Headphones.plugged()));
+      r.stiff = look.stiff;
+      r.lower = mix(0.62F, 1.0F, Wearer.smooth(Headphones.GRAB, Headphones.THERE, who.plugged()));
       r.body = dressed(state, false);
       r.legs = dressed(state, true);
       for (int i = 0; i < 2; i++) {
@@ -326,7 +386,7 @@ public final class HeadRender {
             e.set(0.32F, -1.42F, 0.0F);
          }
 
-         ear(look, r.part[Cord.HEAD], i == 0).transformPosition(e);
+         ear(who, r.part[Cord.HEAD], i == 0).transformPosition(e);
          r.ends[i * 3] = e.x;
          r.ends[i * 3 + 1] = e.y;
          r.ends[i * 3 + 2] = e.z;
@@ -399,15 +459,16 @@ public final class HeadRender {
          .rotateZ(PI / 2.0F);
    }
 
-   private static void pieces(HeadPaint to, HeadLook look, Matrix4f head, int level) {
+   private static void pieces(HeadPaint to, Wearer who, Matrix4f head, int level) {
+      HeadLook look = who.look;
       HeadShapes g = HeadShapes.get(level);
       HeadLook.Set s = look.set();
-      boolean lit = Headphones.lit();
+      boolean lit = who.lit();
       int plain = HeadPaint.PLAIN;
       int metal = HeadPaint.METAL;
       int lamp = lit ? HeadPaint.LIGHT : plain;
       if (look.over()) {
-         float[][] band = Band.get(look, level);
+         float[][] band = Band.get(who, level);
          to.put(band[0], head, s.part, 0.8F, plain);
          to.put(band[1], head, s.left.tip, 0.2F, plain);
       }
@@ -415,7 +476,7 @@ public final class HeadRender {
       for (int i = 0; i < 2; i++) {
          boolean left = i == 0;
          HeadLook.Ear e = s.ear(left);
-         Matrix4f m = ear(look, head, left);
+         Matrix4f m = ear(who, head, left);
          if (look.over()) {
             Matrix4f o = new Matrix4f(m).scale(1.0F, HeadShapes.RY, HeadShapes.RZ);
             to.put(g.cushion, o, e.tip, 0.2F, plain);
@@ -491,13 +552,13 @@ public final class HeadRender {
    }
 
    /** Our mark in the middle of the metal lids: dark on light metal, light on dark. */
-   private static void mark(SubmitNodeCollector queue, Matrix4f root, HeadLook look, Matrix4f head, int light) {
+   private static void mark(SubmitNodeCollector queue, Matrix4f root, Wearer who, Matrix4f head, int light) {
       for (int i = 0; i < 2; i++) {
          boolean left = i == 0;
-         int c = look.clip.ear(left).bud;
+         int c = who.look.clip.ear(left).bud;
          double lin = 0.21 * Math.pow((c >> 16 & 255) / 255.0, 2.2) + 0.72 * Math.pow((c >> 8 & 255) / 255.0, 2.2) + 0.07 * Math.pow((c & 255) / 255.0, 2.2);
          int ink = lin < 0.17 ? 0xEEC9CDD3 : 0xEE4E4E50;
-         Matrix4f m = new Matrix4f(root).mul(ear(look, head, left)).translate(HeadShapes.FACE + 0.02F, 0.0F, 0.0F).scale(1.0F, 0.76F, 0.76F);
+         Matrix4f m = new Matrix4f(root).mul(ear(who, head, left)).translate(HeadShapes.FACE + 0.02F, 0.0F, 0.0F).scale(1.0F, 0.76F, 0.76F);
          PoseStack at = new PoseStack();
          at.mulPose(m);
          queue.order(1).submitCustomGeometry(at, RenderTypes.text(MARK), (entry, vc) -> {
@@ -514,11 +575,16 @@ public final class HeadRender {
    }
 
    /** From the phone's millimetres to blocks of the player's model, wherever it is now. */
-   static Matrix4f phone(PlayerModel model, AvatarRenderState state, boolean left) {
+   static Matrix4f phone(Wearer who, Matrix4f rel, PlayerModel model, AvatarRenderState state, boolean left) {
       Matrix4f[] parts = new Matrix4f[7];
       float[] size = new float[1];
-      find(model, state, left, parts, size);
+      find(who, rel, model, state, left, parts, size);
       return new Matrix4f().scaling(1.0F / 16.0F).mul(TURN).mul(parts[Cord.PHONE]).mul(LIES).scale(size[0] / UNIT);
+   }
+
+   /** The same for a phone on its way to or from the hand of anybody. */
+   static Matrix4f phone(PlayerModel model, boolean left, boolean slim, Matrix4f rel, float grown) {
+      return new Matrix4f().scaling(1.0F / 16.0F).mul(TURN).mul(hand(left ? model.leftArm : model.rightArm, left, slim)).mul(rel).mul(LIES).scale(mix(1.0F, HELD, grown) / UNIT);
    }
 
    // ------------------------------------------------------------ what the mouse points at while they are fitted
@@ -565,7 +631,7 @@ public final class HeadRender {
       float near = 1.0E9F;
       Vector3f eye = into(seenParts[Cord.HEAD], ray)[0];
       for (int q = -1; q <= 1; q += 2) {
-         Matrix4f m = ear(look, seenParts[Cord.HEAD], q > 0);
+         Matrix4f m = ear(Headphones.me(), seenParts[Cord.HEAD], q > 0);
          Vector3f[] l = into(m, ray);
          float len = l[1].length();
          Vector3f c = look.over() ? new Vector3f(1.0F, 0.0F, 0.0F) : look.clip() ? new Vector3f(0.6F, 0.0F, 0.0F) : new Vector3f(0.3F, -0.3F, 0.0F);
@@ -591,13 +657,13 @@ public final class HeadRender {
       HeadLook look = Headphones.look();
       HeadLook.Set s = look.set();
       Vector3f[] l = into(seenParts[Cord.HEAD], ray);
-      float x = (left ? 1.0F : -1.0F) * (4.0F + Headphones.lift(left) + s.ear(left).out + (look.over() ? 1.0F : look.clip() ? 0.7F : 0.4F) * s.size);
+      float x = (left ? 1.0F : -1.0F) * (4.0F + Headphones.me().lift(left) + s.ear(left).out + (look.over() ? 1.0F : look.clip() ? 0.7F : 0.4F) * s.size);
       float t = (x - l[0].x) / l[1].x;
       return t > 0.0F && Float.isFinite(t) ? new float[]{l[0].y + l[1].y * t, l[0].z + l[1].z * t} : null;
    }
 
    public static boolean phoneAt(Vector3f ray) {
-      if (seenRoot == null || Headphones.hold() > 0.0F) {
+      if (seenRoot == null || Headphones.carry() > 0.0F) {
          return false;
       }
 
@@ -612,7 +678,7 @@ public final class HeadRender {
 
    private static Spot nearest(Vector3f ray) {
       Spot best = null;
-      boolean slim = Headphones.slim();
+      boolean slim = Headphones.me().slim;
       for (int part = Cord.BODY; part <= Cord.LEG_L; part++) {
          float[] lo = part == Cord.BODY ? new float[]{-4, -12, -2} : part == Cord.ARM_R ? new float[]{slim ? -2 : -3, -10, -2} : part == Cord.ARM_L ? new float[]{-1, -10, -2} : new float[]{-2, -12, -2};
          float[] hi = part == Cord.BODY ? new float[]{4, 0, 2} : part == Cord.ARM_R ? new float[]{1, 2, 2} : part == Cord.ARM_L ? new float[]{slim ? 2 : 3, 2, 2} : new float[]{2, 0, 2};
@@ -664,16 +730,17 @@ public final class HeadRender {
 
    /** Holds the phone over to the other hand while that one is at the plug. */
    static void over(Hold hold, boolean left, float zoom) {
-      float n = Headphones.busy() * (1.0F - zoom);
-      if (n <= 0.0F || !Headphones.look().wired()) {
+      float n = Headphones.me().busy() * (1.0F - zoom);
+      if (n == 0.0F || !Headphones.look().wired()) {
          return;
       }
 
       float side = left ? -1.0F : 1.0F;
       Vector3f p = hold.phone.getTranslation(new Vector3f());
-      Vector3f to = new Vector3f(p).lerp(new Vector3f(0.2F * side, 0.1125F, -0.8125F), n);
-      to.y += 0.025F * Headphones.nudge();
-      Matrix4f d = new Matrix4f().translation(to).rotateY((float)Math.toRadians(11.45) * side * n).rotateX(-0.12F * n).translate(-p.x, -p.y, -p.z);
+      Vector3f to = new Vector3f(p).lerp(new Vector3f(0.17F * side, 0.165F, -0.9F), n);
+      // Down and up again in a bow on its way over; the plug knocks it up.
+      to.y += 0.03F * Headphones.me().nudge() - 0.035F * (float)Math.sin(Math.PI * Math.max(0.0F, Math.min(1.0F, n)));
+      Matrix4f d = new Matrix4f().translation(to).rotateY((float)Math.toRadians(11.45) * side * n).rotateX(-0.22F * n - 0.06F * Headphones.me().nudge()).translate(-p.x, -p.y, -p.z);
       d.mul(hold.phone, hold.phone);
       d.mul(hold.hand, hold.hand);
    }
@@ -706,25 +773,26 @@ public final class HeadRender {
       float size = block * 16.0F * UNIT;
       Matrix4f lies = new Matrix4f().rotation(phone.getUnnormalizedRotation(new Quaternionf())).mul(LIES);
       lies.setTranslation(phone.m30() * 16.0F, phone.m31() * 16.0F, phone.m32() * 16.0F);
-      Matrix4f pocket = new Matrix4f().translation(-4.5F * side, -14.0F, -7.0F).rotateX(-PI / 2.0F);
-      Matrix4f plug = plug(lies, size, pocket, new Vector3f(-1.5F * side, 1.0F, 1.5F), size);
-      long now = System.nanoTime();
+      Matrix4f pocket = new Matrix4f().translation(-5.0F * side, -13.0F, -7.5F).rotateX(-PI / 2.0F);
+      Matrix4f plug = plug(Headphones.me(), lies, size, pocket, new Vector3f(-1.2F * side, 0.6F, -0.6F), size);
+      long now = Moves.now();
       double dt = (now - seen) / 1.0E9;
       seen = now;
       if (dt > 0.5) {
          STRAND.forget();
       }
 
-      STRAND.swing(new Vector3f(-1.0F * side, -15.0F, -3.5F), at(plug, 0.0F, 0.0F, -0.6F * size), new Matrix4f(lies).scale(size), look.set().length, Math.min(0.1, dt));
+      STRAND.swing(new Vector3f(-1.0F * side, -23.0F, -4.5F), at(plug, 0.0F, 0.0F, -0.6F * size), new Matrix4f(lies).scale(size), look.set().length, look.stiff, Math.min(0.1, dt));
       HeadPaint to = HeadPaint.begin(new Matrix4f(pose.last().pose()).scale(1.0F / 16.0F), false, light);
       plug(to, look, plug, size, 0);
       to.cord(STRAND.pt, LINE, 0.13F, look.set().cord, look.clip(), 3, 8);
       to.send(queue);
-      float w = Headphones.hand();
-      if (w > 0.0F && hand != null) {
-         Vector3f g = at(plug, 0.0F, 0.0F, -1.1F).add(-7.0F * side * (1.0F - w), -11.0F * (1.0F - w), 2.0F * (1.0F - w));
+      float w = Headphones.me().gone();
+      if (w < 1.0F && hand != null) {
+         // Off the plug along its cord first, then down and out of the picture, faster and faster.
+         Vector3f g = at(plug, 0.0F, 0.0F, -1.1F - 1.6F * Moves.ease(0.0F, 0.6F, w)).add(-7.0F * side * (float)Math.pow(w, 1.6), -12.0F * w * w, 2.0F * w * w);
          pose.pushPose();
-         pose.mulPose(arm(g, new Vector3f((Headphones.slim() ? 0.5F : 1.0F) * side, -10.2F, 0.0F), new Vector3f(-0.6F * side, -0.75F, 0.42F), left ? 1 : -1));
+         pose.mulPose(arm(g, new Vector3f((Headphones.me().slim ? 0.5F : 1.0F) * side, -10.2F, 0.0F), new Vector3f(-0.6F * side, -0.75F, 0.42F), left ? 1 : -1));
          hand.paint(pose, left);
          pose.popPose();
       }

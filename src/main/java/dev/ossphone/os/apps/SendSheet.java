@@ -67,7 +67,8 @@ final class SendSheet {
    /** Those with a chat first, the newest at the top, then everybody else. */
    private static List<UUID> friends(CommsStore store) {
       List<UUID> all = new ArrayList<>(store.threads());
-      for (CommsStore.Contact c : store.contacts()) {
+      all.removeIf(id -> !store.friend(id));
+      for (CommsStore.Contact c : store.friends()) {
          UUID id = UUID.fromString(c.uuid);
          if (!all.contains(id)) {
             all.add(id);

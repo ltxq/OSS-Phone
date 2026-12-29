@@ -35,10 +35,27 @@ public final class CommsStore {
       public boolean account;
       /** What the player calls them, only here; null: by their own name. */
       public String nick;
+      /** False: we asked them to be our friend, and they have not said yes. Null: from before friends were asked. */
+      public Boolean friend;
+
+      public boolean isFriend() {
+         return Boolean.TRUE.equals(this.friend);
+      }
 
       public String shown() {
          return this.nick != null ? this.nick : this.name;
       }
+   }
+
+   /** Somebody who wants to be our friend. */
+   public static final class Request {
+      public String uuid;
+      public String name;
+      /** Null: a phone from before there were requests, which only tried to reach us. */
+      public String key;
+      /** They showed that the Minecraft account is theirs. */
+      public boolean account;
+      public long at;
    }
 
    public static final class Call {
@@ -48,6 +65,9 @@ public final class CommsStore {
       public int seconds;
       public boolean missed;
       public boolean video;
+      /** The group that called or was called, and its name then; {@link #uuid} is one of its people. */
+      public String group;
+      public String groupName;
    }
 
    public static final class Message {
@@ -91,6 +111,12 @@ public final class CommsStore {
       Map<String, String> blocked = new LinkedHashMap<>();
       /** Messages that were deleted: they do not come back if they are sent again. */
       List<String> gone = new ArrayList<>();
+      /** The newest last. */
+      List<Request> requests = new ArrayList<>();
+      /** Whose request was declined, and when. */
+      Map<String, Long> declined = new LinkedHashMap<>();
+      /** Who was a friend and was removed: their phone may still think so, and that is no request. */
+      List<String> left = new ArrayList<>();
    }
 
    private final Path dir;
@@ -127,12 +153,36 @@ public final class CommsStore {
          if (this.book.gone == null) {
             this.book.gone = new ArrayList<>();
          }
+
+         if (this.book.requests == null) {
+            this.book.requests = new ArrayList<>();
+         }
+
+         if (this.book.declined == null) {
+            this.book.declined = new LinkedHashMap<>();
+         }
+
+         if (this.book.left == null) {
+            this.book.left = new ArrayList<>();
+         }
+
+         if (this.book.contacts.stream().anyMatch(c -> c.friend == null)) {
+            this.sortOut();
+         }
       }
 
       return this.book;
    }
 
+   private int changes;
+
+   /** Another number whenever something about the contacts changed. */
+   synchronized int changes() {
+      return this.changes;
+   }
+
    private void saveBook() {
+      this.changes++;
       try {
          SafeFile.write(this.dir.resolve("contacts.json"), GSON.toJson(this.book()));
       } catch (Exception e) {
@@ -140,8 +190,161 @@ public final class CommsStore {
       }
    }
 
+   // ------------------------------------------------------------ friends
+
+   private static final int MAX_REQUESTS = 50;
+   private static final int MAX_TURNED = 500;
+   static final long DECLINED_MS = 7L * 24 * 60 * 60 * 1000;
+
+   /**
+    * Once, for contacts from before friends were asked: anybody could become one by calling. Whom the player wrote to or
+    * talked with stays a friend; whom they only added is asked; the others have to be accepted.
+    */
+   private void sortOut() {
+      List<Contact> strangers = new ArrayList<>();
+      for (Contact c : this.book.contacts) {
+         if (c.friend != null) {
+            continue;
+         }
+
+         boolean known = c.nick != null || this.chat(UUID.fromString(c.uuid)).stream().anyMatch(m -> m.mine)
+            || this.book.calls.stream().anyMatch(k -> k.uuid.equals(c.uuid) && (k.out || k.seconds > 0));
+         c.friend = known;
+         if (!known && c.key != null) {
+            strangers.add(c);
+         }
+      }
+
+      for (Contact c : strangers) {
+         this.book.contacts.remove(c);
+         if (!this.book.blocked.containsKey(c.uuid)) {
+            Request r = new Request();
+            r.uuid = c.uuid;
+            r.name = c.name;
+            r.key = c.key;
+            r.account = c.account;
+            r.at = System.currentTimeMillis();
+            this.book.requests.add(r);
+         }
+      }
+
+      this.saveBook();
+   }
+
+   /** Those who said yes to us, or we to them. */
+   public synchronized List<Contact> friends() {
+      return this.contacts().stream().filter(Contact::isFriend).toList();
+   }
+
+   public synchronized boolean friend(UUID id) {
+      Contact c = this.contact(id);
+      return c != null && c.isFriend();
+   }
+
+   /** Both want it. */
+   synchronized void befriend(UUID id, String name) {
+      Contact c = this.ensure(id, name);
+      this.book().requests.removeIf(r -> r.uuid.equals(c.uuid));
+      this.back(c.uuid);
+      c.friend = true;
+      this.saveBook();
+   }
+
+   /** No longer one who was turned away or removed. */
+   private void back(String uuid) {
+      this.book().declined.remove(uuid);
+      this.book().left.remove(uuid);
+   }
+
+   /** The newest first. */
+   public synchronized List<Request> requests() {
+      return new ArrayList<>(this.book().requests.reversed());
+   }
+
+   public synchronized Request request(UUID id) {
+      String s = this.now(id).toString();
+      return this.book().requests.stream().filter(r -> r.uuid.equals(s)).findFirst().orElse(null);
+   }
+
+   /** True if it is a new one. {@code key} null: only their name is known. */
+   synchronized boolean asked(UUID id, String name, String key, boolean account, long now) {
+      Request r = this.request(id);
+      List<Request> all = this.book().requests;
+      if (r != null) {
+         // Who can show less than the one before does not take its place.
+         if (key != null && !key.equals(r.key) && (account || !r.account) || key != null && key.equals(r.key) && account && !r.account) {
+            r.key = key;
+            r.account = account;
+            r.name = name;
+            this.saveBook();
+         }
+
+         return false;
+      }
+
+      if (all.size() >= MAX_REQUESTS) {
+         // Whoever makes up players by the dozen does not push out those with an account.
+         Request least = all.stream().filter(x -> !x.account).findFirst().orElse(null);
+         if (least == null) {
+            return false;
+         }
+
+         all.remove(least);
+      }
+
+      r = new Request();
+      r.uuid = this.now(id).toString();
+      r.name = name;
+      r.key = key;
+      r.account = account;
+      r.at = now;
+      all.add(r);
+      this.saveBook();
+      return true;
+   }
+
+   synchronized void named(UUID id, String name) {
+      Request r = this.request(id);
+      if (r != null && !name.equals(r.name)) {
+         r.name = name;
+         this.saveBook();
+      }
+   }
+
+   /** Takes a request out of the list, or returns null. */
+   synchronized Request take(UUID id) {
+      Request r = this.request(id);
+      if (r != null) {
+         this.book().requests.remove(r);
+         this.saveBook();
+      }
+
+      return r;
+   }
+
+   synchronized void decline(UUID id, long now) {
+      this.take(id);
+      Map<String, Long> all = this.book().declined;
+      all.put(this.now(id).toString(), now);
+      while (all.size() > MAX_TURNED) {
+         all.remove(all.keySet().iterator().next());
+      }
+
+      this.saveBook();
+   }
+
+   synchronized boolean declined(UUID id, long now) {
+      Long at = this.book().declined.get(this.now(id).toString());
+      return at != null && now - at < DECLINED_MS;
+   }
+
+   synchronized boolean left(UUID id) {
+      return this.book().left.contains(this.now(id).toString());
+   }
+
    // ------------------------------------------------------------ contacts
 
+   /** Friends, and those who were asked and have not said yes. */
    public synchronized List<Contact> contacts() {
       List<Contact> list = new ArrayList<>(this.book().contacts);
       list.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.shown(), b.shown()));
@@ -233,6 +436,10 @@ public final class CommsStore {
          to.key = key;
       }
 
+      if (to != null && from != null && from.isFriend()) {
+         to.friend = true;
+      }
+
       b.moved.replaceAll((k, v) -> v.equals(old.toString()) ? real.toString() : v);
       b.moved.put(shown.toString(), real.toString());
       // A chat that is open goes on under its old id.
@@ -260,6 +467,8 @@ public final class CommsStore {
          c = new Contact();
          c.uuid = this.now(id).toString();
          c.name = name != null ? name : id.toString().substring(0, 8);
+         c.friend = false;
+         this.back(c.uuid);
          this.book().contacts.add(c);
          this.saveBook();
       } else if (name != null && !name.equals(c.name)) {
@@ -272,7 +481,12 @@ public final class CommsStore {
 
    public synchronized String name(UUID id) {
       Contact c = this.contact(id);
-      return c != null ? c.shown() : id.toString().substring(0, 8);
+      if (c != null) {
+         return c.shown();
+      }
+
+      Request r = this.request(id);
+      return r != null ? r.name : id.toString().substring(0, 8);
    }
 
    synchronized void setKey(UUID id, String key, boolean replace) {
@@ -315,7 +529,7 @@ public final class CommsStore {
       c.account = account || c.account && key.equals(c.key);
       c.key = key;
       c.newKey = null;
-      this.saveBook();
+      this.befriend(id, name);
    }
 
    /** Someone else among the contacts goes by the same name. */
@@ -328,10 +542,19 @@ public final class CommsStore {
    public synchronized Runnable remove(UUID id) {
       Contact c = this.contact(id);
       this.book().contacts.remove(c);
+      if (c != null && c.isFriend()) {
+         List<String> left = this.book().left;
+         left.add(c.uuid);
+         while (left.size() > MAX_TURNED) {
+            left.removeFirst();
+         }
+      }
+
       this.saveBook();
       return () -> {
          synchronized (this) {
             if (c != null && this.contact(id) == null) {
+               this.back(c.uuid);
                this.book().contacts.add(c);
                this.saveBook();
             }
@@ -362,6 +585,7 @@ public final class CommsStore {
    synchronized void block(UUID id, boolean on) {
       if (on) {
          this.book().blocked.put(this.now(id).toString(), this.name(id));
+         this.take(id);
       } else {
          this.book().blocked.remove(this.now(id).toString());
       }
@@ -392,6 +616,10 @@ public final class CommsStore {
    }
 
    synchronized void logCall(UUID id, boolean out, int seconds, boolean missed, boolean video) {
+      this.logCall(id, out, seconds, missed, video, null, null);
+   }
+
+   synchronized void logCall(UUID id, boolean out, int seconds, boolean missed, boolean video, String group, String groupName) {
       Call c = new Call();
       c.uuid = this.now(id).toString();
       c.at = System.currentTimeMillis();
@@ -399,6 +627,8 @@ public final class CommsStore {
       c.seconds = seconds;
       c.missed = missed;
       c.video = video;
+      c.group = group;
+      c.groupName = groupName;
       List<Call> calls = this.book().calls;
       calls.add(c);
       while (calls.size() > MAX_CALLS) {

@@ -23,6 +23,7 @@ public final class PageKeeper {
    private boolean awake;
    private volatile long shown;
    private Thread watcher;
+   private volatile java.util.function.BooleanSupplier needed = () -> false;
 
    /** @param resting told when the page goes out of sight (true) and comes back (false) */
    public PageKeeper(long closeAfterSeconds, Supplier<PhonePage> open, Consumer<Boolean> resting) {
@@ -37,6 +38,11 @@ public final class PageKeeper {
       this.open = open;
       this.resting = resting;
       ALL.add(this);
+   }
+
+   /** As long as this is true the page is not closed, however long it was out of sight. */
+   public void neededWhile(java.util.function.BooleanSupplier needed) {
+      this.needed = needed;
    }
 
    /** Call every time the app is drawn with its page; opens or wakes it. Null for a moment while the last one still closes. */
@@ -100,7 +106,7 @@ public final class PageKeeper {
                this.rest();
             }
 
-            close = this.page != null && hidden > this.closeNanos && this.page.status() != PhonePage.Status.SIGN_IN;
+            close = this.page != null && hidden > this.closeNanos && !this.needed.getAsBoolean() && this.page.status() != PhonePage.Status.SIGN_IN;
          }
 
          if (close) {

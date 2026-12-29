@@ -401,7 +401,7 @@ public final class ChessApp implements PhoneApp {
       Ui.text(g, os.fonts.bold(34.0F), Color.WHITE, "Play a friend", 56.0F, 130.0F);
       Comms comms = Comms.get();
       CommsStore store = comms.store();
-      List<CommsStore.Contact> all = store == null ? List.of() : store.contacts();
+      List<CommsStore.Contact> all = store == null ? List.of() : store.friends();
       if (all.isEmpty()) {
          Ui.text(g, os.fonts.regular(20.0F), FAINT, "Friends you add in Contacts or Air", LEFT, 210.0F);
          Ui.text(g, os.fonts.regular(20.0F), FAINT, "show here.", LEFT, 238.0F);

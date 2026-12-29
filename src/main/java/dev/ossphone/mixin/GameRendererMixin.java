@@ -1,6 +1,7 @@
 package dev.ossphone.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.ossphone.render.PhoneHands;
 import dev.ossphone.render.PhoneRenderer;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.renderer.GameRenderer;
@@ -16,6 +17,8 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 //?}
 //? if >=26.3 {
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+//?}
+//? if >=26.2 {
 import org.spongepowered.asm.mixin.Final;
 //?}
 //? if <1.21.5 {
@@ -30,7 +33,7 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 /** Steady hand view, the phone in the selfie view (where the game draws no hands), and the phone body drawn before the hands. */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
-   //? if >=26.3 {
+   //? if >=26.2 {
    @Shadow
    @Final
    private SubmitNodeStorage handAndScreenSubmitNodeStorage;
@@ -53,12 +56,14 @@ public abstract class GameRendererMixin {
    )
    private void ossphone$rememberSteadyPose(GameRenderer self, CameraRenderState camera, PoseStack pose) {
       PhoneRenderer.STEADY.set(pose.last().pose());
+      PhoneRenderer.handStep(true);
       this.bobHurt(camera, pose);
    }
    //?} else {
    /*@Redirect(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;bobHurt(Lcom/mojang/blaze3d/vertex/PoseStack;F)V"))
    private void ossphone$rememberSteadyPose(GameRenderer self, PoseStack pose, float partialTick) {
       PhoneRenderer.STEADY.set(pose.last().pose());
+      PhoneRenderer.handStep(true);
       this.bobHurt(pose, partialTick);
    }
    *///?}
@@ -110,6 +115,7 @@ public abstract class GameRendererMixin {
    }
    *///?}
 
+   /** The phone, where the game's hands were left out: by a shader mod, or in the selfie view. */
    //? if >=26.3 {
    @Inject(
       method = "renderItemInHand",
@@ -118,9 +124,63 @@ public abstract class GameRendererMixin {
    private void ossphone$submitPhoneAlone(CameraRenderState camera, net.minecraft.client.renderer.state.level.PlayerRenderState player, GpuTextureView target, CallbackInfo ci) {
       if (player.firstPersonHandsAndItems == null && PhoneRenderer.selfieView()) {
          PhoneRenderer.submit(new PoseStack(), this.handAndScreenSubmitNodeStorage, null);
+      } else if (player.firstPersonHandsAndItems != null && PhoneRenderer.leftOut()) {
+         if (player.avatarRenderState != null) {
+            PhoneRenderer.rememberLight(player.avatarRenderState.lightCoords);
+         }
+
+         ((PhoneHands)((GameRenderer)(Object)this).firstPersonHandsAndItemsRenderer).ossphone$sendPhone(this.handAndScreenSubmitNodeStorage, player);
       }
    }
-   //?}
+   //?} elif >=26.2 {
+   /*@Inject(
+      method = "renderItemInHand",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;submitHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/player/LocalPlayer;I)V", shift = At.Shift.AFTER)
+   )
+   private void ossphone$phoneLeftOut(CallbackInfo ci) {
+      if (PhoneRenderer.leftOut()) {
+         ((PhoneHands)((GameRenderer)(Object)this).itemInHandRenderer).ossphone$sendPhone(this.handAndScreenSubmitNodeStorage, net.minecraft.client.Minecraft.getInstance().player);
+      }
+   }
+   *///?} elif >=1.21.9 {
+   /*@Inject(
+      method = "renderItemInHand",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/player/LocalPlayer;I)V", shift = At.Shift.AFTER)
+   )
+   private void ossphone$phoneLeftOut(CallbackInfo ci) {
+      if (PhoneRenderer.leftOut()) {
+         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+         GameRenderer self = (GameRenderer)(Object)this;
+         ((PhoneHands)self.itemInHandRenderer).ossphone$sendPhone(self.getSubmitNodeStorage(), mc.player);
+         self.getFeatureRenderDispatcher().renderAllFeatures();
+         mc.renderBuffers().bufferSource().endBatch();
+         if (PhoneRenderer.overPending()) {
+            PhoneRenderer.drawOver(null);
+         }
+      }
+   }
+   *///?} else {
+   /*@Inject(
+      method = "renderItemInHand",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/player/LocalPlayer;I)V", shift = At.Shift.AFTER)
+   )
+   private void ossphone$phoneLeftOut(CallbackInfo ci) {
+      if (PhoneRenderer.leftOut()) {
+         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+         net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+         ((PhoneHands)((GameRenderer)(Object)this).itemInHandRenderer).ossphone$sendPhone(new net.minecraft.client.renderer.SubmitNodeCollector(buffers), mc.player);
+         buffers.endBatch();
+         if (PhoneRenderer.overPending()) {
+            PhoneRenderer.drawOver(null);
+         }
+      }
+   }
+   *///?}
+
+   @Inject(method = "renderItemInHand", at = @At("RETURN"))
+   private void ossphone$handsDone(CallbackInfo ci) {
+      PhoneRenderer.handStep(false);
+   }
 
    /** Before the frame: what is behind the player, for the front camera of a video call. */
    //? if >=26 {

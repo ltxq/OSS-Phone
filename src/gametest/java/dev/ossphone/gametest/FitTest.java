@@ -96,7 +96,7 @@ public final class FitTest extends CallTest {
    private static String told() {
       HeadLook l = Headphones.look();
       HeadLook.Set s = l.set();
-      return l.kind + " R " + s.right.up + "/" + s.right.front + " L " + s.left.up + "/" + s.left.front + " phone " + l.phone.spot + " " + l.phone.x + "/" + l.phone.y + " hold " + Headphones.hold() + " plugged " + Headphones.plugged();
+      return l.kind + " R " + s.right.up + "/" + s.right.front + " L " + s.left.up + "/" + s.left.front + " phone " + l.phone.spot + " " + l.phone.x + "/" + l.phone.y + " hold " + Headphones.carry() + " plugged " + Headphones.plugged();
    }
 
    /** Takes hold of the ear's (or the phone) wherever it is in the window and pulls it so far. */
