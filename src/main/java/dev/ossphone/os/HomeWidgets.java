@@ -466,7 +466,7 @@ final class HomeWidgets {
       }
    }
 
-   private static void cover(Graphics2D g, BufferedImage p, float x, float y, float s) {
+   static void cover(Graphics2D g, BufferedImage p, float x, float y, float s) {
       Shape box = Ui.round(x, y, s, s, s * 0.16F);
       if (p != null) {
          Shape old = g.getClip();

@@ -39,6 +39,7 @@ final class KartPages {
    Track.Place place = Track.Place.values()[OssConfig.get().kartPlace()];
    Kart.Model model = Kart.Model.values()[OssConfig.get().kartModel()];
    private boolean auto = OssConfig.get().kartAuto();
+   private boolean help = OssConfig.get().kartHelp();
    private boolean pulled;
    /** The player has found out how to steer. */
    boolean steered;
@@ -187,7 +188,7 @@ final class KartPages {
       k.steer = steer;
       k.hop = hop;
       k.brake = brake;
-      k.gas = keys[2] || finger || this.auto && race.time >= 0.0 && !this.app.menu;
+      k.gas = keys[2] || finger || (this.auto || this.help) && race.time >= 0.0 && !this.app.menu;
    }
 
    void happened(Karts m, int who, int what) {
@@ -297,20 +298,23 @@ final class KartPages {
          this.app.choice(g, os, Lang.f("Rivals: {}", Lang.t(SportsApp.LEVELS[this.app.level])), null, x, y, half, s, SportsApp.PAPER, () -> this.app.level = (this.app.level + 1) % 3);
       }
 
-      this.app.choice(g, os, this.auto ? "Gas: Auto" : "Gas: W key", null, bots ? x + half + 10.0F : x, y, bots ? half : w, s, SportsApp.PAPER, () -> {
-         this.auto = !this.auto;
+      this.app.choice(g, os, this.help ? "Driving: Easy" : this.auto ? "Gas: Auto" : "Gas: W key", null, bots ? x + half + 10.0F : x, y, bots ? half : w, s, SportsApp.PAPER, () -> {
+         // Easy driving, then without help, then with the gas in one's own hand too.
+         boolean easy = this.help;
+         this.help = !easy && !this.auto;
+         this.auto = easy || this.help;
          this.keep();
       });
       y += s + gap;
       this.app.choice(g, os, with == Match.Rival.FRIEND ? "Pick a friend" : bots ? "Race" : "Start", null, x, y, w, wide ? 76.0F : 90.0F, SportsApp.GOLD, this.app::race);
       y += (wide ? 76.0F : 90.0F) + 34.0F;
       Font f = os.fonts.semibold(wide ? 15.0F : 16.5F);
-      Ui.center(g, f, Color.WHITE, "Walk keys steer and brake \u00b7 hold Space in a bend to drift", cx, y);
+      Ui.center(g, f, Color.WHITE, this.help ? "Steers along and slows down for bends \u00b7 hold Space in a bend to drift" : "Walk keys steer and brake \u00b7 hold Space in a bend to drift", cx, y);
       Ui.center(g, f, Color.WHITE, "Mouse: hold and pull to the side, far to drift", cx, y + 23.0F);
    }
 
    private void keep() {
-      OssConfig.get().setKart(this.model.ordinal(), this.place.ordinal(), this.auto);
+      OssConfig.get().setKart(this.model.ordinal(), this.place.ordinal(), this.auto, this.help);
    }
 
    private static <T> T next(T[] all, int i) {

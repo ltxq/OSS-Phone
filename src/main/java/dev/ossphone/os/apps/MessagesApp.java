@@ -181,6 +181,10 @@ public final class MessagesApp implements PhoneApp {
       if (this.thread != null && this.viewing != null) {
          this.viewer(g, os, store);
       } else if (this.thread != null) {
+         if (looksAt(os, this.thread)) {
+            dev.ossphone.os.Badges.seen("messages", this.thread);
+         }
+
          this.chat(g, os, store);
          if (this.choosing != null) {
             this.chooser(g, os);
@@ -209,6 +213,7 @@ public final class MessagesApp implements PhoneApp {
 
    private void list(Graphics2D g, PhoneOS os, CommsStore store) {
       List<UUID> threads = store.threads();
+      dev.ossphone.os.Badges.keep("messages", threads);
       comms().showing(threads);
       float y = 220.0F - this.scrollY;
       for (UUID id : threads) {
@@ -221,6 +226,11 @@ public final class MessagesApp implements PhoneApp {
             CommsStore.Message last = msgs.getLast();
             String name = store.name(id);
             PhoneCallApp.avatar(g, os, name, Ui.MARGIN + 30, y + ROW / 2, 28, id);
+            if (dev.ossphone.os.Badges.of("messages", id) > 0) {
+               g.setColor(this.accent);
+               g.fill(new java.awt.geom.Ellipse2D.Float(5.0F, y + ROW / 2 - 6.0F, 12.0F, 12.0F));
+            }
+
             Font nf = os.fonts.thaiBold(21.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, name, PhoneOS.W - 220), Ui.MARGIN + 72, y + 36);
             Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, when(last.at), PhoneOS.W - Ui.MARGIN, y + 36);

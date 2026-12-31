@@ -95,6 +95,16 @@ public final class Mc {
       *///?}
    }
 
+   /** Pictures a second that the monitor shows, or 0. */
+   public static int hertz() {
+      //? if >=26.3 {
+      var monitor = net.minecraft.client.Minecraft.getInstance().getWindow().findBestMonitor();
+      return monitor == null ? 0 : Math.round(monitor.currentMode().getRefreshRate());
+      //?} else {
+      /*return net.minecraft.client.Minecraft.getInstance().getWindow().getRefreshRate();
+      *///?}
+   }
+
    /** Where a picture is in memory. */
    public static long address(com.mojang.blaze3d.platform.NativeImage image) {
       //? if >=1.21.5 {

@@ -41,7 +41,6 @@ final class HomeGrid {
    private static final float DOCK_TOP = 934.0F;
    private static final long HOLD = 420_000_000L;
    private static final int MOST_UNDO = 60;
-   private static final Set<String> GAMES = Set.of("rush", "pool", "chess", "sports");
    private static final Color PILL = new Color(10, 20, 28, 125);
 
    private final PhoneOS os;
@@ -222,7 +221,7 @@ final class HomeGrid {
    }
 
    static String nameFor(List<String> ids) {
-      return GAMES.containsAll(ids) ? "Games" : "Folder";
+      return ids.stream().allMatch(Apps::game) ? "Games" : "Folder";
    }
 
    State state() {
@@ -575,7 +574,7 @@ final class HomeGrid {
 
    int hash() {
       int h = this.revision * 31 + this.page * 7 + Math.round(this.scroll) * 131 + (this.folder == null ? 0 : 1009) + (this.arranging ? 2003 : 0) + (this.naming == null ? 0 : this.naming.hashCode());
-      h = h * 31 + HomePictures.made() + this.sheet.hash();
+      h = h * 31 + HomePictures.made() + this.sheet.hash() + Badges.revision() * 8209;
       h = h * 31 + (this.library ? 1 : 0) + (this.overview.isOpen() ? 2 : 0) + this.shelf.hash() * 7;
       for (int n = Math.max(0, (int)Math.floor(this.scroll / PhoneOS.W)); n <= Math.min(this.state.pages.size() - 1, (int)Math.ceil(this.scroll / PhoneOS.W)); n++) {
          for (Item i : this.state.pages.get(n)) {
@@ -824,7 +823,7 @@ final class HomeGrid {
       if (!s.isEmpty()) {
          boolean plain = s.chars().allMatch(c -> c < 0x250);
          Font f = plain ? this.os.fonts.semibold(15.5F) : this.os.fonts.thaiBold(15.5F);
-         PhoneOS.shadowed(g, f, Ui.fit(g, f, s, most), cx, y);
+         PhoneOS.shadowed(g, f, Smooth.fit(g, f, s, most), cx, y);
       }
    }
 
@@ -848,6 +847,10 @@ final class HomeGrid {
             this.icon(g, s, i.apps.get(k), x + 11.0F + k % 3 * 22.0F, y + 11.0F + k / 3 * 22.0F, 18.0F, false);
          }
 
+         if (s == this.state) {
+            Badges.draw(g, this.os.fonts, i.apps.stream().filter(this.apps::containsKey).mapToInt(Badges::shown).sum(), x, y, ICON);
+         }
+
          this.label(g, i.name, x + ICON * 0.5F, y + ICON + 21.0F, 116.0F);
       } else {
          this.app(g, s, i.app, x, y, true, hover);
@@ -861,6 +864,10 @@ final class HomeGrid {
             g.setColor(new Color(0, 0, 0, 45));
             Icon own = s.icons.get(id);
             g.fill(own != null && own.drawn() ? Icons.squircle(x, y, ICON) : AppIcons.shape(x, y, ICON));
+         }
+
+         if (s == this.state) {
+            Badges.draw(g, this.os.fonts, Badges.shown(id), x, y, ICON);
          }
       }
 

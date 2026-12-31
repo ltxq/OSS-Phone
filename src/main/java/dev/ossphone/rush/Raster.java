@@ -355,10 +355,19 @@ final class Raster {
          float right = -Float.MAX_VALUE;
          for (int i = 0, j = n - 1; i < n; j = i++) {
             if (f.sy[i] <= yc != f.sy[j] <= yc) {
-               float x = f.sx[i] + (yc - f.sy[i]) / (f.sy[j] - f.sy[i]) * (f.sx[j] - f.sx[i]);
+               // Always from its upper end: two faces that share an edge must agree about it to the dot.
+               int a = f.sy[i] < f.sy[j] ? i : j;
+               int b = a == i ? j : i;
+               float x = f.sx[a] + (yc - f.sy[a]) / (f.sy[b] - f.sy[a]) * (f.sx[b] - f.sx[a]);
                left = Math.min(left, x);
                right = Math.max(right, x);
             }
+         }
+
+         if (f.land != null) {
+            // Where one long edge meets two short ones, not a dot of the sky shows through.
+            left -= 0.02F;
+            right += 0.02F;
          }
 
          int xs = Math.max(0, (int)Math.ceil(left - 0.5F));

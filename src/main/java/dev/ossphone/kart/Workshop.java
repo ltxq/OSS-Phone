@@ -51,6 +51,10 @@ public abstract class Workshop extends Scene {
          this.oz + this.right[2] * x + this.up[2] * y + this.ahead[2] * z};
    }
 
+   protected void face(String t, double shade, boolean both, double[] a, double[] b, double[] c, double[] d) {
+      this.face(t, shade, both, a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2], 1.0, 1.0);
+   }
+
    protected void quad(String t, double shade, double[] a, double[] b, double[] c, double[] d) {
       this.face(t, shade, true, a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2], 1.0, 1.0);
    }

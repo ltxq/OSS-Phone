@@ -57,17 +57,58 @@ final class Runner extends Joints {
       }
    }
 
-   /** An arm or a leg with its outer layer, bent in the middle. The lower half reaches up into the joint, so it never gapes. */
+   /** Dots over and under the middle of a limb in which it bends. */
+   private static final float SOFT = 1.75F;
+
+   /** An arm or a leg with its outer layer, bent in the middle: all of one piece, so that nothing gapes or sticks out there. */
    private void limb(Tex skin, int tu, int tv, int overU, int overV, int w, float x0, float top, float grow, float bend) {
       float[] upper = this.at;
       float joint = top - 6.0F;
-      this.part(skin, tu, tv, w, 6, 4, x0, joint, 0.0F, 0.0F, 0, 12);
-      this.part(skin, overU, overV, w, 6, 4, x0, joint, grow, 0.0F, 0, 12);
-      this.at = then(upper, then(shift(0.0F, joint, 0.0F), then(pitch(bend), shift(0.0F, -joint, 0.0F))));
-      this.part(skin, tu, tv, w, 8, 4, x0, top - 12.0F, 0.0F, 0.0F, 4, 12);
-      this.part(skin, overU, overV, w, 8, 4, x0, top - 12.0F, grow, 0.0F, 4, 12);
-      this.lower = this.at;
-      this.at = upper;
+      if (Math.abs(bend) < 0.02F) {
+         this.box(skin, tu, tv, w, 12, 4, x0, top - 12.0F, 0.0F, 0.0F);
+         this.box(skin, overU, overV, w, 12, 4, x0, top - 12.0F, grow, 0.0F);
+      } else {
+         this.bent(skin, tu, tv, w, x0, top, 0.0F, bend);
+         this.bent(skin, overU, overV, w, x0, top, grow, bend);
+      }
+
+      this.lower = then(upper, then(shift(0.0F, joint, 0.0F), then(pitch(bend), shift(0.0F, -joint, 0.0F))));
+   }
+
+   private void bent(Tex skin, int tu, int tv, int w, float x0, float top, float grow, float bend) {
+      float l = x0 - grow;
+      float r = x0 + w + grow;
+      float deep = 2.0F + grow;
+      float joint = top - 6.0F;
+      float s = (float)Math.sin(bend);
+      float c = (float)Math.cos(bend);
+      // Four cuts through it: its ends, and where the bend begins and ends. Each stands halfway between what it joins.
+      float wide = deep / (float)Math.cos(bend / 4.0F);
+      float end = 6.0F + grow;
+      float[][] cuts = {cut(top + grow, 0.0F, 0.0F, deep), cut(joint + SOFT, 0.0F, bend / 4.0F, wide), cut(joint - SOFT * c, -SOFT * s, bend * 0.75F, wide), cut(joint - end * c, -end * s, bend, deep)};
+      float[] rows = {0.0F, 6.0F - SOFT, 6.0F + SOFT, 12.0F};
+      for (int i = 0; i < 3; i++) {
+         float[] a = cuts[i];
+         float[] b = cuts[i + 1];
+         float v = tv + 4 + rows[i];
+         float h = rows[i + 1] - rows[i];
+         // Of a cut: height and depth at the back, then at the front.
+         this.side(skin, 0.86F, tu + 8 + w, v, w, h, l, a[0], a[1], r, a[0], a[1], r, b[0], b[1], l, b[0], b[1]);
+         this.side(skin, 0.95F, tu + 4, v, w, h, r, a[2], a[3], l, a[2], a[3], l, b[2], b[3], r, b[2], b[3]);
+         this.side(skin, 0.7F, tu, v, 4, h, r, a[0], a[1], r, a[2], a[3], r, b[2], b[3], r, b[0], b[1]);
+         this.side(skin, 0.7F, tu + 4 + w, v, 4, h, l, a[2], a[3], l, a[0], a[1], l, b[0], b[1], l, b[2], b[3]);
+      }
+
+      float[] a = cuts[0];
+      float[] b = cuts[3];
+      this.side(skin, 1.0F, tu + 4, tv, w, 4, r, a[0], a[1], l, a[0], a[1], l, a[2], a[3], r, a[2], a[3]);
+      this.side(skin, 0.55F, tu + 4 + w, tv, w, 4, r, b[2], b[3], l, b[2], b[3], l, b[0], b[1], r, b[0], b[1]);
+   }
+
+   private static float[] cut(float y, float z, float turn, float deep) {
+      float s = (float)Math.sin(turn) * deep;
+      float c = (float)Math.cos(turn) * deep;
+      return new float[]{y + s, z - c, y - s, z + c};
    }
 
 }

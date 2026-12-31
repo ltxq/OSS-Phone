@@ -619,7 +619,8 @@ public final class Game {
       }
 
       if (before == null && this.group[shooter] != null) {
-         this.say(this.name(shooter) + (shooter == this.me ? " play " : " plays ") + (this.group[shooter] == Kind.SOLID ? "solids" : "stripes"), "");
+         boolean solid = this.group[shooter] == Kind.SOLID;
+         this.say(shooter == this.me ? solid ? "You play solids" : "You play stripes" : this.name(shooter) + " plays " + (solid ? "solids" : "stripes"), "");
       } else if (this.turn != shooter) {
          this.say(this.turn == this.me ? "Your turn" : this.name(this.turn) + "'s turn", foul == 0 ? "" : Lang.t(FOULS[foul]) + " · " + Lang.t("ball in hand"));
       }

@@ -24,7 +24,7 @@ public final class Clips {
    public enum State { IDLE, RECORDING, SAVING }
 
    public static final int MOST_SECS = 180;
-   /** Pictures a second; a computer that does not manage them, or a zoomed picture, gets half of that. */
+   /** Pictures a second; a computer that does not manage them, or a zoomed picture, may get half of that. */
    public static final int FPS = 60;
    /** A time-lapse takes this many pictures a second, and shows 24 of them in one. */
    private static final int LAPSE_TAKEN = 2;
@@ -32,7 +32,12 @@ public final class Clips {
    /** Pictures between the camera and the encoder; more than these would only fill the memory. */
    private static final int MOST_UNDER = 16;
    private static final int LAPSE_MOST = MOST_SECS * LAPSE_FPS;
+   /** For a picture of 720 x 960; a larger one gets more, but three minutes still have to fit into {@link #MOST_BYTES}. */
    private static final int BITRATE = 9_000_000;
+   private static final int MOST_BITRATE = 11_500_000;
+   /** Pixels in a picture, and in one that is cut out of the frame 60 times a second for a zoomed video. */
+   private static final double MOST_PIXELS = 1_400_000.0;
+   private static final double MOST_CUT = 1_900_000.0;
    private static final int MOST_BYTES = 260 << 20;
    private static final long SAVE_MS = 90_000L;
    private static final Clips INSTANCE = new Clips();
@@ -112,7 +117,7 @@ public final class Clips {
    }
 
    /** {@code look} changes every picture; {@code zoom} is asked for each. */
-   public synchronized boolean start(float aspect, boolean lapse, Supplier<Float> zoom, UnaryOperator<BufferedImage> look) {
+   public synchronized boolean start(float aspect, boolean lapse, boolean mic, Supplier<Float> zoom, UnaryOperator<BufferedImage> look) {
       if (this.state != State.IDLE) {
          return false;
       }
@@ -125,13 +130,13 @@ public final class Clips {
       this.lapse = lapse;
       this.aspect = aspect;
       // Even numbers: the encoder takes no others.
-      if (aspect < 1.0F) {
-         this.w = 720;
-         this.h = Math.round(720 / aspect / 2.0F) * 2;
-      } else {
-         this.w = 1280;
-         this.h = Math.round(1280 / aspect / 2.0F) * 2;
-      }
+      var window = Minecraft.getInstance().getWindow();
+      // As many pixels as the game shows of it, and no more than an encoder does in time.
+      double there = Math.min(window.getWidth(), window.getHeight() * (double)aspect);
+      double wide = Math.max(aspect < 1.0F ? 720.0 : 1280.0, Math.min(there, Math.sqrt(MOST_PIXELS * aspect)));
+      this.w = (int)Math.round(wide / 2.0) * 2;
+      this.h = Math.round(this.w / aspect / 2.0F) * 2;
+      this.mic = mic && !lapse;
 
       this.zoom = zoom;
       this.look = look;
@@ -149,7 +154,7 @@ public final class Clips {
       this.under.set(0);
       this.sound = null;
       this.state = State.RECORDING;
-      Comms.get().page("pp.filmStart", this.w, this.h, lapse ? LAPSE_FPS : FPS, BITRATE);
+      Comms.get().page("pp.filmStart", this.w, this.h, lapse ? LAPSE_FPS : FPS, Math.min(MOST_BITRATE, Math.round(BITRATE * (this.w * (float)this.h / 691200.0F))), this.mic);
       Device.get().film(this.film);
       if (!lapse) {
          GameSound s = new GameSound();
@@ -160,6 +165,27 @@ public final class Clips {
       return true;
    }
 
+   private volatile boolean mic;
+
+   /** The player's voice is recorded as well. */
+   public boolean mic() {
+      return this.mic;
+   }
+
+   /** Switches the microphone on or off while it records. */
+   public synchronized void mic(boolean on) {
+      if (this.state == State.RECORDING && !this.lapse && this.mic != on) {
+         this.mic = on;
+         Comms.get().page("pp.filmMic", on);
+      }
+   }
+
+   /** How many pixels a zoomed picture brings back from the graphics card. */
+   private double cut() {
+      double high = Math.min(this.h * (double)this.zoom.get(), Minecraft.getInstance().getWindow().getHeight());
+      return high * high * this.w / this.h;
+   }
+
    private final Device.Film film = new Device.Film() {
       @Override
       public java.util.function.Consumer<BufferedImage> next(long at, double pace) {
@@ -168,7 +194,7 @@ public final class Clips {
 
       @Override
       public int fps() {
-         return Clips.this.fps > 30 && Clips.this.zoom.get() > 1.05F ? 30 : Clips.this.fps;
+         return Clips.this.fps > 30 && Clips.this.cut() > MOST_CUT ? 30 : Clips.this.fps;
       }
 
       @Override
@@ -219,7 +245,7 @@ public final class Clips {
    }
 
    private void send(BufferedImage all, long time, CompletableFuture<Void> before) {
-      BufferedImage img = all.getWidth() == this.w && all.getHeight() == this.h ? all
+      BufferedImage img = all.getWidth() == this.w && all.getHeight() == this.h && this.zoom.get() == 1.0F ? all
          : Looks.cut(all, Looks.middle(all.getWidth(), all.getHeight(), this.aspect, this.zoom.get()), this.w, this.h);
       img = this.look.apply(img);
       byte[] colours = Comms.i420(img);
@@ -307,6 +333,9 @@ public final class Clips {
          BufferedImage pic = this.first;
          double secs = o.get("secs").getAsDouble();
          Thread.ofVirtual().start(() -> this.write(data, pic, secs));
+      } else if (s.equals("nomic")) {
+         this.mic = false;
+         this.say("Microphone unavailable");
       } else if (s.equals("error")) {
          OssPhone.LOGGER.warn("OSS Phone: no video: {}", o.get("m").getAsString());
          this.over("Couldn't save the video");

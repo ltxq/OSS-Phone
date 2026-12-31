@@ -20,6 +20,8 @@ public final class Paddock extends Workshop {
       super(w, h, fine);
       this.wide = w > h;
       this.lens = this.wide ? 0.95 : 1.0;
+      // Steep hills right behind the barriers: they need smaller squares than a lawn does.
+      this.keen = 13.0;
    }
 
    @Override
@@ -45,7 +47,11 @@ public final class Paddock extends Workshop {
          pitch = -0.12;
          roll = 0.0;
       } else {
-         this.shadow(k.x, k.ground + 0.05, k.z, 0.85, 0.85, 0.6);
+         // Lies on the road, however that leans.
+         double y = k.ground + 0.04;
+         this.stand(k.x, y, k.z, h, pitch, roll);
+         double low = Math.min(1.0, (k.y - k.ground) * 0.12);
+         this.face(null, 0.6 + low * 0.3, true, this.at(-0.78, 0.0, 1.12), this.at(0.78, 0.0, 1.12), this.at(0.78, 0.0, -1.02), this.at(-0.78, 0.0, -1.02));
       }
 
       this.kart(k.model, COATS[k.who], k.who == 0 ? 0 : k.remote && k.who == 1 ? 2 : k.who + 2, k.x, k.y, k.z, h, pitch, roll + (k.drift != 0 ? -k.drift * 0.05 : k.wheel * 0.03 * Math.min(1.0, k.speed / 15.0)), k.drift != 0 ? k.wheel * 0.5 - k.drift * 0.5 : k.wheel, k.spin, k.shake, k.boost > 0.0);
@@ -313,7 +319,9 @@ public final class Paddock extends Workshop {
          double side = -Math.signum(b);
          double[] p = t.road.on(i, side * (t.road.half[i] + Track.VERGE + 0.7));
          double y = p[1];
-         if (Math.hypot(p[0] - this.eyeX, p[2] - this.eyeZ) > 130.0 || this.hidden(p[0], y + 1.0, p[2], 2.0)) {
+         double far = Math.hypot(p[0] - this.eyeX, p[2] - this.eyeZ);
+         // Not right before the camera, where one would cover half the road.
+         if (far > 130.0 || far < 5.5 || this.hidden(p[0], y + 1.0, p[2], 2.0)) {
             continue;
          }
 

@@ -40,7 +40,7 @@ public final class HomeChecks {
       }
 
       file = home.resolve("config").resolve("ossphone-home.json");
-      for (String app : List.of("notes", "calculator", "tiktok", "metube", "browser", "air", "music", "rush", "pool", "chess", "sports")) {
+      for (String app : List.of("notes", "calculator", "tiktok", "metube", "browser", "air", "music", "rush", "pool", "chess", "sports", "niamania")) {
          dev.ossphone.OssConfig.get().setInstalled(app, true);
       }
 

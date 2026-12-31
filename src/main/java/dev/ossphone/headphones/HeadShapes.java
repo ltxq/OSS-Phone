@@ -94,9 +94,9 @@ public final class HeadShapes {
       this.barrel = lathe(new double[][]{{-0.94, 0}, {-0.92, 0.07}, {-0.86, 0.105}, {-0.8, 0.105}, {-0.8, 0.17}, {-0.74, 0.225}, {-0.66, 0.24}, {0.26, 0.24}, {0.28, 0.2}, {0.33, 0.2}, {0.35, 0.24}, {0.72, 0.24}, {0.8, 0.2}, {0.8, 0}}, this.seg(24));
       this.boss = lathe(new double[][]{{0, 0.17}, {0.05, 0.17}, {0.08, 0.14}, {0.08, 0}}, this.seg(20));
       this.bracket = box(-0.11, -0.17, 0, 0.11, 0.17, 0.62);
-      this.tongue = box(-0.2, -0.065, -0.1, 0.2, 0.065, 0.5);
-      this.plug = flat(level == 0 ? 32 : level == 1 ? 16 : 8, soft + 1);
-      this.port = box(-0.27, -0.1, -2.565, 0.27, 0.1, -2.5);
+      this.tongue = flat(level == 0 ? 24 : level == 1 ? 12 : 8, 1, 0.142, 0.045, 0.012, 0.2, -0.1);
+      this.plug = flat(level == 0 ? 32 : level == 1 ? 16 : 8, soft + 1, 0.2, 0.085, 0.04, -0.04, -0.68);
+      this.port = box(-0.155, -0.056, -2.504, 0.155, 0.056, -2.49);
       int n = level == 0 ? 40 : level == 1 ? 18 : 8;
       int around = level == 0 ? 10 : level == 1 ? 6 : 4;
       this.arm = strip(new double[][]{{50, 2.16, 0.6}, {64, 2.02, 0.52}, {90, 1.82, 0.42}, {118, 1.73, 0.34}, {142, 1.68, 0.3}, {156, 1.66, 0.3}}, v -> mix(0.16, 0.11, v) * ends(v, 0.03), v -> mix(0.17, 0.1, smooth(0, 0.6, v)) * ends(v, 0.03), n, around);
@@ -254,13 +254,8 @@ public final class HeadShapes {
       return join(out);
    }
 
-   /** The plug's grip: flat and round at its corners, so that it stays behind the screen and below the phone's end. */
-   private static float[] flat(int around, int soft) {
-      double wide = 0.2;
-      double high = 0.085;
-      double bend = 0.04;
-      double top = -0.04;
-      double bottom = -0.68;
+   /** The plug's grip and its metal end: flat and round at the corners. Real ones: 12 mm wide, and 8 mm in the phone. */
+   private static float[] flat(int around, int soft, double wide, double high, double bend, double top, double bottom) {
       double[][][] rows = new double[2 * soft + 4][around + 1][];
       for (int i = 0; i < rows.length; i++) {
          boolean low = i < rows.length / 2;

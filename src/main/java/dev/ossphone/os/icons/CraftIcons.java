@@ -34,6 +34,7 @@ final class CraftIcons {
       look("calendar", 0x8C95A8, null);
       look("notes", 0xB98A4B, "item/writable_book");
       look("calculator", 0xC46A2B, null);
+      look("convert", 0x3C8D5A, null);
       look("translate", 0x1F9A8E, "item/knowledge_book");
       look("phone", 0x3E9E4A, null);
       look("contacts", 0x9C7350, null);
@@ -47,6 +48,7 @@ final class CraftIcons {
       look("pool", 0x2F74C4, null);
       look("chess", 0x7A5638, null);
       look("sports", 0xE8662E, null);
+      look("niamania", 0x86CFF5, "block/note_block");
       look("store", 0xD9DCE4, "item/emerald");
       look("camera", 0x55606E, "item/spyglass");
       look("photos", 0xD6B25A, null);
@@ -334,6 +336,18 @@ final class CraftIcons {
                }
 
                this.around(0x33201F);
+            }
+            case "convert" -> {
+               // One arrow there, one back, over a ruler.
+               this.box(2, 3, 9, 2, 0xFFFFFF);
+               this.box(10, 1, 1, 6, 0xFFFFFF);
+               this.box(11, 2, 1, 4, 0xFFFFFF);
+               this.box(12, 3, 2, 2, 0xE4E8F0);
+               this.box(5, 8, 9, 2, 0xFFD24A);
+               this.box(5, 6, 1, 6, 0xFFD24A);
+               this.box(4, 7, 1, 4, 0xFFD24A);
+               this.box(2, 8, 2, 2, 0xE0A92C);
+               this.around(0x1E3A28);
             }
             case "calculator" -> {
                this.box(3, 1, 10, 14, 0x5A6072);

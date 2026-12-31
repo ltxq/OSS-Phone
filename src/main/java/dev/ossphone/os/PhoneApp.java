@@ -49,6 +49,11 @@ public interface PhoneApp {
    default void held(int key, boolean down, PhoneOS os) {
    }
 
+   /** The app is played with just these keys right now ({@link Keys#of}): {@link #held} gets them, whatever else they do. Or null. */
+   default int[] keys() {
+      return null;
+   }
+
    /** The app is played with a held mouse: the pointer goes away and {@link #moved} gets how far it moves. */
    default boolean locksMouse() {
       return false;

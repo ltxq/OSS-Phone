@@ -36,6 +36,11 @@ public final class Golf extends Match {
       double curve;
       boolean rolls;
       boolean cup;
+      /** Over the hole; it will drop; how far the edge has turned it, and for how long it was at it. */
+      boolean over;
+      boolean falls;
+      double bent;
+      double rimmed;
       boolean wet;
       double t;
       double dryX;
@@ -407,26 +412,94 @@ public final class Golf extends Match {
       b.x += b.vx * STEP;
       b.z += b.vz * STEP;
       b.y = h.height(b.x, b.z);
-      // Past the hole's middle as near as it gets in this step.
-      double dx = b.x - wasX;
-      double dz = b.z - wasZ;
-      double len = dx * dx + dz * dz;
-      double s = len < 1.0E-12 ? 0.0 : clamp(((h.cupX - wasX) * dx + (h.cupZ - wasZ) * dz) / len, 0.0, 1.0);
-      double off = Math.hypot(wasX + dx * s - h.cupX, wasZ + dz * s - h.cupZ);
-      if (off < CUP) {
-         // The faster it comes, the nearer to the middle it has to be.
-         if (v < 2.9 * (1.0 - 0.55 * off / CUP)) {
-            b.cup = true;
-            b.x = h.cupX;
-            b.z = h.cupZ;
-            return false;
+      return !this.rim(b, h, v);
+   }
+
+   /** The fastest a ball that comes straight over the hole's middle may be to drop. */
+   private static final double DROPS = 2.3;
+   /** How hard the edge pulls a ball round that is half over it; and the most it can turn one. */
+   private static final double PULL = 13.0;
+   private static final double ROUND = 2.5;
+
+   /**
+    * The hole and its edge. A slow ball drops, and the farther from the middle it comes, the slower it has to be. One that
+    * is a little too fast is swung round by the edge and thrown out to the side; straight over the middle it hits the far
+    * edge and jumps. True when it is in.
+    */
+   private boolean rim(Ball b, Hole h, double v) {
+      double x = h.cupX - b.x;
+      double z = h.cupZ - b.z;
+      double far = Math.hypot(x, z);
+      if (far >= CUP || v < 1.0E-6) {
+         if (b.over) {
+            b.over = false;
+            if (!b.falls && b.bent > 0.35) {
+               b.said = "lip";
+               b.force = Math.min(1.0, b.bent / ROUND);
+            }
          }
 
-         b.vx *= 0.86;
-         b.vz *= 0.86;
+         return false;
       }
 
-      return true;
+      // How far beside the ball's way the middle is; more than 0: to its left.
+      double side = (x * b.vz - z * b.vx) / v;
+      if (!b.over) {
+         b.over = true;
+         b.bent = 0.0;
+         b.rimmed = 0.0;
+         double off = Math.min(1.0, Math.abs(side) / CUP);
+         // The time over the hole is what there is to fall in: the way across it is shorter beside the middle.
+         double most = DROPS * Math.max(0.12, (Math.sqrt(1.0 - off * off) - 0.1) / 0.9);
+         b.falls = v < most;
+         if (!b.falls) {
+            if (off < 0.3 && v < most * 1.7) {
+               // Against the far edge, and up.
+               b.vx *= 0.45;
+               b.vz *= 0.45;
+               b.vy = 0.7 + 0.25 * v;
+               b.y += 0.01;
+               b.rolls = false;
+               b.over = false;
+               b.said = "lip";
+               b.force = 1.0;
+               return false;
+            }
+
+            double k = off < 0.3 ? 0.85 : 0.75;
+            b.vx *= k;
+            b.vz *= k;
+         }
+      }
+
+      b.rimmed += STEP;
+      double turn = PULL * Math.min(1.0, Math.abs(side) / (0.4 * CUP)) / Math.max(0.25, v) * STEP;
+      if (!b.falls) {
+         turn = Math.min(turn, ROUND - b.bent);
+      }
+
+      b.bent += turn;
+      double w = side > 0.0 ? turn : -turn;
+      double c = Math.cos(w);
+      double s = Math.sin(w);
+      double vx = b.vx * c + b.vz * s;
+      b.vz = b.vz * c - b.vx * s;
+      b.vx = vx;
+      if (!b.falls) {
+         return false;
+      }
+
+      // Round and down.
+      double in = Math.min(far, (0.12 + b.rimmed * 1.2) * STEP);
+      b.x += x / Math.max(far, 1.0E-6) * in;
+      b.z += z / Math.max(far, 1.0E-6) * in;
+      if (far < CUP * 0.35 || b.rimmed > 0.5) {
+         b.cup = true;
+         b.x = h.cupX;
+         b.z = h.cupZ;
+      }
+
+      return b.cup;
    }
 
    private void dry(Ball b) {
@@ -535,6 +608,34 @@ public final class Golf extends Match {
       }
 
       return this.ends(b);
+   }
+
+   /**
+    * Where a full swing would go from here with what is chosen now, in this wind, for the map: x, z, and 0 in the air,
+    * 1 on the ground, 2 lost.
+    */
+   public double[][] flight() {
+      Ball b = this.strike(new Stroke(this.club, 1.0, this.aim, 0.0, this.strike, this.reach()), this.lie[0][0], this.lie[0][1]);
+      java.util.List<double[]> out = new java.util.ArrayList<>();
+      boolean landed = b.rolls;
+      double was = b.y;
+      double fell = 0.0;
+      out.add(new double[]{b.x, b.z, landed ? 1.0 : 0.0});
+      for (int i = 0; this.step(b); i++) {
+         boolean up = !b.rolls && b.y > was;
+         // It comes down where it stops falling.
+         boolean bounce = !landed && b.t > 0.2 && (b.rolls || up && fell < 0.0);
+         fell = b.y - was;
+         was = b.y;
+         landed |= bounce;
+         if (bounce || i % 12 == 0) {
+            out.add(new double[]{b.x, b.z, landed ? 1.0 : 0.0});
+         }
+      }
+
+      boolean lost = b.wet || !b.cup && this.hole().ground(b.x, b.z) == Hole.Ground.OUT;
+      out.add(new double[]{b.x, b.z, lost ? 2.0 : 1.0});
+      return out.toArray(new double[0][]);
    }
 
    private double[] ends(Ball b) {

@@ -33,6 +33,13 @@ public final class OssConfig {
    private int shownTo = 0;
    private int looksAt = 1;
    private boolean hideHeadphones;
+   private boolean hideBadges;
+   /** What nobody has looked at yet, by app, or by app and chat. */
+   private java.util.Map<String, Integer> badges;
+   /** How much darker the screen is, 0 to 100. */
+   private int dim;
+   /** It stays as it was when it is put away, and is not locked. */
+   private boolean staysOpen;
    /** Who sees the phone in the player's hand: 0 = friends, 1 = everyone near, 2 = nobody (Air.Shown); null: not chosen. */
    private Integer handSeenBy;
    public static final int RING = 0;
@@ -78,6 +85,8 @@ public final class OssConfig {
    private int kartModel = 1;
    private int kartPlace;
    private boolean kartAuto = true;
+   /** Easy driving. */
+   private boolean kartHelp = true;
    /** Speed Run: the best times with 5, 9 and 15 balls in tenths of a second, 0 for none. */
    private int[] poolBest;
    /** The newest first. */
@@ -106,9 +115,9 @@ public final class OssConfig {
    private int lockWallpaper;
    private boolean lockCustom;
    private long lockStamp;
-   /** App ids on the home screen; null means the default set (everything except TikTok). */
+   /** Apps that were installed from the App Store. */
    private java.util.List<String> installed;
-   /** Apps that come with the phone; the rest are installed from the App Store. */
+   /** Apps that come with the phone and stay on it, also for those who once removed one; the rest are installed from the App Store. */
    public static final java.util.List<String> DEFAULT_APPS = java.util.List.of("weather", "maps", "notes", "calculator", "translate", "air");
 
    public static OssConfig get() {
@@ -117,6 +126,28 @@ public final class OssConfig {
       }
 
       return instance;
+   }
+
+   /** What {@link #reset} leaves alone: scores, the apps that were installed, who may call, and what the player never set. */
+   private static final java.util.Set<String> LASTING = java.util.Set.of("sportsBest", "golfLessons", "kartLaps", "poolBest", "installed", "home",
+      "quietCallers", "peopleTones", "recentEmoji", "inboxSeen", "hangUpKeyGiven", "badges");
+
+   /** All settings as they were at first. */
+   public synchronized void reset() {
+      OssConfig fresh = new OssConfig();
+      for (java.lang.reflect.Field f : OssConfig.class.getDeclaredFields()) {
+         if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || LASTING.contains(f.getName())) {
+            continue;
+         }
+
+         try {
+            f.set(this, f.get(fresh));
+         } catch (IllegalAccessException e) {
+            OssPhone.LOGGER.warn("Could not reset {}", f.getName());
+         }
+      }
+
+      this.save();
    }
 
    private static Path file() {
@@ -204,6 +235,15 @@ public final class OssConfig {
    public void setHand(int hand) {
       this.hand = hand;
       this.leftHand = null;
+      this.save();
+   }
+
+   public boolean locksAway() {
+      return !this.staysOpen;
+   }
+
+   public void setLocksAway(boolean on) {
+      this.staysOpen = !on;
       this.save();
    }
 
@@ -406,6 +446,40 @@ public final class OssConfig {
       this.save();
    }
 
+   /** The red numbers on the icons. */
+   public boolean badgesShown() {
+      return !this.hideBadges;
+   }
+
+   public void setBadgesShown(boolean on) {
+      this.hideBadges = !on;
+      this.save();
+   }
+
+   /** Only for {@link dev.ossphone.os.Badges}, which looks after it. */
+   public java.util.Map<String, Integer> badges() {
+      if (this.badges == null) {
+         this.badges = new java.util.concurrent.ConcurrentHashMap<>();
+      } else if (!(this.badges instanceof java.util.concurrent.ConcurrentMap)) {
+         this.badges = new java.util.concurrent.ConcurrentHashMap<>(this.badges);
+      }
+
+      return this.badges;
+   }
+
+   /** How bright the screen is, 0 to 1. */
+   public float brightness() {
+      return 1.0F - Math.max(0, Math.min(100, this.dim)) / 100.0F;
+   }
+
+   /** {@code keep} also writes it to the settings file (not on every step of a drag). */
+   public void setBrightness(float to, boolean keep) {
+      this.dim = Math.round(100.0F * (1.0F - Math.max(0.0F, Math.min(1.0F, to))));
+      if (keep) {
+         this.save();
+      }
+   }
+
    public int alerts() {
       return this.alerts == 1 ? 1 : 0;
    }
@@ -472,7 +546,12 @@ public final class OssConfig {
       return this.kartAuto;
    }
 
-   public void setKart(int model, int place, boolean auto) {
+   public boolean kartHelp() {
+      return this.kartHelp;
+   }
+
+   public void setKart(int model, int place, boolean auto, boolean help) {
+      this.kartHelp = help;
       this.kartModel = model;
       this.kartPlace = place;
       this.kartAuto = auto;
@@ -745,12 +824,16 @@ public final class OssConfig {
    }
 
    public boolean installed(String id) {
-      return this.installed == null ? DEFAULT_APPS.contains(id) : this.installed.contains(id);
+      return DEFAULT_APPS.contains(id) || this.installed != null && this.installed.contains(id);
    }
 
    public void setInstalled(String id, boolean on) {
+      if (DEFAULT_APPS.contains(id)) {
+         return;
+      }
+
       if (this.installed == null) {
-         this.installed = new java.util.ArrayList<>(DEFAULT_APPS);
+         this.installed = new java.util.ArrayList<>();
       }
 
       this.installed.remove(id);

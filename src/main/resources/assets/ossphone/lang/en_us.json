@@ -1,13 +1,14 @@
 {
   "key.category.ossphone.main": "OSS Phone",
-  "key.ossphone.open": "Open / put away phone",
-  "key.ossphone.hold": "Walk with phone / use it again",
-  "key.ossphone.rotate": "Turn phone sideways",
-  "key.ossphone.zoom": "Bring phone to the center",
-  "key.ossphone.back": "Look at the back of the phone",
-  "key.ossphone.show": "Show the screen to others",
-  "key.ossphone.answer": "Answer call",
-  "key.ossphone.reply": "Reply to a new message",
-  "key.ossphone.hangup": "Hang up / decline call",
+  "key.ossphone.open": "Take out / put away the phone",
+  "key.ossphone.hold": "Switch mouse: phone / game",
+  "key.ossphone.rotate": "Turn the screen sideways / upright",
+  "key.ossphone.zoom": "Make the phone bigger / normal",
+  "key.ossphone.back": "Flip the phone to see its back",
+  "key.ossphone.show": "Show my screen to other players",
+  "key.ossphone.lock": "Turn the screen off (lock)",
+  "key.ossphone.answer": "Answer a call",
+  "key.ossphone.reply": "Reply to the newest message",
+  "key.ossphone.hangup": "Hang up / decline a call",
   "ossphone.screen": "Phone"
 }

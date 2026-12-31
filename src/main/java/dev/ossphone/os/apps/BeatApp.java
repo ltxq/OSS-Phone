@@ -1,0 +1,2907 @@
+package dev.ossphone.os.apps;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import dev.ossphone.SafeFile;
+import dev.ossphone.beat.Chart;
+import dev.ossphone.beat.Play;
+import dev.ossphone.beat.Rooms;
+import dev.ossphone.beat.Shelf;
+import dev.ossphone.beat.Skin;
+import dev.ossphone.music.BeatSound;
+import dev.ossphone.music.MusicPlayer;
+import dev.ossphone.os.Device;
+import dev.ossphone.os.Hits;
+import dev.ossphone.os.Icons;
+import dev.ossphone.os.Keys;
+import dev.ossphone.os.Lang;
+import dev.ossphone.os.Menu;
+import dev.ossphone.os.PhoneApp;
+import dev.ossphone.os.PhoneOS;
+import dev.ossphone.os.Ui;
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Composite;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** NiaMania: press the keys as the notes of a song come down to the line. The songs are files the player puts in. */
+public final class BeatApp implements PhoneApp {
+   private static final Color GROUND = new Color(0x1A0B24);
+   private static final Color SOFT = new Color(0xC9A9DE);
+   private static final Color PLATE = new Color(0x34184A);
+   private static final Color RAISED = new Color(0x4A2466);
+   private static final Color PINK = new Color(0xFF3D7F);
+   private static final Color SUN = new Color(0xFFC93D);
+   private static final Color[] MARKS = {new Color(0xFF7FAA), SUN, new Color(0x7DF0A2), new Color(0x8FB4FF), new Color(0x9A86AA)};
+   private static final String[] WORDS = {"PERFECT", "GREAT", "GOOD", "OK", "MISS"};
+   private static final String[] SHAPES = {"Slanted", "Bar", "Circle", "Diamond", "Arrow"};
+   private static final String[] SURFACES = {"Flat", "Shiny", "Outline"};
+   private static final String[] PAINTS = {"Stage", "Sky", "Candy", "White", "Rainbow"};
+   private static final String[] FLASHES = {"Ripple", "Beam", "Off"};
+   /** Outer lanes, inner lanes, the one in the middle. */
+   private static final Color[][] SETS = {
+      {PINK, SUN, new Color(0x8FE3FF)}, {new Color(0x46D7F2), new Color(0xF2C14E), new Color(0xA98BFF)},
+      {new Color(0xFF9EC4), new Color(0xB9A6FF), new Color(0xFFE1A6)}, {Color.WHITE, new Color(0xC9C3D4), new Color(0xFFE27A)}
+   };
+   /** How far a slanted thing leans, for each point of its height. */
+   private static final float LEAN = 0.176F;
+   private static final BeatLetters LETTERS = new BeatLetters();
+   /** The usual keys for one to nine lanes. */
+   private static final String[] USUAL = {" ", "FJ", "F J", "DFJK", "DF JK", "SDFJKL", "SDF JKL", "ASDFJKL;", "ASDF JKL;"};
+   private static final float LINE = 890.0F;
+   private static final float LIST = 302.0F;
+   private static final float ROW = 122.0F;
+   /** Quiet before the first note, and when a pause ends. */
+   private static final double LEAD = 2200.0;
+   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+   private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> Thread.ofPlatform().daemon(true).name("ossphone-beat").unstarted(r));
+
+   private static final String[] SORTS = {"Name", "Artist", "Easiest first", "Just played", "Just added"};
+   /** From one row that is slid to the next. */
+   private static final float SLIDE = 94.0F;
+
+   private enum Page { SHELF, SONG, PLAY, SETTINGS, SKINS, ROOMS, MAKE, ROOM }
+
+   private enum Stage { WAITS, RUNS, PAUSED, OVER }
+
+   private static final class Saved {
+      /** Before 0.9.1 the speed, the volume and the click had few steps: only read when the finer ones are not there. */
+      int speed = 5;
+      int volume = 8;
+      boolean ticks;
+      /** 1 to 15. */
+      double pace;
+      /** 0 to 100. */
+      int loud = -1;
+      int click = -1;
+      int delay;
+      int shape;
+      int surface;
+      int paint;
+      int size = 100;
+      int flash;
+      /** The skin's id, or empty for the look of our own. */
+      String skin = "";
+      Map<String, String> keys = new HashMap<>();
+      int sort;
+      /** Only songs with so many lanes, or 0. */
+      int only;
+      Set<String> loved = new HashSet<>();
+      /** When a song was played last. */
+      Map<String, Long> played = new HashMap<>();
+   }
+
+   private final Hits hits = new Hits();
+   private final BeatSound sound = new BeatSound();
+   /** The song of the room that is heard now, by its key; empty: none. */
+   private String heard = "";
+   /** The one that was tapped to be heard; empty: the one that is up next. */
+   private String asked = "";
+   private boolean quiet;
+   private volatile boolean shown = true;
+   private Shelf shelf;
+   private Saved saved;
+   private Page page = Page.SHELF;
+   private Page before = Page.SHELF;
+   private Shelf.Song song;
+   private Shelf.Level level;
+   private Play play;
+   private Stage stage = Stage.WAITS;
+   private boolean watch;
+   private boolean record;
+   private volatile String note = "";
+   private volatile long noteAt;
+   private final java.util.concurrent.atomic.AtomicInteger busy = new java.util.concurrent.atomic.AtomicInteger();
+   private volatile int revision;
+   /** Where the song is while it does not run. */
+   private double stood;
+   private double resumeAt;
+   private final boolean[] down = new boolean[9];
+   private final long[] flash = new long[9];
+   private int mouseLane = -1;
+   private final Map<Path, BufferedImage> small = new ConcurrentHashMap<>();
+   private volatile BufferedImage large;
+   private volatile Path largeOf;
+   /** Behind the lanes: the picture dimmed, as large as it is drawn. */
+   private BufferedImage back;
+   private BufferedImage backOf;
+   private float scroll;
+   private float most;
+   private float pressY;
+   private float pressScroll;
+   private boolean moved;
+
+   /** A line to slide on; {@code to} gets 0 to 1. */
+   private record Track(float y, float h, java.util.function.DoubleConsumer to) {
+   }
+
+   private static final float TRACK_X = 96.0F;
+   private static final float TRACK_W = 320.0F;
+   private final List<Track> tracks = new java.util.ArrayList<>();
+   private Track sliding;
+   private boolean typing;
+   private long clickedAt;
+   private String query = "";
+   private boolean onlyLoved;
+   /** Of the open song only these, or 0. */
+   private int songLanes;
+   private int setLanes = 4;
+   private int setting = -1;
+   private float top;
+   private volatile List<Skin.Info> skins = List.of();
+   /** The skin for so many lanes; null while it is not read, or none is chosen. */
+   private volatile Skin.Stage look;
+   private volatile String lookOf = "";
+   private volatile boolean reading;
+   private boolean waits;
+   private float[] laneX = new float[0];
+   private float[] laneW = new float[0];
+   private float line = LINE;
+   /** Where the skin has the lower edge of its screen. */
+   private float foot = PhoneOS.H;
+   /** Points on the screen for one of the skin's own. */
+   private float scale = 1.0F;
+   /** When a lane was pressed last. */
+   private final long[] litAt = new long[9];
+   private long watchedAt;
+   /** The rooms where others play along; something else in checks. */
+   public static java.util.function.Supplier<Rooms> source = () -> dev.ossphone.comms.Comms.get().rooms();
+   /** What is played now is played in the room. */
+   private boolean online;
+   /** The last song of the room that this app has seen begin. */
+   private int round;
+   /** A song is looked for to put it in the room's line. */
+   private boolean picking;
+   private String roomName = "";
+   private String roomWord = "";
+   private String askWord = "";
+   private Rooms.Card asks;
+   /** 0: the name of a new room, 1: its password, 2: the password of the one to go into. */
+   private int writing = -1;
+   private long backAt;
+
+   // ------------------------------------------------------------------ life
+
+   private Shelf shelf() {
+      if (this.shelf == null) {
+         this.shelf = new Shelf(Device.get().dataDir().resolve("niamania"));
+         this.work(() -> {
+            this.shelf.scan();
+            this.skins = Skin.list(skinDir());
+         });
+      }
+
+      return this.shelf;
+   }
+
+   private void work(Runnable what) {
+      this.busy.incrementAndGet();
+      WORKER.execute(() -> {
+         try {
+            what.run();
+         } catch (RuntimeException e) {
+            this.say("That did not work");
+         } finally {
+            this.busy.decrementAndGet();
+            this.revision++;
+         }
+      });
+   }
+
+   private void say(String text) {
+      this.note = text;
+      this.noteAt = System.nanoTime();
+      this.revision++;
+   }
+
+   private static Path file() {
+      return Device.get().dataDir().resolve("niamania").resolve("settings.json");
+   }
+
+   private static Path skinDir() {
+      return Device.get().dataDir().resolve("niamania").resolve("skins");
+   }
+
+   private Saved cfg() {
+      if (this.saved == null) {
+         this.saved = SafeFile.read(file(), t -> GSON.fromJson(t, Saved.class));
+         this.saved = this.saved == null ? new Saved() : this.saved;
+         this.saved.keys = this.saved.keys == null ? new HashMap<>() : this.saved.keys;
+         this.saved.pace = this.saved.pace >= 1.0 ? Math.min(15.0, this.saved.pace) : Math.max(1, Math.min(10, this.saved.speed));
+         this.saved.delay = Math.max(-300, Math.min(300, this.saved.delay));
+         this.saved.loud = Math.max(0, Math.min(100, this.saved.loud < 0 ? this.saved.volume * 10 : this.saved.loud));
+         this.saved.click = Math.max(0, Math.min(100, this.saved.click < 0 ? this.saved.ticks ? 50 : 0 : this.saved.click));
+         this.saved.sort = Math.floorMod(this.saved.sort, SORTS.length);
+         this.saved.loved = this.saved.loved == null ? new HashSet<>() : this.saved.loved;
+         this.saved.played = this.saved.played == null ? new HashMap<>() : this.saved.played;
+         this.saved.shape = Math.floorMod(this.saved.shape, SHAPES.length);
+         this.saved.surface = Math.floorMod(this.saved.surface, SURFACES.length);
+         this.saved.paint = Math.floorMod(this.saved.paint, PAINTS.length);
+         this.saved.flash = Math.floorMod(this.saved.flash, FLASHES.length);
+         this.saved.size = Math.max(50, Math.min(150, this.saved.size));
+         this.saved.skin = this.saved.skin == null ? "" : this.saved.skin;
+         this.sound.volume(this.saved.loud / 100.0F);
+      }
+
+      return this.saved;
+   }
+
+   private void save() {
+      try {
+         Files.createDirectories(file().getParent());
+         SafeFile.write(file(), GSON.toJson(this.cfg()));
+      } catch (IOException | RuntimeException e) {
+         // It counts until the game is closed.
+      }
+   }
+
+   private String keysOf(int lanes) {
+      String own = this.cfg().keys.get(String.valueOf(lanes));
+      return own != null && own.length() == lanes ? own : USUAL[lanes - 1];
+   }
+
+   @Override
+   public void opened(PhoneOS os) {
+      this.shown = true;
+      this.shelf();
+      this.cfg();
+      if (this.page == Page.SONG) {
+         this.listen();
+      }
+   }
+
+   @Override
+   public void hidden() {
+      this.shown = false;
+      this.heard = "";
+      if (this.online) {
+         this.giveUp();
+      }
+
+      this.pause();
+      if (this.page != Page.PLAY) {
+         this.sound.stop();
+      }
+   }
+
+   /** Has the skin read for so many lanes. True when that is done, or none is needed. */
+   private boolean ready(int lanes) {
+      String id = this.cfg().skin;
+      String want = id.isEmpty() ? "" : id + "/" + lanes;
+      if (this.lookOf.equals(want)) {
+         return true;
+      }
+
+      if (id.isEmpty()) {
+         this.look = null;
+         this.lookOf = "";
+         return true;
+      }
+
+      if (!this.reading) {
+         this.reading = true;
+         WORKER.execute(() -> {
+            Skin.Stage got = null;
+            try {
+               // Only a name of our own making.
+               got = id.matches("[0-9a-f]{32}") ? Skin.stage(skinDir().resolve(id + ".osk"), lanes) : null;
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+               this.say("This skin can't be read");
+            }
+
+            if (got != null && !got.any()) {
+               // Made for something else, or for another number of lanes.
+               got = null;
+               if (this.page != Page.PLAY) {
+                  this.say(Lang.f("This skin has no look for {} lanes", lanes));
+               }
+            }
+
+            this.look = got;
+            this.lookOf = want;
+            this.reading = false;
+            this.revision++;
+         });
+      }
+
+      return false;
+   }
+
+   /** The skin as it was read last may be for another number of lanes, until the right one is there. */
+   private Skin.Stage fits(int lanes) {
+      Skin.Stage s = this.look;
+      return s != null && s.lanes.size() == lanes ? s : null;
+   }
+
+   /** Where the lanes are. */
+   private void lay(int lanes) {
+      this.laneX = new float[lanes];
+      this.laneW = new float[lanes];
+      Skin.Stage s = this.fits(this.laneX.length);
+      if (s == null || s.lanes.size() != lanes) {
+         float w = Math.min(112.0F, 488.0F / lanes);
+         for (int i = 0; i < lanes; i++) {
+            this.laneW[i] = w;
+            this.laneX[i] = (PhoneOS.W - w * lanes) * 0.5F + i * w;
+         }
+
+         this.line = LINE;
+         this.foot = PhoneOS.H;
+         this.scale = 1.0F;
+         return;
+      }
+
+      // As wide as the phone, but with the line no higher than two thirds down; measured from the bottom like the keys.
+      this.scale = Math.min(488.0F / s.width, s.line >= 479.0F ? 9.0F : 360.0F / (480.0F - s.line));
+      this.line = Math.min(950.0F, PhoneOS.H - (480.0F - s.line) * this.scale);
+      // Keys are drawn to fit the line: if that had to go up, so do they.
+      this.foot = this.line + (480.0F - s.line) * this.scale;
+      float x = (PhoneOS.W - s.width * this.scale) * 0.5F;
+      for (int i = 0; i < lanes; i++) {
+         x += s.lanes.get(i).gap * this.scale;
+         this.laneX[i] = x;
+         this.laneW[i] = s.lanes.get(i).width * this.scale;
+         x += this.laneW[i];
+      }
+   }
+
+   @Override
+   public void rest() {
+      this.heard = "";
+      this.look = null;
+      this.lookOf = "";
+      this.sound.close();
+      this.small.clear();
+      this.back = null;
+   }
+
+   @Override
+   public void background(PhoneOS os) {
+      long now = System.nanoTime();
+      if (now - this.watchedAt > 1_000_000_000L) {
+         this.watchedAt = now;
+         this.sound.watch();
+      }
+   }
+
+   // ------------------------------------------------------------------ playing
+
+   /** A little of the song, while it is chosen. */
+   private void listen() {
+      MusicPlayer.get().pause();
+      Shelf.Level l = this.song.levels().get(0);
+      this.sound.load(l.music());
+      this.sound.play(l.preview() > 0 ? l.preview() : l.length() * 0.4);
+   }
+
+   /** Out of a song that others still play. */
+   private void giveUp() {
+      if (this.play != null) {
+         source.get().live(this.play.score(), this.play.exact(), this.play.combo, true);
+      }
+
+      this.online = false;
+      this.sound.stop();
+      this.play = null;
+      this.page = Page.ROOM;
+      this.scroll = 0.0F;
+      java.util.Arrays.fill(this.down, false);
+      this.mouseLane = -1;
+      this.revision++;
+   }
+
+   /** What happened in the room since the last picture. */
+   private void follow() {
+      Rooms r = source.get();
+      String why = r.problem();
+      if (!why.isEmpty()) {
+         this.say(why);
+         this.picking = false;
+         if (this.online) {
+            this.giveUp();
+         }
+
+         if (this.page == Page.ROOM) {
+            this.page = Page.ROOMS;
+            this.scroll = 0.0F;
+         }
+      }
+
+      if (r.state() != Rooms.State.IN) {
+         this.round = 0;
+         return;
+      }
+
+      if (this.page == Page.ROOMS || this.page == Page.MAKE) {
+         this.page = Page.ROOM;
+         this.scroll = 0.0F;
+         this.writing = -1;
+      }
+
+      List<Rooms.Song> next = r.songs();
+      if (this.shelf.read()) {
+         r.has(!next.isEmpty() && this.shelf.level(next.get(0).key()) != null);
+      }
+
+      Rooms.Song now = r.now();
+      if (now != null && r.round() != this.round) {
+         this.round = r.round();
+         Shelf.Level l = this.shelf.level(now.key());
+         if (l != null && !r.goes() && r.table().stream().anyMatch(p -> p.id == r.me())) {
+            this.song = this.shelf.song(l);
+            this.picture(this.song);
+            this.watch = false;
+            this.picking = false;
+            this.typing = false;
+            this.setting = -1;
+            this.begin(l);
+            this.online = this.page == Page.PLAY && this.play != null;
+         }
+      }
+   }
+
+   /** In a room, between two songs: the one that is up next is heard from its middle, if it is here. */
+   private void sample() {
+      if (!this.shown) {
+         return;
+      }
+
+      Rooms r = source.get();
+      if (this.page != Page.ROOM || r.state() != Rooms.State.IN) {
+         // A page that plays something itself has already put it on.
+         if (!this.heard.isEmpty() && (this.page == Page.ROOMS || this.page == Page.MAKE || this.page == Page.SHELF)) {
+            this.sound.stop();
+         }
+
+         this.heard = "";
+         return;
+      }
+
+      List<Rooms.Song> next = r.songs();
+      if (next.stream().noneMatch(s -> s.key().equals(this.asked))) {
+         this.asked = "";
+      }
+
+      String want = this.quiet || r.now() != null || next.isEmpty() ? "" : this.asked.isEmpty() ? next.get(0).key() : this.asked;
+      Shelf.Level l = want.isEmpty() || !this.shelf.read() ? null : this.shelf.level(want);
+      if (l == null) {
+         if (!this.heard.isEmpty()) {
+            this.heard = "";
+            this.sound.stop();
+         }
+
+         return;
+      }
+
+      boolean other = !this.heard.equals(want);
+      if (other) {
+         this.heard = want;
+         MusicPlayer.get().pause();
+         this.sound.load(l.music());
+      }
+
+      if (other || this.sound.state() == BeatSound.State.PLAYING && this.sound.at(System.nanoTime()) > l.length() + 1000.0) {
+         this.sound.play(l.length() * 0.5);
+      }
+   }
+
+   /** A song in the room was tapped: it is heard, or no longer. */
+   private void hear(String key) {
+      this.quiet = this.heard.equals(key);
+      this.asked = key;
+   }
+
+   private void begin(Shelf.Level l) {
+      try {
+         this.play = new Play(Shelf.chart(l), this.watch);
+      } catch (IOException | RuntimeException e) {
+         this.say("This song can't be read");
+         return;
+      }
+
+      MusicPlayer.get().pause();
+      this.level = l;
+      this.page = Page.PLAY;
+      if (!this.watch) {
+         this.cfg().played.put(this.song.id(), System.currentTimeMillis());
+         this.save();
+      }
+
+      this.stage = Stage.WAITS;
+      this.record = false;
+      this.back = null;
+      java.util.Arrays.fill(this.down, false);
+      double first = this.play.chart.notes.get(0).at();
+      this.stood = Math.min(0.0, first - LEAD);
+      this.resumeAt = Double.NEGATIVE_INFINITY;
+      java.util.Arrays.fill(this.litAt, 0L);
+      this.sound.load(l.music());
+      // The skin may not be read yet: then the song waits for it.
+      this.waits = true;
+      this.lay(this.play.chart.lanes);
+   }
+
+   private double now(long nanos) {
+      return this.stage == Stage.RUNS ? this.sound.at(nanos) - this.cfg().delay : this.stood;
+   }
+
+   private void pause() {
+      if (this.online) {
+         // The others do not wait.
+         if (System.nanoTime() - this.backAt < 3_000_000_000L) {
+            this.giveUp();
+         } else {
+            this.backAt = System.nanoTime();
+            this.say("Once more to give up");
+         }
+
+         return;
+      }
+
+      if (this.page == Page.PLAY && (this.stage == Stage.RUNS || this.stage == Stage.WAITS)) {
+         // While it winds back after a pause it has not gone on yet.
+         this.stood = Math.max(this.now(System.nanoTime()), this.resumeAt);
+         this.stage = Stage.PAUSED;
+         this.sound.stop();
+         java.util.Arrays.fill(this.down, false);
+         this.mouseLane = -1;
+      }
+   }
+
+   private void resume() {
+      this.stage = Stage.WAITS;
+      this.waits = false;
+      this.resumeAt = this.stood;
+      this.stood -= LEAD * 0.8;
+      this.sound.play(this.stood + this.cfg().delay);
+   }
+
+   private void leave() {
+      if (this.online) {
+         this.giveUp();
+         return;
+      }
+
+      this.sound.stop();
+      this.page = Page.SONG;
+      this.play = null;
+      this.scroll = 0.0F;
+      this.listen();
+   }
+
+   private void step() {
+      if (this.online && this.waits && this.stage == Stage.WAITS) {
+         if (this.sound.state() == BeatSound.State.FAILED) {
+            this.say("The song's sound can't be played");
+            this.giveUp();
+            return;
+         }
+
+         if (this.sound.state() == BeatSound.State.READY && this.ready(this.play.chart.lanes)) {
+            source.get().set();
+         }
+      }
+
+      if (this.waits && this.stage == Stage.WAITS && this.ready(this.play.chart.lanes) && (!this.online || source.get().goes())) {
+         this.waits = false;
+         this.back = null;
+         this.lay(this.play.chart.lanes);
+         this.sound.play(this.stood);
+      }
+
+      if (this.stage == Stage.WAITS && this.sound.state() == BeatSound.State.PLAYING) {
+         this.stage = Stage.RUNS;
+      }
+
+      if (this.stage != Stage.RUNS) {
+         return;
+      }
+
+      double now = this.now(System.nanoTime());
+      if (now < this.resumeAt) {
+         return;
+      }
+
+      this.play.step(now);
+      if (this.online) {
+         source.get().live(this.play.score(), this.play.exact(), this.play.combo, this.play.over());
+      }
+
+      if (this.play.over() && now > this.play.chart.length() + 1300.0) {
+         this.stage = Stage.OVER;
+         this.stood = now;
+         this.record = !this.watch && this.shelf().done(this.level, this.play);
+      }
+   }
+
+   private void click() {
+      if (this.cfg().click > 0) {
+         Device.get().sound("block.note_block.hat", this.cfg().click / 100.0F, 1.4F);
+      }
+   }
+
+   private void lane(int lane, boolean on, long nanos) {
+      if (this.page != Page.PLAY || lane < 0 || lane >= this.play.chart.lanes || this.down[lane] == on) {
+         return;
+      }
+
+      this.down[lane] = on;
+      double now = this.now(nanos);
+      if (this.stage != Stage.RUNS || this.watch || now < this.resumeAt) {
+         return;
+      }
+
+      if (!on) {
+         this.play.up(lane, now);
+      } else if (this.play.down(lane, now)) {
+         this.flash[lane] = System.nanoTime();
+         this.click();
+      }
+   }
+
+   @Override
+   public int[] keys() {
+      if (this.page != Page.PLAY || this.stage == Stage.OVER || this.stage == Stage.PAUSED) {
+         return null;
+      }
+
+      return this.keysOf(this.play.chart.lanes).chars().map(c -> Keys.of((char)c)).toArray();
+   }
+
+   @Override
+   public void held(int key, boolean on, PhoneOS os) {
+      if (this.page == Page.PLAY) {
+         String keys = this.keysOf(this.play.chart.lanes);
+         for (int i = 0; i < keys.length(); i++) {
+            if (Keys.of(keys.charAt(i)) == key) {
+               this.lane(i, on, os.clock());
+            }
+         }
+      }
+   }
+
+   // ------------------------------------------------------------------ touch
+
+   @Override
+   public boolean press(float x, float y, PhoneOS os) {
+      this.pressY = y;
+      this.pressScroll = this.scroll;
+      this.moved = false;
+      this.sliding = null;
+      if (!this.runs() && x >= TRACK_X - 12.0F && x <= TRACK_X + TRACK_W + 12.0F) {
+         for (Track t : this.tracks) {
+            if (y >= t.y && y < t.y + t.h) {
+               this.sliding = t;
+               this.slide(x);
+               return true;
+            }
+         }
+      }
+
+      if (this.page == Page.PLAY && (this.stage == Stage.RUNS || this.stage == Stage.WAITS)) {
+         if (this.hits.press(x, y)) {
+            return true;
+         }
+
+         int lane = -1;
+         for (int i = 0; i < this.laneX.length; i++) {
+            if (x >= this.laneX[i] && x < this.laneX[i] + this.laneW[i]) {
+               lane = i;
+            }
+         }
+
+         if (y > 150.0F && lane >= 0) {
+            this.mouseLane = lane;
+            this.lane(lane, true, os.clock());
+         }
+      }
+
+      return true;
+   }
+
+   @Override
+   public void drag(float x, float y, PhoneOS os) {
+      if (this.sliding != null) {
+         this.slide(x);
+      } else if (this.page != Page.PLAY) {
+         if (Math.abs(y - this.pressY) > 9.0F) {
+            this.moved = true;
+         }
+
+         if (this.moved) {
+            this.scroll = Math.max(0.0F, Math.min(this.most, this.pressScroll + this.pressY - y));
+         }
+      }
+   }
+
+   @Override
+   public void release(float x, float y, PhoneOS os) {
+      if (this.sliding != null) {
+         this.sliding = null;
+         this.save();
+      } else if (this.mouseLane >= 0) {
+         this.lane(this.mouseLane, false, os.clock());
+         this.mouseLane = -1;
+      } else if (!this.moved && (this.page != Page.PLAY || this.stage == Stage.PAUSED || this.stage == Stage.OVER)) {
+         // The field itself goes on with it.
+         this.typing = false;
+         this.writing = -1;
+         this.revision++;
+         this.hits.press(x, y);
+      }
+   }
+
+   private void slide(float x) {
+      this.sliding.to.accept(Math.max(0.0, Math.min(1.0, (x - TRACK_X) / TRACK_W)));
+      this.revision++;
+   }
+
+   @Override
+   public void scroll(float x, float y, double amount, PhoneOS os) {
+      if (this.page != Page.PLAY) {
+         this.scroll = Math.max(0.0F, Math.min(this.most, this.scroll + (float)amount * 60.0F));
+      }
+   }
+
+   @Override
+   public Menu menu(float x, float y, PhoneOS os) {
+      return this.page == Page.SHELF || this.page == Page.SKINS ? this.hits.menu(x, y) : null;
+   }
+
+   @Override
+   public boolean wantsText() {
+      return this.page == Page.SETTINGS && this.setting >= 0 || this.searches() || this.writes();
+   }
+
+   private boolean writes() {
+      return this.writing >= 0 && (this.page == Page.MAKE || this.page == Page.ROOMS);
+   }
+
+   private String written(int n) {
+      return n == 0 ? this.roomName : n == 1 ? this.roomWord : this.askWord;
+   }
+
+   private void write(int n, String text) {
+      switch (n) {
+         case 0 -> this.roomName = text;
+         case 1 -> this.roomWord = text;
+         default -> this.askWord = text;
+      }
+
+      this.revision++;
+   }
+
+   private boolean searches() {
+      return this.page == Page.SHELF && this.typing;
+   }
+
+   @Override
+   public boolean typed(String text, PhoneOS os) {
+      if (this.writes()) {
+         String now = this.written(this.writing) + text;
+         if (now.codePointCount(0, now.length()) <= (this.writing == 0 ? 24 : 40)) {
+            this.write(this.writing, now);
+         }
+
+         return true;
+      }
+
+      if (!this.searches()) {
+         return false;
+      }
+
+      if (this.query.length() + text.length() <= 80) {
+         this.query += text;
+         this.scroll = 0.0F;
+         this.revision++;
+      }
+
+      return true;
+   }
+
+   @Override
+   public boolean key(int key, PhoneOS os) {
+      if (!this.wantsText()) {
+         return false;
+      }
+
+      if (this.writes()) {
+         String now = this.written(this.writing);
+         if (key == Keys.BACKSPACE && !now.isEmpty()) {
+            this.write(this.writing, now.substring(0, now.offsetByCodePoints(now.length(), -1)));
+         } else if (Keys.enter(key)) {
+            if (this.writing == 0) {
+               this.writing = 1;
+            } else if (this.writing == 1) {
+               this.openRoom();
+            } else {
+               this.enter();
+            }
+         }
+
+         this.revision++;
+         return true;
+      }
+
+      if (this.searches()) {
+         if (Keys.enter(key)) {
+            this.typing = false;
+         } else if (key == Keys.BACKSPACE && !this.query.isEmpty()) {
+            this.query = this.query.substring(0, this.query.offsetByCodePoints(this.query.length(), -1));
+            this.scroll = 0.0F;
+         }
+
+         this.revision++;
+         return true;
+      }
+
+      char c = Keys.letter(key);
+      if (c != 0) {
+         StringBuilder keys = new StringBuilder(this.keysOf(this.setLanes));
+         int had = keys.indexOf(String.valueOf(c));
+         if (had >= 0) {
+            // The two change places.
+            keys.setCharAt(had, keys.charAt(this.setting));
+         }
+
+         keys.setCharAt(this.setting, c);
+         this.cfg().keys.put(String.valueOf(this.setLanes), keys.toString());
+         this.save();
+         this.setting = this.setting + 1 < this.setLanes ? this.setting + 1 : -1;
+         this.revision++;
+      }
+
+      return true;
+   }
+
+   @Override
+   public boolean back(PhoneOS os) {
+      this.revision++;
+      switch (this.page) {
+         case PLAY -> {
+            if (this.stage == Stage.RUNS || this.stage == Stage.WAITS) {
+               this.pause();
+            } else {
+               this.leave();
+            }
+         }
+         case SONG -> this.shelfPage();
+         case ROOMS -> {
+            if (source.get().state() != Rooms.State.OUT) {
+               source.get().leave();
+            } else if (this.asks != null) {
+               this.asks = null;
+               this.writing = -1;
+            } else {
+               this.shelfPage();
+            }
+         }
+         case MAKE -> {
+            source.get().leave();
+            this.page = Page.ROOMS;
+            this.scroll = 0.0F;
+         }
+         case ROOM -> this.leaveRoom();
+         case SETTINGS -> {
+            if (this.setting >= 0) {
+               this.setting = -1;
+            } else {
+               this.page = this.before;
+               this.scroll = 0.0F;
+            }
+         }
+         case SKINS -> {
+            this.page = Page.SETTINGS;
+            this.scroll = 0.0F;
+         }
+         default -> {
+            if (this.picking && !this.typing) {
+               this.picking = false;
+               this.page = Page.ROOM;
+               this.scroll = 0.0F;
+               return true;
+            }
+
+            if (!this.typing && this.query.isEmpty()) {
+               return false;
+            }
+
+            this.query = this.typing ? this.query : "";
+            this.typing = false;
+         }
+      }
+
+      return true;
+   }
+
+   private void shelfPage() {
+      this.sound.stop();
+      this.page = Page.SHELF;
+      this.scroll = 0.0F;
+   }
+
+   // ------------------------------------------------------------------ files
+
+   private void choose() {
+      Device.get().pickFiles("Songs", new String[]{"osz", "osu"}, files -> this.work(() -> this.add(files)));
+   }
+
+   private void add(List<Path> files) {
+      int bad = 0;
+      for (Path f : files) {
+         try {
+            this.shelf.add(f);
+         } catch (IOException | RuntimeException e) {
+            bad++;
+         }
+      }
+
+      this.shelf.scan();
+      this.say(bad == 0 ? Lang.f("{} added", files.size()) : bad == files.size() ? Lang.t("Nothing in it that can be played") : Lang.f("{} could not be read", bad));
+   }
+
+   private void chooseSkin() {
+      Device.get().pickFiles("Skins", new String[]{"osk"}, files -> this.work(() -> {
+         int bad = 0;
+         Skin.Info last = null;
+         for (Path f : files) {
+            try {
+               last = Skin.add(skinDir(), f);
+            } catch (IOException | RuntimeException e) {
+               bad++;
+            }
+         }
+
+         this.skins = Skin.list(skinDir());
+         if (last != null) {
+            this.cfg().skin = last.id();
+            this.save();
+         }
+
+         this.say(bad == 0 ? Lang.f("{} added", files.size()) : bad == files.size() ? Lang.t("There is no skin in it") : Lang.f("{} could not be read", bad));
+      }));
+   }
+
+   private BufferedImage thumb(Shelf.Song s) {
+      BufferedImage had = this.small.get(s.dir());
+      if (had == null) {
+         BufferedImage none = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+         this.small.put(s.dir(), none);
+         WORKER.execute(() -> {
+            BufferedImage p = Shelf.picture(s, 108, 108);
+            if (p != null) {
+               this.small.put(s.dir(), p);
+               this.revision++;
+            }
+         });
+         return none;
+      }
+
+      return had;
+   }
+
+   private void picture(Shelf.Song s) {
+      if (!s.dir().equals(this.largeOf)) {
+         this.large = null;
+         this.largeOf = s.dir();
+         WORKER.execute(() -> {
+            BufferedImage p = Shelf.picture(s, PhoneOS.W, PhoneOS.H);
+            if (s.dir().equals(this.largeOf)) {
+               this.large = p;
+               this.revision++;
+            }
+         });
+      }
+   }
+
+   private void open(Shelf.Song s) {
+      this.song = s;
+      this.page = Page.SONG;
+      this.typing = false;
+      this.songLanes = s.has(this.cfg().only) ? this.cfg().only : 0;
+      this.scroll = 0.0F;
+      this.picture(s);
+      this.listen();
+   }
+
+   // ------------------------------------------------------------------ drawing
+
+   private static Font strong(float size) {
+      return LETTERS.strong(size);
+   }
+
+   private static Font plain(float size) {
+      return LETTERS.plain(size);
+   }
+
+   /** A box that leans; {@code x} and {@code w} are at half its height. */
+   private static Shape slant(float x, float y, float w, float h) {
+      float d = h * LEAN * 0.5F;
+      java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
+      p.moveTo(x + d, y);
+      p.lineTo(x + w + d, y);
+      p.lineTo(x + w - d, y + h);
+      p.lineTo(x - d, y + h);
+      p.closePath();
+      return p;
+   }
+
+   @Override
+   public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      this.hits.clear();
+      this.tracks.clear();
+      this.top = 0.0F;
+      this.shelf();
+      this.cfg();
+      this.follow();
+      this.sample();
+      if (this.page == Page.PLAY) {
+         this.step();
+      }
+
+      if (this.page != Page.PLAY) {
+         g.setColor(GROUND);
+         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      }
+
+      switch (this.page) {
+         case SHELF -> this.shelf(g, os);
+         case SONG -> this.song(g, os);
+         case SETTINGS -> this.settings(g, os);
+         case SKINS -> this.skins(g, os);
+         case PLAY -> this.game(g, os);
+         case ROOMS -> this.rooms(g);
+         case MAKE -> this.make(g);
+         case ROOM -> this.room(g);
+      }
+
+      if (!this.note.isEmpty() && System.nanoTime() - this.noteAt < 3_200_000_000L) {
+         Font f = strong(19.0F);
+         String s = Ui.fit(g, f, Lang.t(this.note), 400.0F);
+         float w = Ui.width(g, f, s) + 56.0F;
+         g.setColor(SUN);
+         // Above the buttons of a room.
+         float y = this.page == Page.ROOM ? 892.0F : 966.0F;
+         g.fill(slant((PhoneOS.W - w) * 0.5F, y, w, 50.0F));
+         Ui.center(g, f, GROUND, s, PhoneOS.W * 0.5F, y + 32.0F);
+      }
+   }
+
+   /** Something to tap in a list: only as far as it is not under the page's head. */
+   private boolean hit(float x, float y, float w, float h, Runnable run) {
+      float from = Math.max(this.top, y);
+      if (y + h - from <= 10.0F || from >= PhoneOS.H) {
+         return false;
+      }
+
+      this.hits.add(x, from, w, y + h - from, run);
+      return true;
+   }
+
+   private void round(Graphics2D g, float cx, float cy, Icons.Glyph glyph, Color fill, Color ink, Runnable run) {
+      g.setColor(fill);
+      g.fill(slant(cx - 27.0F, cy - 24.0F, 54.0F, 48.0F));
+      glyph.draw(g, cx, cy, 24.0F, ink);
+      this.hits.add(cx - 32.0F, cy - 30.0F, 64.0F, 60.0F, run);
+   }
+
+   private void round(Graphics2D g, float cx, float cy, Icons.Glyph glyph, Runnable run) {
+      this.round(g, cx, cy, glyph, PLATE, Color.WHITE, run);
+   }
+
+   private void button(Graphics2D g, String label, float x, float y, float w, boolean main, Runnable run) {
+      g.setColor(main ? SUN : RAISED);
+      g.fill(slant(x, y, w, 62.0F));
+      String s = Lang.t(label);
+      Ui.center(g, Ui.smaller(g, strong(24.0F), s, w - 30.0F), main ? GROUND : Color.WHITE, s, x + w * 0.5F, y + 40.0F);
+      this.hits.add(x - 6.0F, y, w + 12.0F, 62.0F, run);
+   }
+
+   private void toggle(Graphics2D g, float x, float y, boolean on) {
+      g.setColor(on ? PINK : GROUND);
+      g.fill(slant(x, y, 72.0F, 34.0F));
+      g.setColor(on ? Color.WHITE : SOFT);
+      g.fill(slant(on ? x + 40.0F : x + 4.0F, y + 4.0F, 28.0F, 26.0F));
+   }
+
+   private void head(Graphics2D g, String title, Runnable back) {
+      this.round(g, 50.0F, 112.0F, Icons.CHEVRON_LEFT, back);
+      String s = Lang.t(title);
+      Ui.text(g, Ui.smaller(g, strong(34.0F), s, 330.0F), Color.WHITE, s, 100.0F, 124.0F);
+   }
+
+   private void settingsPage() {
+      this.before = this.page;
+      this.typing = false;
+      this.page = Page.SETTINGS;
+      this.scroll = 0.0F;
+      this.setting = -1;
+      if (this.song != null && this.before == Page.SONG) {
+         this.setLanes = this.songLanes > 0 ? this.songLanes : this.song.levels().get(0).lanes();
+      }
+   }
+
+   private void shelf(Graphics2D g, PhoneOS os) {
+      List<Shelf.Song> every = this.shelf.songs();
+      List<Integer> kinds = every.stream().flatMap(s -> s.levels().stream()).map(Shelf.Level::lanes).distinct().sorted().toList();
+      if (this.shelf.read() && this.busy.get() == 0 && !kinds.contains(this.cfg().only)) {
+         this.cfg().only = 0;
+      }
+
+      List<Shelf.Song> songs = this.shown(every);
+      this.most = Math.max(0.0F, songs.size() * ROW - (PhoneOS.HOME_BAR_ZONE - LIST));
+      this.scroll = Math.min(this.scroll, this.most);
+      String name = this.picking ? Lang.t("Add a Song") : Lang.t("NiaMania");
+      Ui.text(g, Ui.smaller(g, strong(48.0F), name, 250.0F), Color.WHITE, name, 26.0F, 156.0F);
+      if (!every.isEmpty()) {
+         this.finder(g, kinds);
+      }
+
+      if (songs.isEmpty() && !every.isEmpty()) {
+         Ui.center(g, strong(30.0F), Color.WHITE, "No Results", PhoneOS.W * 0.5F, 520.0F);
+         this.button(g, "Show All", PhoneOS.W * 0.5F - 120.0F, 560.0F, 240.0F, true, () -> {
+            this.query = "";
+            this.onlyLoved = false;
+            this.cfg().only = 0;
+            this.save();
+         });
+      } else if (songs.isEmpty()) {
+         boolean wait = !this.shelf.read() || this.busy.get() > 0;
+         float cx = PhoneOS.W * 0.5F;
+         for (int i = 0; i < 4; i++) {
+            g.setColor(i % 3 == 0 ? PINK : SUN);
+            g.fill(slant(cx - 134.0F + i * 68.0F, 380.0F + new float[]{44.0F, 0.0F, 76.0F, 22.0F}[i], 60.0F, 24.0F));
+         }
+
+         Ui.center(g, strong(32.0F), Color.WHITE, wait ? "Getting ready\u2026" : "No Songs Yet", cx, 550.0F);
+         if (!wait) {
+            Ui.center(g, plain(20.0F), SOFT, "Put in song files you have:", cx, 590.0F);
+            Ui.center(g, plain(20.0F), SOFT, ".osz / .osu", cx, 618.0F);
+            this.button(g, "Add Files", cx - 120.0F, 652.0F, 240.0F, true, this::choose);
+         }
+      } else {
+         Shape clip = g.getClip();
+         g.clipRect(0, (int)LIST - 8, PhoneOS.W, PhoneOS.H);
+         this.top = LIST - 8.0F;
+         for (int i = 0; i < songs.size(); i++) {
+            float y = LIST + i * ROW - this.scroll;
+            if (y + ROW < LIST || y > PhoneOS.H) {
+               continue;
+            }
+
+            Shelf.Song s = songs.get(i);
+            boolean on = this.song != null && s.dir().equals(this.song.dir());
+            // The one that was played last comes in from the edge.
+            float x = on ? -30.0F : 24.0F;
+            g.setColor(on ? PINK : PLATE);
+            g.fill(slant(x, y, PhoneOS.W + 60.0F - x, 106.0F));
+            this.cover(g, this.thumb(s), 34.0F, y + 10.0F, 92.0F, 86.0F);
+            float tx = 150.0F;
+            Font tf = strong(25.0F);
+            Font bf = plain(18.0F);
+            Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, s.title(), 270.0F), tx, y + 40.0F));
+            Lang.names(() -> Ui.text(g, bf, on ? Color.WHITE : SOFT, Ui.fit(g, bf, s.artist(), 270.0F), tx - 4.0F, y + 65.0F));
+            int from = s.levels().stream().mapToInt(Shelf.Level::lanes).min().orElse(4);
+            int to = s.levels().stream().mapToInt(Shelf.Level::lanes).max().orElse(4);
+            Ui.text(g, strong(16.0F), on ? Color.WHITE : SUN, (from == to ? from + "K" : from + "K - " + to + "K") + "  \u00B7  " + Lang.f("{} levels", s.levels().size()), tx - 8.0F, y + 90.0F);
+            double best = s.levels().stream().map(this.shelf::best).filter(java.util.Objects::nonNull).mapToDouble(b -> b.exact).max().orElse(-1.0);
+            if (best >= 0.0) {
+               Ui.center(g, strong(52.0F), SUN, Play.grade(best), 460.0F, y + 71.0F);
+            }
+
+            boolean loved = this.cfg().loved.contains(s.id());
+            if (loved) {
+               g.setColor(on ? SUN : PINK);
+               g.fill(slant(38.0F, y + 72.0F, 34.0F, 28.0F));
+               Icons.HEART.draw(g, 38.0F + 17.0F, y + 86.0F, 18.0F, on ? GROUND : Color.WHITE);
+            }
+
+            if (this.hit(0.0F, y, PhoneOS.W, 106.0F, () -> this.open(s))) {
+               float t = Math.max(this.top, y);
+               this.hits.hold(0.0F, t, PhoneOS.W, y + 106.0F - t, () -> {
+                  Menu m = new Menu();
+                  m.add(loved ? "Remove from Favourites" : "Add to Favourites", Icons.HEART, () -> this.love(s));
+                  m.red("Remove", Icons.TRASH, () -> {
+                     this.cfg().loved.remove(s.id());
+                     this.cfg().played.remove(s.id());
+                     this.save();
+                     this.work(() -> this.shelf.remove(s));
+                  });
+                  return m;
+               });
+            }
+         }
+
+         g.setClip(clip);
+      }
+
+      boolean in = source.get().state() == Rooms.State.IN;
+      this.round(g, PhoneOS.W - 192.0F, 140.0F, this.picking ? Icons.CHEVRON_LEFT : Icons.PERSON, in ? SUN : PLATE, in ? GROUND : Color.WHITE, () -> {
+         this.picking = false;
+         this.typing = false;
+         this.page = Page.ROOMS;
+         this.scroll = 0.0F;
+      });
+      this.round(g, PhoneOS.W - 122.0F, 140.0F, SLIDERS, this::settingsPage);
+      this.round(g, PhoneOS.W - 52.0F, 140.0F, Icons.PLUS, PINK, Color.WHITE, this::choose);
+   }
+
+   private void love(Shelf.Song s) {
+      Set<String> all = this.cfg().loved;
+      if (!all.remove(s.id())) {
+         all.add(s.id());
+      }
+
+      this.save();
+      this.revision++;
+   }
+
+   /** What was looked for, in the order that was chosen. */
+   private List<Shelf.Song> shown(List<Shelf.Song> every) {
+      Saved c = this.cfg();
+      Comparator<Shelf.Song> by = switch (c.sort) {
+         case 1 -> Comparator.comparing(s -> s.artist().toLowerCase(Locale.ROOT));
+         case 2 -> Comparator.comparingDouble(s -> s.levels().stream().filter(l -> c.only == 0 || l.lanes() == c.only).mapToDouble(Shelf.Level::thick).min().orElse(0.0));
+         case 3 -> Comparator.comparingLong(s -> -c.played.getOrDefault(s.id(), 0L));
+         case 4 -> Comparator.comparingLong(s -> -s.added());
+         default -> null;
+      };
+      var some = every.stream().filter(s -> (c.only == 0 || s.has(c.only)) && (!this.onlyLoved || c.loved.contains(s.id())) && s.found(this.query));
+      // They come by their names, and stay so where the rest is the same.
+      return (by == null ? some : some.sorted(by)).toList();
+   }
+
+   private void finder(Graphics2D g, List<Integer> kinds) {
+      float y = 186.0F;
+      g.setColor(this.typing ? RAISED : PLATE);
+      g.fill(slant(24.0F, y, 276.0F, 46.0F));
+      Icons.MAGNIFIER.draw(g, 50.0F, y + 23.0F, 20.0F, SOFT);
+      Font f = plain(19.0F);
+      if (this.query.isEmpty() && !this.typing) {
+         Ui.text(g, f, SOFT, "Search", 72.0F, y + 30.0F);
+      } else {
+         String shown = this.query;
+         while (this.typing && !shown.isEmpty() && Ui.width(g, f, shown) > 176.0F) {
+            shown = shown.substring(shown.offsetByCodePoints(0, 1));
+         }
+
+         String fits = this.typing ? shown : Ui.fit(g, f, shown, 180.0F);
+         Lang.names(() -> Ui.text(g, f, Color.WHITE, fits, 72.0F, y + 30.0F));
+         if (this.typing && System.currentTimeMillis() / 530L % 2L == 0L) {
+            g.setColor(SUN);
+            g.fillRect((int)(74.0F + Ui.width(g, f, fits)), (int)y + 12, 2, 23);
+         }
+      }
+
+      this.hits.add(20.0F, y - 4.0F, 284.0F, 52.0F, () -> this.typing = true);
+      if (!this.query.isEmpty()) {
+         g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.setColor(SOFT);
+         g.draw(new java.awt.geom.Line2D.Float(270.0F, y + 17.0F, 282.0F, y + 29.0F));
+         g.draw(new java.awt.geom.Line2D.Float(270.0F, y + 29.0F, 282.0F, y + 17.0F));
+         this.hits.add(256.0F, y - 4.0F, 48.0F, 52.0F, () -> this.query = "");
+      }
+
+      g.setColor(PLATE);
+      g.fill(slant(312.0F, y, 176.0F, 46.0F));
+      Icons.LIST.draw(g, 338.0F, y + 23.0F, 20.0F, SUN);
+      String sort = Lang.t(SORTS[this.cfg().sort]);
+      Ui.text(g, Ui.smaller(g, strong(18.0F), sort, 118.0F), Color.WHITE, sort, 358.0F, y + 30.0F);
+      this.hits.add(308.0F, y - 4.0F, 184.0F, 52.0F, () -> {
+         this.cfg().sort = (this.cfg().sort + 1) % SORTS.length;
+         this.scroll = 0.0F;
+         this.save();
+      });
+      g.setColor(this.onlyLoved ? PINK : PLATE);
+      g.fill(slant(24.0F, 244.0F, 54.0F, 40.0F));
+      Icons.HEART.draw(g, 51.0F, 264.0F, 20.0F, this.onlyLoved ? Color.WHITE : SOFT);
+      this.hits.add(20.0F, 240.0F, 60.0F, 48.0F, () -> {
+         this.onlyLoved = !this.onlyLoved;
+         this.scroll = 0.0F;
+      });
+      this.lanesBar(g, kinds, this.cfg().only, 90.0F, 244.0F, n -> {
+         this.cfg().only = n;
+         this.save();
+      });
+   }
+
+   /** All, or only so many lanes. */
+   private void lanesBar(Graphics2D g, List<Integer> kinds, int now, float x, float y, java.util.function.IntConsumer set) {
+      if (kinds.size() < 2) {
+         return;
+      }
+
+      float each = Math.min(92.0F, (488.0F - x) / (kinds.size() + 1));
+      for (int i = 0; i <= kinds.size(); i++) {
+         int n = i == 0 ? 0 : kinds.get(i - 1);
+         g.setColor(n == now ? SUN : PLATE);
+         g.fill(slant(x + i * each, y, each - 8.0F, 40.0F));
+         String s = n == 0 ? Lang.t("All") : n + "K";
+         Ui.center(g, Ui.smaller(g, strong(19.0F), s, each - 16.0F), n == now ? GROUND : Color.WHITE, s, x + i * each + (each - 8.0F) * 0.5F, y + 27.0F);
+         this.hits.add(x + i * each - 4.0F, y - 4.0F, each, 48.0F, () -> {
+            set.accept(n);
+            this.scroll = 0.0F;
+         });
+      }
+   }
+
+   private static final Icons.Glyph SLIDERS = (g, cx, cy, s, c) -> {
+      g.setColor(c);
+      g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      for (int i = -1; i <= 1; i++) {
+         float y = cy + i * s * 0.32F;
+         float x = cx + (i == 0 ? -0.2F : 0.18F) * s;
+         g.drawLine((int)(cx - s * 0.45F), (int)y, (int)(cx + s * 0.45F), (int)y);
+         g.fill(new java.awt.geom.Ellipse2D.Float(x - 4.0F, y - 4.0F, 8.0F, 8.0F));
+      }
+   };
+
+   private void cover(Graphics2D g, BufferedImage p, float x, float y, float w, float h) {
+      Shape box = slant(x, y, w, h);
+      if (p.getWidth() > 1) {
+         float s = w + h * LEAN;
+         g.setPaint(new java.awt.TexturePaint(p, new Rectangle2D.Float(x - h * LEAN * 0.5F, y + (h - s) * 0.5F, s, s)));
+      } else {
+         g.setColor(RAISED);
+      }
+
+      g.fill(box);
+   }
+
+   private static String time(double ms) {
+      int s = (int)(ms / 1000.0);
+      return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
+   }
+
+   private void song(Graphics2D g, PhoneOS os) {
+      Shelf.Song s = this.song;
+      BufferedImage p = this.large;
+      if (p != null) {
+         g.drawImage(p, 0, -200, PhoneOS.W, PhoneOS.H, null);
+         g.setPaint(new GradientPaint(0.0F, 60.0F, new Color(26, 11, 36, 90), 0.0F, 400.0F, GROUND));
+         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      }
+
+      g.setColor(PINK);
+      g.fill(slant(-40.0F, 218.0F, 600.0F, 116.0F));
+      this.round(g, 50.0F, 112.0F, Icons.CHEVRON_LEFT, this::shelfPage);
+      this.round(g, PhoneOS.W - 52.0F, 112.0F, SLIDERS, this::settingsPage);
+      boolean loved = this.cfg().loved.contains(s.id());
+      this.round(g, PhoneOS.W - 122.0F, 112.0F, Icons.HEART, loved ? PINK : PLATE, Color.WHITE, () -> this.love(s));
+      Font tf = strong(37.0F);
+      Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, s.title(), 452.0F), 30.0F, 268.0F));
+      Font bf = plain(20.0F);
+      Lang.names(() -> Ui.text(g, bf, Color.WHITE, Ui.fit(g, bf, s.artist(), 452.0F), 28.0F, 298.0F));
+      Font by = plain(16.0F);
+      Ui.text(g, by, new Color(0xFFE3EC), Ui.fit(g, by, Lang.f("Notes by {}", s.mapper()), 452.0F), 26.0F, 322.0F);
+      float y = 352.0F;
+      g.setColor(PLATE);
+      g.fill(slant(24.0F, y, 464.0F, 58.0F));
+      Ui.text(g, strong(20.0F), Color.WHITE, "Watch it play by itself", 46.0F, y + 37.0F);
+      this.toggle(g, 398.0F, y + 12.0F, this.watch);
+      this.hits.add(24.0F, y, 464.0F, 58.0F, () -> this.watch = !this.watch);
+      List<Integer> kinds = s.levels().stream().map(Shelf.Level::lanes).distinct().sorted().toList();
+      this.lanesBar(g, kinds, this.songLanes, 24.0F, 424.0F, n -> this.songLanes = n);
+      List<Shelf.Level> levels = s.levels().stream().filter(l -> this.songLanes == 0 || l.lanes() == this.songLanes).toList();
+      float top = kinds.size() > 1 ? 478.0F : 428.0F;
+      this.top = top;
+      this.most = Math.max(0.0F, levels.size() * 98.0F - (PhoneOS.HOME_BAR_ZONE - top));
+      this.scroll = Math.min(this.scroll, this.most);
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)top, PhoneOS.W, PhoneOS.H);
+      for (int i = 0; i < levels.size(); i++) {
+         float ly = top + i * 98.0F - this.scroll;
+         if (ly + 98.0F < top || ly > PhoneOS.H) {
+            continue;
+         }
+
+         Shelf.Level l = levels.get(i);
+         g.setColor(PLATE);
+         g.fill(slant(24.0F, ly, 464.0F, 86.0F));
+         g.setColor(hard(l.thick()));
+         g.fill(slant(24.0F, ly, 14.0F, 86.0F));
+         Font nf = strong(23.0F);
+         Lang.names(() -> Ui.text(g, nf, Color.WHITE, Ui.fit(g, nf, l.version().isBlank() ? s.title() : l.version(), 326.0F), 58.0F, ly + 38.0F));
+         String about = l.lanes() + "K  \u00B7  " + time(l.length()) + (l.bpm() > 0.0 ? "  \u00B7  " + Math.round(l.bpm()) + " BPM" : "") + "  \u00B7  " + Lang.f("{} a second", String.format(Locale.ROOT, "%.1f", l.thick()));
+         Font af = plain(16.0F);
+         Ui.text(g, af, SOFT, Ui.fit(g, af, about, 336.0F), 54.0F, ly + 65.0F);
+         Shelf.Best b = this.shelf.best(l);
+         if (b != null) {
+            Ui.right(g, strong(40.0F), color(b.exact), Play.grade(b.exact), 466.0F, ly + 45.0F);
+            Ui.right(g, plain(15.0F), SOFT, String.format(Locale.ROOT, "%.2f%%", b.exact * 100.0), 466.0F, ly + 68.0F);
+         }
+
+         this.hit(24.0F, ly, 464.0F, 86.0F, () -> {
+            if (this.picking) {
+               this.put(s, l);
+            } else {
+               this.begin(l);
+            }
+         });
+      }
+
+      g.setClip(clip);
+   }
+
+   private static Color hard(double thick) {
+      return thick < 4.0 ? MARKS[2] : thick < 8.0 ? MARKS[3] : thick < 13.0 ? SUN : thick < 19.0 ? PINK : new Color(0xB06BFF);
+   }
+
+   private static Color color(double exact) {
+      return exact >= 0.98 ? SUN : exact >= 0.93 ? MARKS[2] : exact >= 0.86 ? MARKS[3] : exact >= 0.75 ? MARKS[0] : SOFT;
+   }
+
+   // ------------------------------------------------------------------ settings
+
+   private void row(Graphics2D g, String title, float y) {
+      g.setColor(PLATE);
+      g.fill(slant(24.0F, y, 464.0F, 62.0F));
+      String s = Lang.t(title);
+      Ui.text(g, Ui.smaller(g, strong(21.0F), s, 212.0F), Color.WHITE, s, 46.0F, y + 39.0F);
+   }
+
+   private void change(Graphics2D g, String title, String value, boolean signs, float y, Runnable less, Runnable more) {
+      this.row(g, title, y);
+      String s = Lang.t(value);
+      Ui.center(g, Ui.smaller(g, strong(20.0F), s, 104.0F), SUN, s, 374.0F, y + 39.0F);
+      if (signs) {
+         Ui.center(g, strong(30.0F), Color.WHITE, "\u2212", 296.0F, y + 42.0F);
+         Ui.center(g, strong(30.0F), Color.WHITE, "+", 454.0F, y + 42.0F);
+      } else {
+         Icons.CHEVRON_LEFT.draw(g, 296.0F, y + 31.0F, 20.0F, Color.WHITE);
+         Icons.CHEVRON_RIGHT.draw(g, 454.0F, y + 31.0F, 20.0F, Color.WHITE);
+      }
+
+      this.hit(264.0F, y, 58.0F, 62.0F, () -> {
+         less.run();
+         this.save();
+      });
+      this.hit(426.0F, y, 66.0F, 62.0F, () -> {
+         more.run();
+         this.save();
+      });
+   }
+
+   /** A line to slide on, and signs for one step. */
+   private void slider(Graphics2D g, String title, String value, double from, double to, double step, double now, float y, java.util.function.DoubleConsumer set) {
+      g.setColor(PLATE);
+      g.fill(slant(24.0F, y, 464.0F, 84.0F));
+      String s = Lang.t(title);
+      Ui.text(g, Ui.smaller(g, strong(21.0F), s, 290.0F), Color.WHITE, s, 48.0F, y + 33.0F);
+      Ui.right(g, strong(21.0F), SUN, value, 466.0F, y + 33.0F);
+      float at = (float)((now - from) / (to - from)) * TRACK_W;
+      g.setColor(GROUND);
+      g.fill(slant(TRACK_X, y + 55.0F, TRACK_W, 10.0F));
+      g.setColor(PINK);
+      g.fill(slant(TRACK_X, y + 55.0F, at, 10.0F));
+      g.setColor(Color.WHITE);
+      g.fill(slant(TRACK_X + at - 7.0F, y + 46.0F, 14.0F, 28.0F));
+      Ui.center(g, strong(30.0F), Color.WHITE, "\u2212", 56.0F, y + 70.0F);
+      Ui.center(g, strong(30.0F), Color.WHITE, "+", 456.0F, y + 70.0F);
+      java.util.function.DoubleConsumer round = v -> set.accept(Math.max(from, Math.min(to, Math.round(v / step) * step)));
+      this.hit(24.0F, y + 34.0F, 58.0F, 50.0F, () -> {
+         round.accept(now - step);
+         this.save();
+      });
+      this.hit(430.0F, y + 34.0F, 58.0F, 50.0F, () -> {
+         round.accept(now + step);
+         this.save();
+      });
+      float up = Math.max(this.top, y + 38.0F);
+      if (y + 84.0F - up > 10.0F) {
+         this.tracks.add(new Track(up, y + 84.0F - up, v -> round.accept(from + v * (to - from))));
+      }
+   }
+
+   private float speedRow(Graphics2D g, float y) {
+      Saved s = this.cfg();
+      this.slider(g, "Speed of the notes", String.format(Locale.ROOT, "%.1f", s.pace), 1.0, 15.0, 0.1, s.pace, y, v -> s.pace = v);
+      return y + SLIDE;
+   }
+
+   private float loudRows(Graphics2D g, float y) {
+      Saved s = this.cfg();
+      this.slider(g, "Loudness of the song", s.loud + "%", 0.0, 100.0, 1.0, s.loud, y, v -> {
+         s.loud = (int)Math.round(v);
+         this.sound.volume(s.loud / 100.0F);
+      });
+      this.slider(g, "Loudness of the click", s.click == 0 ? "Off" : s.click + "%", 0.0, 100.0, 1.0, s.click, y + SLIDE, v -> {
+         int was = s.click;
+         s.click = (int)Math.round(v);
+         // Heard now and then on the way.
+         if (was != s.click && System.nanoTime() - this.clickedAt > 90_000_000L) {
+            this.clickedAt = System.nanoTime();
+            this.click();
+         }
+      });
+      return y + SLIDE * 2.0F;
+   }
+
+   private void choice(Graphics2D g, String title, String[] all, int now, float y, java.util.function.IntConsumer set) {
+      this.change(g, title, all[now], false, y, () -> set.accept(Math.floorMod(now - 1, all.length)), () -> set.accept((now + 1) % all.length));
+   }
+
+   private Skin.Info chosen() {
+      return this.skins.stream().filter(i -> i.id().equals(this.cfg().skin)).findFirst().orElse(null);
+   }
+
+   private void settings(Graphics2D g, PhoneOS os) {
+      Saved s = this.cfg();
+      this.head(g, "Settings", () -> this.back(os));
+      this.preview(g, 160.0F, 210.0F);
+      float top = 384.0F;
+      this.top = top;
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)top, PhoneOS.W, PhoneOS.H);
+      float y = top + 4.0F - this.scroll;
+      float from = y;
+      this.row(g, "Skin", y);
+      Skin.Info skin = this.chosen();
+      Font f = strong(19.0F);
+      String name = skin == null ? Lang.t("NiaMania's own") : skin.name();
+      float at = y;
+      Lang.names(() -> Ui.right(g, f, SUN, Ui.fit(g, f, name, 200.0F), 440.0F, at + 38.0F));
+      Icons.CHEVRON_RIGHT.draw(g, 458.0F, y + 31.0F, 20.0F, Color.WHITE);
+      this.hit(24.0F, y, 464.0F, 62.0F, () -> {
+         this.page = Page.SKINS;
+         this.scroll = 0.0F;
+      });
+      y += 72.0F;
+      if (s.skin.isEmpty()) {
+         this.choice(g, "Shape of the notes", SHAPES, s.shape, y, v -> s.shape = v);
+         y += 72.0F;
+         this.choice(g, "Finish", SURFACES, s.surface, y, v -> s.surface = v);
+         y += 72.0F;
+         this.choice(g, "Colors", PAINTS, s.paint, y, v -> s.paint = v);
+         y += 72.0F;
+         this.slider(g, "Size of the notes", s.size + "%", 50.0, 150.0, 1.0, s.size, y, v -> s.size = (int)Math.round(v));
+         y += SLIDE;
+         this.choice(g, "Flash when hit", FLASHES, s.flash, y, v -> s.flash = v);
+         y += 72.0F;
+      } else {
+         Ui.text(g, plain(17.0F), SOFT, "The skin sets how the lanes look.", 44.0F, y + 16.0F);
+         y += 40.0F;
+      }
+
+      y = this.loudRows(g, this.speedRow(g, y));
+      this.slider(g, "Sound comes late by", s.delay + " ms", -300.0, 300.0, 1.0, s.delay, y, v -> s.delay = (int)Math.round(v));
+      Ui.text(g, plain(16.0F), SOFT, "Raise it if the notes come before their sound.", 44.0F, y + 108.0F);
+      y += SLIDE + 34.0F;
+      this.change(g, "Keys for lanes", this.setLanes + "K", true, y, () -> this.lanes(-1), () -> this.lanes(1));
+      y += 78.0F;
+      String keys = this.keysOf(this.setLanes);
+      float w = Math.min(86.0F, 464.0F / this.setLanes);
+      float x = (PhoneOS.W - w * this.setLanes) * 0.5F;
+      for (int i = 0; i < this.setLanes; i++) {
+         int which = i;
+         g.setColor(i == this.setting ? SUN : RAISED);
+         g.fill(slant(x + i * w + 4.0F, y, w - 8.0F, 74.0F));
+         this.cap(g, keys.charAt(i), x + (i + 0.5F) * w, y + 46.0F, 27.0F, i == this.setting ? GROUND : Color.WHITE);
+         this.hit(x + i * w, y, w, 74.0F, () -> this.setting = this.setting == which ? -1 : which);
+      }
+
+      y += 104.0F;
+      Ui.center(g, plain(17.0F), SOFT, this.setting >= 0 ? "Press the key for this lane" : "Tap a lane, then press its key", PhoneOS.W * 0.5F, y);
+      y += 20.0F;
+      if (s.keys.containsKey(String.valueOf(this.setLanes))) {
+         g.setColor(RAISED);
+         g.fill(slant(156.0F, y, 200.0F, 54.0F));
+         Ui.center(g, strong(20.0F), Color.WHITE, "Usual Keys", 256.0F, y + 35.0F);
+         this.hit(156.0F, y, 200.0F, 54.0F, () -> {
+            s.keys.remove(String.valueOf(this.setLanes));
+            this.setting = -1;
+            this.save();
+         });
+         y += 64.0F;
+      }
+
+      g.setClip(clip);
+      this.most = Math.max(0.0F, y - from + top - PhoneOS.HOME_BAR_ZONE);
+      this.scroll = Math.min(this.scroll, this.most);
+   }
+
+   /** How four lanes look with what is chosen. */
+   private void preview(Graphics2D g, float y, float h) {
+      Shape clip = g.getClip();
+      g.setColor(new Color(0x10061A));
+      g.fillRect(0, (int)y, PhoneOS.W, (int)h);
+      g.clipRect(0, (int)y, PhoneOS.W, (int)h);
+      boolean ready = this.ready(4);
+      if (ready) {
+         this.lay(4);
+         AffineTransform was = g.getTransform();
+         // The part around the line, with the notes just above it.
+         g.translate(0.0, y + h - (this.look != null ? 30.0F : this.flat() ? 78.0F : 108.0F) - this.line);
+         Skin.Stage s = this.fits(this.laneX.length);
+         for (int i = 0; i < 4; i++) {
+            this.ground(g, s, i, this.line - h, h * 2.0F);
+         }
+
+         if (s != null && s.keysUnder) {
+            this.keys(g, s, "DFJK", i -> i == 1);
+         }
+
+         if (s != null) {
+            this.aim(g, s);
+         }
+
+         float[] up = {56.0F, 4.0F, 30.0F, 86.0F};
+         for (int i = 0; i < 4; i++) {
+            boolean hold = i == 1;
+            if (s != null) {
+               this.skinned(g, s.lanes.get(i), i, this.line - (hold ? 0.0F : up[i] + 20.0F), hold ? this.line - 170.0F : Float.NaN, s, false);
+            } else {
+               this.own(g, i, 4, this.line - up[i], hold ? this.line - 92.0F : Float.NaN, false);
+            }
+         }
+
+         if (s != null) {
+            this.front(g, s, "DFJK", i -> i == 1);
+         } else {
+            this.line(g, "DFJK", i -> i == 1);
+         }
+
+         g.setTransform(was);
+      } else {
+         Ui.center(g, strong(22.0F), SOFT, "Getting ready\u2026", PhoneOS.W * 0.5F, y + h * 0.5F + 8.0F);
+      }
+
+      g.setClip(clip);
+   }
+
+   private void skins(Graphics2D g, PhoneOS os) {
+      this.head(g, "Skins", () -> this.back(os));
+      this.round(g, PhoneOS.W - 52.0F, 112.0F, Icons.PLUS, PINK, Color.WHITE, this::chooseSkin);
+      this.preview(g, 160.0F, 210.0F);
+      List<Skin.Info> all = this.skins;
+      float top = 384.0F;
+      this.top = top;
+      this.most = Math.max(0.0F, (all.size() + 1) * 82.0F + 90.0F - (PhoneOS.HOME_BAR_ZONE - top));
+      this.scroll = Math.min(this.scroll, this.most);
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)top, PhoneOS.W, PhoneOS.H);
+      float y = top + 4.0F - this.scroll;
+      for (int i = -1; i < all.size(); i++) {
+         Skin.Info k = i < 0 ? null : all.get(i);
+         String id = k == null ? "" : k.id();
+         boolean on = this.cfg().skin.equals(id);
+         float ry = y;
+         g.setColor(on ? PINK : PLATE);
+         g.fill(slant(24.0F, y, 464.0F, 72.0F));
+         Font f = strong(22.0F);
+         Font b = plain(16.0F);
+         String name = k == null ? Lang.t("NiaMania's own") : k.name();
+         boolean two = k != null && !k.author().isBlank();
+         Lang.names(() -> Ui.text(g, f, Color.WHITE, Ui.fit(g, f, name, 370.0F), 48.0F, ry + (two ? 33.0F : 44.0F)));
+         if (two) {
+            Lang.names(() -> Ui.text(g, b, on ? Color.WHITE : SOFT, Ui.fit(g, b, k.author(), 370.0F), 44.0F, ry + 57.0F));
+         }
+
+         if (on) {
+            Icons.CHECK.draw(g, 456.0F, y + 36.0F, 24.0F, Color.WHITE);
+         }
+
+         boolean seen = this.hit(24.0F, y, 464.0F, 72.0F, () -> {
+            this.cfg().skin = id;
+            this.save();
+         });
+         if (seen && k != null) {
+            float t = Math.max(top, y);
+            this.hits.hold(24.0F, t, 464.0F, y + 72.0F - t, () -> {
+               Menu m = new Menu();
+               m.red("Remove", Icons.TRASH, () -> {
+                  if (this.cfg().skin.equals(id)) {
+                     this.cfg().skin = "";
+                     this.save();
+                  }
+
+                  this.work(() -> {
+                     Skin.remove(k);
+                     this.skins = Skin.list(skinDir());
+                  });
+               });
+               return m;
+            });
+         }
+
+         y += 82.0F;
+      }
+
+      Ui.center(g, plain(18.0F), SOFT, "Put in skin files you have (.osk).", PhoneOS.W * 0.5F, y + 30.0F);
+      g.setClip(clip);
+   }
+
+   private void lanes(int by) {
+      this.setLanes = Math.max(1, Math.min(9, this.setLanes + by));
+      this.setting = -1;
+   }
+
+   private void cap(Graphics2D g, char c, float cx, float y, float size, Color ink) {
+      if (c == ' ') {
+         g.setColor(ink);
+         g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
+         float r = size * 0.5F;
+         p.moveTo(cx - r, y - 8.0F);
+         p.lineTo(cx - r, y - 1.0F);
+         p.lineTo(cx + r, y - 1.0F);
+         p.lineTo(cx + r, y - 8.0F);
+         g.draw(p);
+      } else {
+         Ui.center(g, strong(size), ink, String.valueOf(c), cx, y);
+      }
+   }
+
+   // ------------------------------------------------------------------ the lanes, in the look of our own
+
+   /** The same to the left and the right, and the one in the middle on its own. */
+   private Color paint(int lane, int lanes) {
+      int p = this.cfg().paint;
+      if (p >= SETS.length) {
+         return Color.getHSBColor(lane / (float)Math.max(4, lanes) * 0.86F + 0.96F, 0.58F, 1.0F);
+      }
+
+      return SETS[p][lanes % 2 == 1 && lane == lanes / 2 ? 2 : Math.min(lane, lanes - 1 - lane) % 2];
+   }
+
+   private boolean flat() {
+      return this.cfg().shape < 2;
+   }
+
+   private float high(int lane) {
+      return Math.max(14.0F, this.laneW[lane] * 0.22F * this.cfg().size / 100.0F);
+   }
+
+   /** A note whose lower edge, or middle if it is as high as wide, is at {@code y}. */
+   private Shape shape(int lane, int lanes, float y, float grow) {
+      float w = this.laneW[lane];
+      float cx = this.laneX[lane] + w * 0.5F;
+      float k = this.cfg().size / 100.0F * grow;
+      float h = this.high(lane) * grow;
+      float bw = Math.min(w - 2.0F, (w - 12.0F) * Math.min(1.0F, 0.4F + 0.6F * this.cfg().size / 100.0F)) * grow;
+      float r = Math.min(w * 0.4F * k, w * 0.49F * grow);
+      switch (this.cfg().shape) {
+         case 0 -> {
+            return slant(cx - bw * 0.5F, y - this.high(lane) * 0.5F - h * 0.5F, bw, h);
+         }
+         case 1 -> {
+            return Ui.round(cx - bw * 0.5F, y - this.high(lane) * 0.5F - h * 0.5F, bw, h, 7.0F);
+         }
+         case 2 -> {
+            return new java.awt.geom.Ellipse2D.Float(cx - r, y - r, r * 2.0F, r * 2.0F);
+         }
+         default -> {
+            java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
+            float[][] at = this.cfg().shape == 3 ? new float[][]{{1.0F, 0.0F}, {0.0F, -1.0F}, {-1.0F, 0.0F}, {0.0F, 1.0F}}
+               : new float[][]{{1.0F, 0.0F}, {0.0F, -1.0F}, {0.0F, -0.42F}, {-1.0F, -0.42F}, {-1.0F, 0.42F}, {0.0F, 0.42F}, {0.0F, 1.0F}};
+            for (int i = 0; i < at.length; i++) {
+               if (i == 0) {
+                  p.moveTo(at[i][0] * r, at[i][1] * r);
+               } else {
+                  p.lineTo(at[i][0] * r, at[i][1] * r);
+               }
+            }
+
+            p.closePath();
+            // To the left, down, up, to the right.
+            int way = lanes == 1 ? 1 : Math.round(lane * 3.0F / (lanes - 1));
+            AffineTransform t = AffineTransform.getTranslateInstance(cx, y);
+            if (this.cfg().shape == 4) {
+               t.rotate(new double[]{Math.PI, Math.PI * 0.5, -Math.PI * 0.5, 0.0}[way]);
+            }
+
+            return p.createTransformedShape(t);
+         }
+      }
+   }
+
+   /** {@code end}: where the end of a held one is, or NaN. */
+   private void own(Graphics2D g, int lane, int lanes, float y, float end, boolean held) {
+      Color c = this.paint(lane, lanes);
+      float w = this.laneW[lane];
+      if (!Float.isNaN(end)) {
+         float up = this.flat() ? this.high(lane) : w * 0.16F;
+         float low = this.flat() ? y - this.high(lane) * 0.5F : y;
+         g.setColor(Ui.alpha(c, held ? 190 : 115));
+         g.fill(new Rectangle2D.Float(this.laneX[lane] + w * 0.2F, end - up, w * 0.6F, Math.max(0.0F, low - end + up)));
+      }
+
+      Shape s = this.shape(lane, lanes, y, 1.0F);
+      if (this.cfg().surface == 2) {
+         g.setColor(new Color(0x10061A));
+         g.fill(s);
+         g.setColor(c);
+         g.setStroke(new BasicStroke(4.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.draw(s);
+         return;
+      }
+
+      g.setColor(c);
+      g.fill(s);
+      if (this.cfg().surface == 1) {
+         java.awt.geom.Area shine = new java.awt.geom.Area(s);
+         Rectangle2D b = s.getBounds2D();
+         shine.intersect(new java.awt.geom.Area(new Rectangle2D.Double(b.getX(), b.getY(), b.getWidth(), b.getHeight() * 0.42)));
+         g.setColor(new Color(255, 255, 255, 120));
+         g.fill(shine);
+      }
+   }
+
+   /** The line where notes are hit, and the keys. */
+   private void line(Graphics2D g, String keys, java.util.function.IntPredicate lit) {
+      int n = keys.length();
+      if (this.flat()) {
+         g.setColor(Color.WHITE);
+         g.fill(new Rectangle2D.Float(this.laneX[0], this.line, this.laneX[n - 1] + this.laneW[n - 1] - this.laneX[0], 5.0F));
+      }
+
+      for (int i = 0; i < n; i++) {
+         boolean on = lit.test(i);
+         Color c = this.paint(i, n);
+         float x = this.laneX[i];
+         float w = this.laneW[i];
+         float down = 18.0F;
+         if (!this.flat()) {
+            g.setColor(on ? c : SOFT);
+            g.setStroke(new BasicStroke(3.5F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(this.shape(i, n, this.line, 1.0F));
+            down = Math.min(54.0F, w * 0.5F) + 6.0F;
+         }
+
+         g.setColor(on ? c : RAISED);
+         g.fill(slant(x + 9.0F, this.line + down, w - 18.0F, 100.0F - down));
+         this.cap(g, keys.charAt(i), x + w * 0.5F, this.line + (down + 100.0F) * 0.5F + Math.min(30.0F, w * 0.42F) * 0.36F, Math.min(30.0F, w * 0.42F), on ? GROUND : Color.WHITE);
+      }
+   }
+
+   // ------------------------------------------------------------------ the lanes, in the look of a skin
+
+   /** A picture of a skin, dot for dot if the screen is not turned. */
+   private static void put(Graphics2D g, Skin.Pic p, float x, float y, float w, float h) {
+      AffineTransform at = g.getTransform();
+      double kx = Math.hypot(at.getScaleX(), at.getShearY());
+      double ky = Math.hypot(at.getScaleY(), at.getShearX());
+      int dw = (int)Math.round(w * kx);
+      int dh = (int)Math.round(h * ky);
+      if (dw < 1 || dh < 1) {
+         return;
+      }
+
+      if (at.getShearX() == 0.0 && at.getShearY() == 0.0) {
+         Skin.Pic.Seen seen = p.seen(dw, dh);
+         if (seen.image() != null) {
+            g.setTransform(new AffineTransform());
+            g.drawImage(seen.image(), (int)Math.round(at.getTranslateX() + x * at.getScaleX()) + seen.x(), (int)Math.round(at.getTranslateY() + y * at.getScaleY()) + seen.y(), null);
+         }
+      } else {
+         BufferedImage img = p.at(dw, dh);
+         g.translate(x, y);
+         g.scale(w / img.getWidth(), h / img.getHeight());
+         g.drawImage(img, 0, 0, null);
+      }
+
+      g.setTransform(at);
+   }
+
+   /** One whose height changes all the time: pulled from the copy of its {@code full} height, not a new copy for each. */
+   private static void sink(Graphics2D g, Skin.Pic p, float x, float y, float w, float h, float full) {
+      if (h >= full) {
+         put(g, p, x, y, w, h);
+         return;
+      }
+
+      AffineTransform at = g.getTransform();
+      double kx = Math.hypot(at.getScaleX(), at.getShearY());
+      double ky = Math.hypot(at.getScaleY(), at.getShearX());
+      BufferedImage img = p.at((int)Math.round(w * kx), (int)Math.round(full * ky));
+      g.translate(x, y);
+      g.scale(w / img.getWidth(), h / img.getHeight());
+      g.drawImage(img, 0, 0, null);
+      g.setTransform(at);
+   }
+
+   /** Makes the copies in the sizes that are needed soon, on a thread of its own: made while playing, each would hold a picture up. */
+   private void warm(Skin.Stage s, double k) {
+      float u = this.scale / 1.6F;
+      float[] wide = this.laneW.clone();
+      java.util.function.Consumer<Object[]> one = o -> {
+         float w = (Float)o[1];
+         float h = (Float)o[2];
+         for (Skin.Pic p : ((Skin.Pic)o[0]).each()) {
+            int dw = (int)Math.round((w > 0.0F ? w : p.w * -w) * k);
+            int dh = (int)Math.round((h > 0.0F ? h : p.h * -h) * k);
+            if (dw > 0 && dh > 0) {
+               p.seen(dw, dh);
+            }
+         }
+      };
+      List<Object[]> all = new ArrayList<>();
+      for (int i = 0; i < wide.length; i++) {
+         Skin.Lane l = s.lanes.get(i);
+         for (Skin.Pic p : new Skin.Pic[]{l.note, l.head, l.tail}) {
+            if (p != null) {
+               all.add(new Object[]{p, wide[i], this.highOf(p, s)});
+            }
+         }
+
+         for (Skin.Pic p : new Skin.Pic[]{l.key, l.keyDown, l.light}) {
+            if (p != null) {
+               all.add(new Object[]{p, wide[i], -u});
+            }
+         }
+
+         for (Skin.Pic[] hits : new Skin.Pic[][]{s.hit, s.hold}) {
+            for (Skin.Pic p : hits == null ? new Skin.Pic[0] : hits) {
+               float size = (hits == s.hold ? l.holdSize : l.hitSize) * u;
+               all.add(new Object[]{p, -size, -size});
+            }
+         }
+      }
+
+      for (Skin.Pic[] marks : s.marks) {
+         for (Skin.Pic p : marks == null ? new Skin.Pic[0] : marks) {
+            float size = Math.min(1.42F, 420.0F / Math.max(1.0F, p.w));
+            all.add(new Object[]{p, -size, -size});
+         }
+      }
+
+      for (Skin.Pic p : s.digits == null ? new Skin.Pic[0] : s.digits) {
+         all.add(new Object[]{p, -1.42F, -1.42F});
+      }
+
+      WORKER.execute(() -> {
+         try {
+            all.forEach(one);
+         } catch (RuntimeException | OutOfMemoryError e) {
+            // Then they are made when they are needed.
+         }
+      });
+   }
+
+   private void ground(Graphics2D g, Skin.Stage s, int lane, float y, float h) {
+      float x = this.laneX[lane];
+      float w = this.laneW[lane];
+      g.setColor(s != null ? s.lanes.get(lane).ground : lane % 2 == 0 ? new Color(44, 20, 62, 235) : new Color(36, 16, 51, 235));
+      g.fill(new Rectangle2D.Float(x, y, w, h));
+      if (s != null) {
+         g.setColor(s.between);
+         float k = this.scale / 1.6F * 0.74F;
+         float high = Math.min(h, this.line - y);
+         g.fill(new Rectangle2D.Float(x, y, s.lanes.get(lane).lineLeft * k, high));
+         g.fill(new Rectangle2D.Float(x + w, y, s.lanes.get(lane).lineRight * k, high));
+      }
+   }
+
+   /** Where notes are hit: under the notes and the lights. */
+   private void aim(Graphics2D g, Skin.Stage s) {
+      float left = this.laneX[0];
+      float wide = this.laneX[this.laneX.length - 1] + this.laneW[this.laneW.length - 1] - left;
+      if (s.hint != null) {
+         float h = s.hint.h * this.scale * 0.9F;
+         put(g, s.hint, left, this.line - h * 0.5F, wide, h);
+      }
+
+      if (s.marksLine) {
+         float h = Math.max(1.5F, this.scale / 1.6F);
+         g.setColor(Ui.alpha(s.lineColor, s.lineColor.getAlpha() * 9 / 10));
+         g.fill(new Rectangle2D.Float(left, this.line - h * 0.5F, wide, h));
+      }
+   }
+
+   private float highOf(Skin.Pic p, Skin.Stage s) {
+      return p.h / p.w * s.noteWide * this.scale;
+   }
+
+   /** What moves in a skin goes on with this. */
+   private static double ticks() {
+      return System.nanoTime() / 1.0E6 % 3.6E6;
+   }
+
+   private void skinned(Graphics2D g, Skin.Lane l, int lane, float y, float end, Skin.Stage s, boolean held) {
+      double each = 1000.0 / 60.0;
+      Skin.Pic head = Float.isNaN(end) ? l.note : l.head;
+      head = head == null ? null : head.now(ticks(), each);
+      if (head == null) {
+         // It has none: one of our own.
+         this.own(g, lane, this.laneX.length, y, end, held);
+         return;
+      }
+
+      float x = this.laneX[lane];
+      float w = this.laneW[lane];
+      float h = this.highOf(head, s);
+      if (!Float.isNaN(end)) {
+         Skin.Pic tail = l.tail == null ? null : l.tail.now(ticks(), each);
+         float th = tail == null ? h : this.highOf(tail, s);
+         float from = end - th * 0.5F;
+         float to = y - h * 0.5F;
+         if (l.body != null && to > from) {
+            this.body(g, held ? l.body.now(ticks(), 30.0) : l.body, x, from, w, to - from);
+         }
+
+         if (tail != null) {
+            if (l.tailTurned) {
+               AffineTransform was = g.getTransform();
+               g.translate(x, end);
+               g.scale(1.0, -1.0);
+               BufferedImage img = tail.at(Math.max(1, Math.round(w)), Math.max(1, Math.round(th)));
+               g.drawImage(img, 0, 0, Math.round(w), Math.round(th), null);
+               g.setTransform(was);
+            } else {
+               put(g, tail, x, end - th, w, th);
+            }
+         }
+      }
+
+      put(g, head, x, y - h, w, h);
+   }
+
+   private void body(Graphics2D g, Skin.Pic p, float x, float y, float w, float h) {
+      Shape clip = g.getClip();
+      // Only what is on the screen: a held note may be many screens long.
+      float top = Math.max(y, -60.0F);
+      float low = Math.min(y + h, PhoneOS.H + 60.0F);
+      if (low <= top) {
+         return;
+      }
+
+      g.clip(new Rectangle2D.Float(x, top, w, low - top));
+      Skin.Pic[] parts = p.parts();
+      if (parts == null) {
+         BufferedImage img = p.at(Math.max(1, Math.round(w)), Math.max(1, Math.round(p.h / p.w * w)));
+         AffineTransform was = g.getTransform();
+         g.translate(x, y);
+         g.scale(w / img.getWidth(), h / img.getHeight());
+         g.drawImage(img, 0, 0, null);
+         g.setTransform(was);
+      } else {
+         float k = w / p.w;
+         float all = 0.0F;
+         for (Skin.Pic q : parts) {
+            all += q.h * k;
+         }
+
+         float last = parts[parts.length - 1].h * k;
+         int i = 0;
+         float at = y;
+         if (p.cut() && top > y + all) {
+            i = parts.length - 1;
+            at = y + all + (float)Math.floor((top - y - all) / last) * last;
+         } else if (!p.cut()) {
+            at += (float)Math.floor((top - y) / all) * all;
+         }
+
+         while (at < low) {
+            float next = at + parts[i].h * k;
+            if (next > top) {
+               // From dot to dot, so that nothing is seen between two parts.
+               join(g, parts[i], x, at, w, next);
+            }
+
+            at = next;
+            i = i < parts.length - 1 ? i + 1 : p.cut() ? i : 0;
+         }
+      }
+
+      g.setClip(clip);
+   }
+
+   private static void join(Graphics2D g, Skin.Pic p, float x, float y, float w, float to) {
+      AffineTransform at = g.getTransform();
+      if (at.getShearX() != 0.0 || at.getShearY() != 0.0) {
+         put(g, p, x, y, w, to - y + 0.5F);
+         return;
+      }
+
+      int dx = (int)Math.round(at.getTranslateX() + x * at.getScaleX());
+      int dy = (int)Math.round(at.getTranslateY() + y * at.getScaleY());
+      int dh = (int)Math.round(at.getTranslateY() + to * at.getScaleY()) - dy;
+      int dw = (int)Math.round(w * at.getScaleX());
+      if (dw > 0 && dh > 0) {
+         g.setTransform(new AffineTransform());
+         g.drawImage(p.at(dw, dh), dx, dy, null);
+         g.setTransform(at);
+      }
+   }
+
+   private void front(Graphics2D g, Skin.Stage s, String keys, java.util.function.IntPredicate lit) {
+      if (!s.keysUnder) {
+         this.keys(g, s, keys, lit);
+      }
+   }
+
+   private void keys(Graphics2D g, Skin.Stage s, String keys, java.util.function.IntPredicate lit) {
+      float k = this.scale / 1.6F;
+      for (int i = 0; i < this.laneX.length; i++) {
+         Skin.Lane l = s.lanes.get(i);
+         Skin.Pic p = lit.test(i) && l.keyDown != null ? l.keyDown : l.key;
+         if (p != null) {
+            put(g, p, this.laneX[i], this.foot - p.h * k, this.laneW[i], p.h * k);
+         } else {
+            this.cap(g, keys.charAt(i), this.laneX[i] + this.laneW[i] * 0.5F, Math.min(this.line + 60.0F, 1040.0F), 26.0F, lit.test(i) ? SUN : SOFT);
+         }
+      }
+   }
+
+   // ------------------------------------------------------------------ the game
+
+   /** The picture, dark enough to play on, dot for dot. */
+   private void behind(Graphics2D g) {
+      AffineTransform at = g.getTransform();
+      double k = Math.hypot(at.getScaleX(), at.getShearY());
+      int w = (int)Math.ceil(PhoneOS.W * k);
+      int h = (int)Math.ceil(PhoneOS.H * k);
+      BufferedImage p = this.large;
+      if (this.back == null || this.backOf != p || this.back.getWidth() != w) {
+         this.backOf = p;
+         this.back = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+         Graphics2D b = this.back.createGraphics();
+         Ui.quality(b);
+         b.scale(k, k);
+         b.setColor(GROUND);
+         b.fillRect(0, 0, PhoneOS.W + 1, PhoneOS.H + 1);
+         if (p != null) {
+            b.drawImage(p, 0, 0, null);
+            b.setColor(new Color(16, 6, 26, 150));
+            b.fillRect(0, 0, PhoneOS.W + 1, PhoneOS.H + 1);
+         }
+
+         Skin.Stage s = this.fits(this.laneX.length);
+         for (int i = 0; i < this.laneX.length; i++) {
+            this.ground(b, s, i, 0.0F, PhoneOS.H);
+         }
+
+         if (s != null) {
+            float left = this.laneX[0];
+            float right = this.laneX[this.laneX.length - 1] + this.laneW[this.laneW.length - 1];
+            if (s.left != null) {
+               float sw = s.left.w * this.scale / 1.6F;
+               put(b, s.left, left - sw, 0.0F, sw, PhoneOS.H);
+            }
+
+            if (s.right != null) {
+               put(b, s.right, right, 0.0F, s.right.w * this.scale / 1.6F, PhoneOS.H);
+            }
+
+            this.aim(b, s);
+            this.warm(s, k);
+         }
+
+         b.dispose();
+      }
+
+      if (at.getShearX() == 0.0 && at.getShearY() == 0.0) {
+         g.setTransform(AffineTransform.getTranslateInstance(at.getTranslateX(), at.getTranslateY()));
+         g.drawImage(this.back, 0, 0, null);
+         g.setTransform(at);
+      } else {
+         g.drawImage(this.back, 0, 0, PhoneOS.W, PhoneOS.H, null);
+      }
+   }
+
+   private void game(Graphics2D g, PhoneOS os) {
+      if (this.stage != Stage.WAITS && !this.lookOf.equals(this.cfg().skin.isEmpty() ? "" : this.cfg().skin + "/" + this.play.chart.lanes)) {
+         // Its pictures were let go of while the game stood still.
+         if (this.ready(this.play.chart.lanes)) {
+            this.back = null;
+            this.lay(this.play.chart.lanes);
+         }
+      }
+
+      this.behind(g);
+      Play p = this.play;
+      Chart c = p.chart;
+      long nanos = System.nanoTime();
+      double now = this.now(nanos);
+      Skin.Stage s = this.laneX.length == c.lanes ? this.fits(c.lanes) : null;
+      // From the top to the line in this many milliseconds.
+      double fall = 1250.0 / (1.0 + (this.cfg().pace - 1.0) * 0.28);
+      String keys = this.keysOf(c.lanes);
+      boolean[] lit = new boolean[c.lanes];
+      for (int i = 0; i < c.lanes; i++) {
+         List<Play.State> lane = p.lanes.get(i);
+         int next = p.next(i);
+         boolean busy = next < lane.size() && lane.get(next).held();
+         lit[i] = this.down[i] || this.watch && busy;
+         if (this.watch && next > 0 && p.lastAt > now - 60.0 && lane.get(next - 1).note.at() > now - 60.0) {
+            this.flash[i] = nanos;
+         }
+      }
+
+      for (int i = 0; i < c.lanes; i++) {
+         float x = this.laneX[i];
+         float w = this.laneW[i];
+         if (lit[i]) {
+            this.litAt[i] = nanos;
+         }
+
+         double since = (nanos - this.litAt[i]) / 2.5E8;
+         if (s != null && s.lanes.get(i).light != null && this.litAt[i] != 0L && since < 1.0) {
+            Skin.Pic l = s.lanes.get(i).light.now(ticks(), s.lightEach);
+            // It sinks and fades when the key is let go.
+            float h = l.h * this.scale / 1.6F * (float)(1.0 - since);
+            Composite was = g.getComposite();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float)(1.0 - since)));
+            sink(g, l, x, this.foot - (480.0F - s.lightY) * this.scale - h, w, h, l.h * this.scale / 1.6F);
+            g.setComposite(was);
+         } else if (!lit[i]) {
+            continue;
+         } else if (s == null && this.cfg().flash == 1) {
+            Color look = this.paint(i, c.lanes);
+            g.setPaint(new GradientPaint(0.0F, this.line - 420.0F, Ui.alpha(look, 0), 0.0F, this.line, Ui.alpha(look, 110)));
+            g.fill(new Rectangle2D.Float(x, this.line - 420.0F, w, 420.0F));
+         }
+      }
+
+      if (s != null && s.keysUnder) {
+         this.keys(g, s, keys, i -> lit[i]);
+      }
+
+      if (s == null && !this.flat()) {
+         this.line(g, keys, i -> lit[i]);
+      }
+
+      for (int i = 0; i < c.lanes; i++) {
+         List<Play.State> lane = p.lanes.get(i);
+         for (int k = p.next(i); k < lane.size(); k++) {
+            Play.State n = lane.get(k);
+            float y = this.line - (float)((n.note.at() - now) / fall * this.line);
+            if (y < -80.0F) {
+               break;
+            }
+
+            if (n.over()) {
+               continue;
+            }
+
+            y = n.held() ? this.line : y;
+            float end = n.note.hold() ? Math.min(y, this.line - (float)((n.note.end() - now) / fall * this.line)) : Float.NaN;
+            if (s != null) {
+               this.skinned(g, s.lanes.get(i), i, y, end, s, n.held());
+            } else {
+               this.own(g, i, c.lanes, y, Float.isNaN(end) ? end : Math.max(-60.0F, end), n.held());
+            }
+         }
+      }
+
+      if (s != null) {
+         this.front(g, s, keys, i -> lit[i]);
+         if (s.bottom != null) {
+            Skin.Pic b = s.bottom.now(ticks(), 1000.0 / 60.0);
+            if (b.h >= 400.0F) {
+               // As high as the screen, which is 480 in its measure: it covers the lanes' upper end, or frames them.
+               float k = PhoneOS.H / 480.0F;
+               put(g, b, (PhoneOS.W - b.w * this.scale) * 0.5F, PhoneOS.H - b.h * k, b.w * this.scale, b.h * k);
+            } else {
+               put(g, b, (PhoneOS.W - b.w * this.scale) * 0.5F, this.foot - b.h * this.scale, b.w * this.scale, b.h * this.scale);
+            }
+         }
+      } else if (this.flat()) {
+         this.line(g, keys, i -> lit[i]);
+      }
+
+      for (int i = 0; i < c.lanes; i++) {
+         this.burst(g, s, i, c.lanes, nanos, p);
+      }
+
+      if (this.runs()) {
+         this.numbers(g, s, p, now);
+      }
+
+      switch (this.stage) {
+         case PAUSED -> this.paused(g);
+         case OVER -> this.over(g);
+         default -> {
+            this.round(g, PhoneOS.W - 50.0F, 112.0F, (q, cx, cy, z, ink) -> {
+               q.setColor(ink);
+               q.fill(slant(cx - 9.0F, cy - 10.0F, 6.0F, 20.0F));
+               q.fill(slant(cx + 3.0F, cy - 10.0F, 6.0F, 20.0F));
+            }, this::pause);
+            if (this.stage == Stage.WAITS) {
+               boolean bad = this.sound.state() == BeatSound.State.FAILED;
+               Ui.center(g, strong(26.0F), Color.WHITE, bad ? "The song's sound can't be played" : "Getting ready\u2026", PhoneOS.W * 0.5F, 520.0F);
+            }
+         }
+      }
+   }
+
+   /** What flashes at the line when something was hit there. */
+   private void burst(Graphics2D g, Skin.Stage s, int lane, int lanes, long nanos, Play p) {
+      List<Play.State> all = p.lanes.get(lane);
+      int next = p.next(lane);
+      boolean held = next < all.size() && all.get(next).held();
+      float cx = this.laneX[lane] + this.laneW[lane] * 0.5F;
+      float age = (nanos - this.flash[lane]) / 2.2E8F;
+      boolean young = this.flash[lane] != 0L && age < 1.0F;
+      if (s != null) {
+         Skin.Pic[] pics = held && s.hold != null ? s.hold : s.hit;
+         if (pics == null || !held && !young) {
+            return;
+         }
+
+         // It comes in 80 ms and goes in 120, and moves through its pictures once; a held one goes on.
+         double ms = held ? ticks() : (nanos - this.flash[lane]) / 1.0E6;
+         double each = Math.max(1000.0 / 60.0, 170.0 / pics.length);
+         int i = held ? (int)((long)(ms / each) % pics.length) : Math.min(pics.length - 1, (int)(ms / each));
+         float size = (pics == s.hold ? s.lanes.get(lane).holdSize : s.lanes.get(lane).hitSize) * this.scale / 1.6F;
+         float w = pics[i].w * size;
+         float h = pics[i].h * size;
+         float a = held ? 1.0F : (float)Math.max(0.0, ms < 80.0 ? ms / 80.0 : 1.0 - (ms - 80.0) / 120.0);
+         Composite was = g.getComposite();
+         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));
+         put(g, pics[i], cx - w * 0.5F, this.line - h * 0.5F, w, h);
+         g.setComposite(was);
+         return;
+      }
+
+      if (!young || this.cfg().flash != 0) {
+         return;
+      }
+
+      Composite was = g.getComposite();
+      g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (1.0F - age) * 0.9F));
+      g.setColor(Color.WHITE);
+      g.setStroke(new BasicStroke(5.0F * (1.0F - age) + 1.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(this.shape(lane, lanes, this.line, 1.0F + age * 0.45F));
+      g.setComposite(was);
+   }
+
+   private void numbers(Graphics2D g, Skin.Stage s, Play p, double now) {
+      double part = Math.max(0.0, Math.min(1.0, now / Math.max(1.0, p.chart.length())));
+      g.setColor(RAISED);
+      g.fill(new Rectangle2D.Float(0.0F, 66.0F, PhoneOS.W, 5.0F));
+      g.setColor(PINK);
+      g.fill(new Rectangle2D.Float(0.0F, 66.0F, (float)(PhoneOS.W * part), 5.0F));
+      Ui.text(g, strong(33.0F), Color.WHITE, String.format(Locale.ROOT, "%07d", p.score()), 24.0F, 112.0F);
+      Ui.text(g, strong(20.0F), SUN, String.format(Locale.ROOT, "%.2f%%", p.exact() * 100.0), 20.0F, 140.0F);
+      if (this.online) {
+         this.place(g, p);
+      }
+
+      float cx = PhoneOS.W * 0.5F;
+      double age = now - p.lastAt;
+      boolean fresh = p.last != null && age >= 0.0 && age < 600.0;
+      float comboY = 400.0F;
+      if (s != null) {
+         comboY = Math.max(210.0F, Math.min(this.line - 150.0F, s.comboY / 480.0F * PhoneOS.H));
+      }
+
+      if (p.combo > 2) {
+         String n = String.valueOf(p.combo);
+         if (s != null && s.digits != null) {
+            float w = 0.0F;
+            for (char ch : n.toCharArray()) {
+               w += s.digits[ch - '0'].w - s.overlap;
+            }
+
+            w += s.overlap;
+            float k = Math.min(1.42F, 320.0F / Math.max(1.0F, w));
+            float x = cx - w * k * 0.5F;
+            for (char ch : n.toCharArray()) {
+               Skin.Pic d = s.digits[ch - '0'];
+               put(g, d, x, comboY - d.h * k * 0.5F, d.w * k, d.h * k);
+               x += (d.w - s.overlap) * k;
+            }
+         } else {
+            float jump = fresh && p.last != Play.Mark.MISS ? 10.0F * (float)Math.exp(-age / 50.0) : 0.0F;
+            // In steps, for what is kept of every font.
+            Ui.center(g, strong(96.0F + Math.round(jump / 2.0F) * 2.0F), Color.WHITE, n, cx, comboY + 20.0F);
+         }
+      }
+
+      if (!fresh) {
+         return;
+      }
+
+      float a = (float)Math.min(1.0, (600.0 - age) / 250.0);
+      int m = p.last.ordinal();
+      float wordY = 480.0F;
+      if (s != null && s.marks[m] != null) {
+         Skin.Pic[] pics = s.marks[m];
+         Skin.Pic d = pics[(int)(age / 50.0) % pics.length];
+         float k = Math.min(1.42F, 420.0F / Math.max(1.0F, d.w));
+         wordY = Math.max(260.0F, Math.min(this.line - 80.0F, s.scoreY / 480.0F * PhoneOS.H));
+         Composite was = g.getComposite();
+         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));
+         put(g, d, cx - d.w * k * 0.5F, wordY - d.h * k * 0.5F, d.w * k, d.h * k);
+         g.setComposite(was);
+      } else {
+         float size = 42.0F + Math.round(4.0F * (float)Math.exp(-age / 45.0)) * 2.0F;
+         wordY = s != null ? comboY + 90.0F : wordY;
+         float at = wordY;
+         Lang.names(() -> Ui.center(g, strong(size), Ui.alpha(MARKS[m], (int)(255 * a)), WORDS[m], cx, at));
+      }
+
+      if (s == null && p.last != Play.Mark.PERFECT && p.last != Play.Mark.MISS && Math.abs(p.lastOff) > 0.5) {
+         Ui.center(g, strong(18.0F), Ui.alpha(Color.WHITE, (int)(200 * a)), p.lastOff < 0.0 ? "Early" : "Late", cx, wordY + 30.0F);
+      }
+   }
+
+   // ------------------------------------------------------------------ rooms
+
+   private void openRoom() {
+      this.writing = -1;
+      source.get().make(this.roomName, this.roomWord);
+   }
+
+   private void enter() {
+      Rooms.Card c = this.asks;
+      this.asks = null;
+      this.writing = -1;
+      if (c != null) {
+         source.get().join(c, this.askWord);
+      }
+   }
+
+   private void leaveRoom() {
+      if (System.nanoTime() - this.backAt < 3_000_000_000L) {
+         source.get().leave();
+         this.page = Page.ROOMS;
+         this.scroll = 0.0F;
+      } else {
+         this.backAt = System.nanoTime();
+         this.say(source.get().own() ? "Once more to close the room" : "Once more to leave the room");
+      }
+   }
+
+   private void put(Shelf.Song s, Shelf.Level l) {
+      source.get().add(new Rooms.Song(l.key(), s.title(), s.artist(), l.version(), l.lanes(), l.set(), (int)(l.length() / 1000.0), ""));
+      this.picking = false;
+      this.sound.stop();
+      this.page = Page.ROOM;
+      this.scroll = 0.0F;
+   }
+
+   private void field(Graphics2D g, int n, String hint, float y) {
+      boolean on = this.writing == n;
+      g.setColor(on ? RAISED : PLATE);
+      g.fill(slant(24.0F, y, 464.0F, 58.0F));
+      Font f = plain(22.0F);
+      String all = this.written(n);
+      if (all.isEmpty() && !on) {
+         Ui.text(g, f, SOFT, hint, 48.0F, y + 37.0F);
+      } else {
+         String shown = all;
+         while (!shown.isEmpty() && Ui.width(g, f, shown) > 400.0F) {
+            shown = shown.substring(shown.offsetByCodePoints(0, 1));
+         }
+
+         String fits = shown;
+         Lang.names(() -> Ui.text(g, f, Color.WHITE, fits, 48.0F, y + 37.0F));
+         if (on && System.currentTimeMillis() / 530L % 2L == 0L) {
+            g.setColor(SUN);
+            g.fillRect((int)(50.0F + Ui.width(g, f, fits)), (int)y + 16, 2, 27);
+         }
+      }
+
+      this.hits.add(20.0F, y, 472.0F, 58.0F, () -> this.writing = n);
+   }
+
+   /** On the way in. True if there is nothing else to draw. */
+   private boolean entering(Graphics2D g) {
+      if (source.get().state() == Rooms.State.OUT) {
+         return false;
+      }
+
+      Ui.center(g, strong(30.0F), Color.WHITE, "Getting ready\u2026", PhoneOS.W * 0.5F, 500.0F);
+      this.button(g, "Cancel", 156.0F, 540.0F, 200.0F, false, () -> source.get().leave());
+      return true;
+   }
+
+   private void rooms(Graphics2D g) {
+      Rooms r = source.get();
+      r.look();
+      this.head(g, "Rooms", this::shelfPage);
+      if (this.entering(g)) {
+         return;
+      }
+
+      if (this.asks != null) {
+         Rooms.Card c = this.asks;
+         Font f = strong(32.0F);
+         Lang.names(() -> Ui.center(g, f, Color.WHITE, Ui.fit(g, f, c.name(), 440.0F), PhoneOS.W * 0.5F, 250.0F));
+         this.field(g, 2, "Password", 290.0F);
+         this.button(g, "Join", 266.0F, 370.0F, 206.0F, true, this::enter);
+         this.button(g, "Cancel", 40.0F, 370.0F, 206.0F, false, () -> this.asks = null);
+         return;
+      }
+
+      this.button(g, "Open a Room", 40.0F, 160.0F, 432.0F, true, () -> {
+         this.page = Page.MAKE;
+         this.writing = 0;
+      });
+      String ip = Lang.t("In a room, you and whoever opened it can see each other's IP address.");
+      float below = 248.0F;
+      for (String l : Ui.lines(g, plain(16.0F), ip, 430.0F)) {
+         Ui.center(g, plain(16.0F), SOFT, l, PhoneOS.W * 0.5F, below);
+         below += 22.0F;
+      }
+
+      List<Rooms.Card> all = r.cards();
+      float top = below + 4.0F;
+      this.top = top;
+      this.most = Math.max(0.0F, all.size() * 96.0F - (PhoneOS.HOME_BAR_ZONE - top));
+      this.scroll = Math.min(this.scroll, this.most);
+      if (all.isEmpty()) {
+         Ui.center(g, strong(26.0F), Color.WHITE, r.listed() ? "No open rooms" : "Looking for rooms\u2026", PhoneOS.W * 0.5F, 520.0F);
+         return;
+      }
+
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)top, PhoneOS.W, PhoneOS.H);
+      for (int i = 0; i < all.size(); i++) {
+         float y = top + i * 96.0F - this.scroll;
+         if (y + 96.0F < top || y > PhoneOS.H) {
+            continue;
+         }
+
+         Rooms.Card c = all.get(i);
+         g.setColor(PLATE);
+         g.fill(slant(24.0F, y, 464.0F, 84.0F));
+         g.setColor(c.plays() ? PINK : SUN);
+         g.fill(slant(24.0F, y, 12.0F, 84.0F));
+         Font nf = strong(24.0F);
+         Font bf = plain(17.0F);
+         Lang.names(() -> Ui.text(g, nf, Color.WHITE, Ui.fit(g, nf, c.name(), 300.0F), 58.0F, y + 36.0F));
+         String about = c.host() + (c.song().isEmpty() ? "" : "  \u00B7  " + c.song());
+         Lang.names(() -> Ui.text(g, bf, SOFT, Ui.fit(g, bf, about, 390.0F), 54.0F, y + 64.0F));
+         Ui.right(g, strong(20.0F), c.people() >= Rooms.MOST_PEOPLE ? PINK : SUN, c.people() + "/" + Rooms.MOST_PEOPLE, 466.0F, y + 34.0F);
+         if (c.locked()) {
+            Icons.LOCK.draw(g, 386.0F, y + 27.0F, 20.0F, SOFT);
+         }
+
+         this.hit(24.0F, y, 464.0F, 84.0F, () -> {
+            if (c.locked()) {
+               this.asks = c;
+               this.askWord = "";
+               this.writing = 2;
+            } else {
+               r.join(c, "");
+            }
+         });
+      }
+
+      g.setClip(clip);
+   }
+
+   private void make(Graphics2D g) {
+      this.head(g, "Open a Room", () -> {
+         source.get().leave();
+         this.page = Page.ROOMS;
+      });
+      if (this.entering(g)) {
+         return;
+      }
+
+      this.field(g, 0, "Name of the room", 170.0F);
+      this.field(g, 1, "Password (if you want one)", 242.0F);
+      this.button(g, "Open", 96.0F, 330.0F, 320.0F, true, this::openRoom);
+   }
+
+   private void cross(Graphics2D g, float cx, float cy, Runnable run) {
+      g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.setColor(SOFT);
+      g.draw(new java.awt.geom.Line2D.Float(cx - 6.0F, cy - 6.0F, cx + 6.0F, cy + 6.0F));
+      g.draw(new java.awt.geom.Line2D.Float(cx - 6.0F, cy + 6.0F, cx + 6.0F, cy - 6.0F));
+      this.hit(cx - 20.0F, cy - 20.0F, 40.0F, 40.0F, run);
+   }
+
+   private void room(Graphics2D g) {
+      Rooms r = source.get();
+      if (r.state() != Rooms.State.IN) {
+         this.page = Page.ROOMS;
+         return;
+      }
+
+      this.round(g, 50.0F, 112.0F, Icons.CHEVRON_LEFT, this::leaveRoom);
+      Font hf = strong(32.0F);
+      Lang.names(() -> Ui.text(g, hf, Color.WHITE, Ui.fit(g, hf, r.name(), r.locked() ? 320.0F : 360.0F), 100.0F, 124.0F));
+      if (r.locked()) {
+         Icons.LOCK.draw(g, 462.0F, 112.0F, 24.0F, SOFT);
+      }
+
+      boolean own = r.own();
+      List<Rooms.Person> people = r.people();
+      List<Rooms.Song> songs = r.songs();
+      List<Rooms.Person> table = r.table();
+      Rooms.Song now = r.now();
+      this.top = 152.0F;
+      Shape clip = g.getClip();
+      g.clipRect(0, 152, PhoneOS.W, 796);
+      float y = 160.0F - this.scroll;
+      for (int i = 0; i < people.size(); i++) {
+         Rooms.Person p = people.get(i);
+         float x = 24.0F + i % 2 * 236.0F;
+         float py = y + i / 2 * 48.0F;
+         g.setColor(p.id == r.me() ? RAISED : PLATE);
+         g.fill(slant(x, py, 228.0F, 40.0F));
+         g.setColor(p.has ? MARKS[2] : SOFT);
+         g.fill(slant(x, py, 10.0F, 40.0F));
+         Font f = strong(19.0F);
+         Lang.names(() -> Ui.text(g, f, i(people, p) == 0 ? SUN : Color.WHITE, Ui.fit(g, f, p.name, 160.0F), x + 24.0F, py + 27.0F));
+         if (own && p.id != r.me()) {
+            this.cross(g, x + 206.0F, py + 20.0F, () -> r.out(p.id));
+         }
+      }
+
+      y += (people.size() + 1) / 2 * 48.0F + 16.0F;
+      if (now != null) {
+         Ui.text(g, strong(20.0F), SOFT, "Playing now", 30.0F, y + 18.0F);
+         y = this.entry(g, now, y + 30.0F, PINK, null, null);
+         y = this.board(g, table, y, Rooms.MOST_PEOPLE) + 8.0F;
+      }
+
+      Ui.text(g, strong(20.0F), SOFT, "Up next", 30.0F, y + 18.0F);
+      y += 30.0F;
+      if (songs.isEmpty()) {
+         Ui.center(g, plain(19.0F), SOFT, "No songs yet. Anybody can add one.", PhoneOS.W * 0.5F, y + 34.0F);
+         y += 60.0F;
+      }
+
+      String mine = people.stream().filter(p -> p.id == r.me()).map(p -> p.name).findFirst().orElse("");
+      for (int i = 0; i < songs.size(); i++) {
+         Rooms.Song s = songs.get(i);
+         Runnable gone = own || s.by().equals(mine) ? () -> r.take(s) : null;
+         y = this.entry(g, s, y, i == 0 ? SUN : PLATE, gone, own && i > 0 ? () -> r.first(s) : null);
+         if (this.shelf.read() && this.shelf.level(s.key()) == null) {
+            this.missing(g, s, y - 6.0F);
+            y += 76.0F;
+         }
+      }
+
+      if (now == null && !table.isEmpty()) {
+         Ui.text(g, strong(20.0F), SOFT, "Last song", 30.0F, y + 18.0F);
+         y = this.board(g, table, y + 30.0F, Rooms.MOST_PEOPLE);
+      }
+
+      g.setClip(clip);
+      this.most = Math.max(0.0F, y + this.scroll - 940.0F);
+      this.scroll = Math.min(this.scroll, this.most);
+      if (own) {
+         this.button(g, "Add a Song", 40.0F, 960.0F, 206.0F, false, this::pick);
+         boolean can = r.canBegin();
+         this.button(g, now != null ? "Playing\u2026" : "Start", 266.0F, 960.0F, 206.0F, can, can ? r::begin : () -> this.say(songs.isEmpty() ? "Add a song first" : now != null ? "Wait until the song is over" : "Nobody has this song"));
+      } else {
+         this.button(g, "Add a Song", 96.0F, 960.0F, 320.0F, true, this::pick);
+      }
+   }
+
+   private static int i(List<Rooms.Person> all, Rooms.Person p) {
+      return all.indexOf(p);
+   }
+
+   private void pick() {
+      this.picking = true;
+      this.page = Page.SHELF;
+      this.scroll = 0.0F;
+   }
+
+   /** A song in the room; returns where the next thing goes. */
+   private float entry(Graphics2D g, Rooms.Song s, float y, Color edge, Runnable gone, Runnable first) {
+      g.setColor(PLATE);
+      g.fill(slant(24.0F, y, 464.0F, 74.0F));
+      g.setColor(edge);
+      g.fill(slant(24.0F, y, 12.0F, 74.0F));
+      Font tf = strong(21.0F);
+      Font bf = plain(16.0F);
+      boolean here = edge != PINK && this.shelf.read() && this.shelf.level(s.key()) != null;
+      float x = here ? 36.0F : 0.0F;
+      if (here) {
+         boolean on = this.heard.equals(s.key());
+         (on ? Icons.SPEAKER : Icons.PLAY).draw(g, 62.0F, y + 37.0F, 22.0F, on ? SUN : SOFT);
+         this.hit(24.0F, y, 366.0F, 74.0F, () -> this.hear(s.key()));
+      }
+
+      Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, s.title(), 340.0F - x), 56.0F + x, y + 32.0F));
+      String about = s.lanes() + "K  \u00B7  " + s.version() + "  \u00B7  " + time(s.secs() * 1000.0) + (s.by().isEmpty() ? "" : "  \u00B7  " + s.by());
+      Lang.names(() -> Ui.text(g, bf, SOFT, Ui.fit(g, bf, about, 340.0F - x), 52.0F + x, y + 57.0F));
+      if (first != null) {
+         Icons.ARROW_UP.draw(g, 416.0F, y + 37.0F, 22.0F, SUN);
+         this.hit(396.0F, y + 10.0F, 40.0F, 54.0F, first);
+      }
+
+      if (gone != null) {
+         this.cross(g, 458.0F, y + 37.0F, gone);
+      }
+
+      return y + 82.0F;
+   }
+
+   /** This phone does not have it: where it is to be had, and a way to put it in. */
+   private void missing(Graphics2D g, Rooms.Song s, float y) {
+      g.setColor(RAISED);
+      g.fill(slant(24.0F, y, 464.0F, 66.0F));
+      String t = Lang.t("You don't have this song");
+      Ui.text(g, Ui.smaller(g, plain(17.0F), t, 190.0F), Color.WHITE, t, 44.0F, y + 39.0F);
+      String[] names = {"Get It", "Add Files"};
+      for (int i = 0; i < 2; i++) {
+         float x = 246.0F + i * 116.0F;
+         g.setColor(i == 0 ? SUN : PLATE);
+         g.fill(slant(x, y + 11.0F, 108.0F, 44.0F));
+         String n = Lang.t(names[i]);
+         Ui.center(g, Ui.smaller(g, strong(18.0F), n, 90.0F), i == 0 ? GROUND : Color.WHITE, n, x + 54.0F, y + 39.0F);
+         this.hit(x, y + 8.0F, 108.0F, 50.0F, i == 0 ? () -> Device.get().openLink(s.link()) : this::choose);
+      }
+   }
+
+   private float board(Graphics2D g, List<Rooms.Person> table, float y, int most) {
+      int me = source.get().me();
+      for (int i = 0; i < Math.min(most, table.size()); i++) {
+         Rooms.Person p = table.get(i);
+         float py = y + i * 56.0F;
+         g.setColor(p.id == me ? RAISED : PLATE);
+         g.fill(slant(24.0F, py, 464.0F, 48.0F));
+         Ui.center(g, strong(24.0F), i == 0 ? SUN : Color.WHITE, String.valueOf(i + 1), 52.0F, py + 33.0F);
+         Font f = strong(20.0F);
+         Lang.names(() -> Ui.text(g, f, p.over ? SOFT : Color.WHITE, Ui.fit(g, f, p.name, 170.0F), 80.0F, py + 32.0F));
+         Ui.right(g, plain(16.0F), SOFT, String.format(Locale.ROOT, "%.2f%%", p.exact * 100.0), 344.0F, py + 31.0F);
+         Ui.right(g, strong(23.0F), i == 0 ? SUN : Color.WHITE, String.format(Locale.ROOT, "%07d", p.score), 466.0F, py + 33.0F);
+      }
+
+      return y + Math.min(most, table.size()) * 56.0F;
+   }
+
+   /** The player's place in the room, and how far it is to the next. */
+   private void place(Graphics2D g, Play p) {
+      List<Rooms.Person> table = source.get().table();
+      int me = source.get().me();
+      int at = 0;
+      while (at < table.size() && table.get(at).id != me) {
+         at++;
+      }
+
+      if (at >= table.size() || table.size() < 2) {
+         return;
+      }
+
+      Ui.text(g, strong(26.0F), at == 0 ? SUN : Color.WHITE, (at + 1) + "/" + table.size(), 20.0F, 176.0F);
+      Rooms.Person other = table.get(at == 0 ? 1 : at - 1);
+      Font f = strong(16.0F);
+      String far = other.name + "  " + String.format(Locale.ROOT, "%+d", other.score - p.score());
+      Lang.names(() -> Ui.text(g, f, SOFT, Ui.fit(g, f, far, 190.0F), 18.0F, 198.0F));
+   }
+
+   private void paused(Graphics2D g) {
+      g.setColor(new Color(16, 6, 26, 225));
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      g.setColor(PINK);
+      g.fill(slant(-40.0F, 312.0F, 600.0F, 92.0F));
+      Ui.center(g, strong(50.0F), Color.WHITE, "Paused", PhoneOS.W * 0.5F, 376.0F);
+      this.button(g, "Go on", 96.0F, 440.0F, 320.0F, true, this::resume);
+      this.button(g, "Start again", 96.0F, 518.0F, 320.0F, false, () -> this.begin(this.level));
+      this.button(g, "Leave", 96.0F, 596.0F, 320.0F, false, this::leave);
+      this.loudRows(g, this.speedRow(g, 690.0F));
+   }
+
+   private void over(Graphics2D g) {
+      Play p = this.play;
+      g.setColor(new Color(26, 11, 36, 238));
+      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      g.setColor(PINK);
+      g.fill(slant(-60.0F, 130.0F, 640.0F, 270.0F));
+      Ui.center(g, strong(270.0F), SUN, p.grade(), 128.0F, 360.0F);
+      float x = 246.0F;
+      Font tf = strong(26.0F);
+      Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, this.song.title(), 230.0F), x + 14.0F, 190.0F));
+      Font vf = plain(18.0F);
+      Lang.names(() -> Ui.text(g, vf, new Color(0xFFE3EC), Ui.fit(g, vf, this.level.version(), 230.0F), x + 9.0F, 218.0F));
+      Ui.text(g, strong(52.0F), Color.WHITE, String.format(Locale.ROOT, "%07d", p.score()), x, 284.0F);
+      Ui.text(g, strong(28.0F), Color.WHITE, String.format(Locale.ROOT, "%.2f%%", p.exact() * 100.0), x - 5.0F, 322.0F);
+      String under = this.watch ? "It played by itself" : this.record ? "New record!" : p.marks[4] == 0 ? "Not one missed!" : "";
+      if (!under.isEmpty()) {
+         String s = Lang.t(under);
+         Ui.text(g, Ui.smaller(g, strong(23.0F), s, 230.0F), SUN, s, x - 11.0F, 362.0F);
+      }
+
+      if (this.online) {
+         this.board(g, source.get().table(), 424.0F, 9);
+         this.button(g, "To the Room", 96.0F, 960.0F, 320.0F, true, this::giveUp);
+         return;
+      }
+
+      for (int i = 0; i < 6; i++) {
+         float y = 424.0F + i * 56.0F;
+         g.setColor(PLATE);
+         g.fill(slant(36.0F, y, 440.0F, 46.0F));
+         g.setColor(i < 5 ? MARKS[i] : Color.WHITE);
+         g.fill(slant(36.0F, y, 10.0F, 46.0F));
+         if (i < 5) {
+            String word = WORDS[i];
+            Lang.names(() -> Ui.text(g, strong(22.0F), Color.WHITE, word, 66.0F, y + 31.0F));
+         } else {
+            Ui.text(g, strong(22.0F), Color.WHITE, "Longest row", 66.0F, y + 31.0F);
+         }
+
+         Ui.right(g, strong(24.0F), i < 5 ? MARKS[i] : Color.WHITE, String.valueOf(i < 5 ? p.marks[i] : p.longest), 456.0F, y + 31.0F);
+      }
+
+      int off = (int)Math.round(p.off());
+      float y = 780.0F;
+      if (!this.watch && Math.abs(off) >= 5 && p.longest >= 10) {
+         String s = Lang.f(off < 0 ? "You press {} ms early on average." : "You press {} ms late on average.", Math.abs(off));
+         Ui.center(g, Ui.smaller(g, plain(18.0F), s, 440.0F), SOFT, s, PhoneOS.W * 0.5F, y + 10.0F);
+         this.button(g, "Set the Sound to That", 96.0F, y + 26.0F, 320.0F, false, () -> {
+            this.cfg().delay = Math.max(-300, Math.min(300, this.cfg().delay + off));
+            this.save();
+            this.say("Done");
+            this.begin(this.level);
+         });
+         y += 106.0F;
+      }
+
+      this.button(g, "Play Again", 40.0F, y, 206.0F, true, () -> this.begin(this.level));
+      this.button(g, "Leave", 266.0F, y, 206.0F, false, this::leave);
+   }
+
+   // ------------------------------------------------------------------ redrawing
+
+   private boolean runs() {
+      return this.page == Page.PLAY && (this.stage == Stage.RUNS || this.stage == Stage.WAITS);
+   }
+
+   @Override
+   public boolean moving() {
+      return this.runs();
+   }
+
+   @Override
+   public int stateHash() {
+      int h = source.get().revision() * 127 + this.hits.revision() * 31 + this.revision + this.busy.get() * 7 + Math.round(this.scroll) * 131 + this.page.ordinal() * 17 + this.stage.ordinal();
+      if (this.runs()) {
+         h = h * 31 + (int)(System.nanoTime() / 4_000_000L);
+      }
+
+      if (this.searches() || this.writes()) {
+         h = h * 31 + (int)(System.currentTimeMillis() / 530L % 2L);
+      }
+
+      return h * 31 + (System.nanoTime() - this.noteAt < 3_200_000_000L ? 1 : 0);
+   }
+
+   @Override
+   public boolean darkStatusBar() {
+      return true;
+   }
+}

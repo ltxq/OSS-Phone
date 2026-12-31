@@ -1,0 +1,283 @@
+# From the Unicode CLDR through ICU (UNICODE-LICENSE.txt)
+Kilometers|Kilómetro
+Meters|Metro
+Centimeters|Centímetro
+Millimeters|Milímetro
+Miles|Milla
+Yards|Yarda
+Feet|Pie
+Inches|Pulgada
+Nautical miles|Milla náutica
+Micrometers|Micrómetro
+Nanometers|Nanómetro
+Picometers|Picómetro
+Femtometers|Femtometro
+Fathoms|Braza
+Chains|chain
+Furlongs|Furlong
+Astronomical units|Unidad astronómica
+Light years|Año luz
+Parsecs|Parsec
+Kilograms|Kilogramo
+Grams|Gramo
+Milligrams|Miligramo
+Pounds|Libra
+Ounces|Onza
+Metric tons|Tonelada
+Micrograms|Microgramo
+Stones|Stone
+US tons|Tonelada corta
+Carats|Quilate
+Grains|Grano
+Troy ounces|Onza troy
+Slugs|slug
+Daltons|Dalton
+Solar masses|Masa solar
+Degrees Celsius|Grado Celsius
+Degrees Fahrenheit|Grado Fahrenheit
+Kelvins|Kelvin
+Square meters|Metro cuadrado
+Square kilometers|Kilómetro cuadrado
+Hectares|Hectárea
+Acres|Acre
+Square feet|Pie cuadrado
+Square inches|Pulgada cuadrada
+Square miles|Milla cuadrada
+Square yards|Yarda cuadrada
+Square centimeters|Centímetro cuadrado
+Square millimeters|Milimetro cuadrado
+Liters|Litro
+Milliliters|Mililitro
+Cubic meters|Metro cúbico
+Cubic centimeters|Centímetro cúbico
+US gallons|Galón
+Quarts|Cuarto
+Pints|Pinta
+Cups|Taza
+Metric cups|Taza métrica
+Tablespoons|Cucharada
+Teaspoons|Cucharadita
+Fluid ounces|Onza líquida
+UK gallons|Galón imperial
+UK fluid ounces|Onza líquida imperial
+Cubic feet|Pie cúbico
+Cubic inches|Pulgada cúbica
+Cubic yards|Yarda cúbica
+Oil barrels|Barril
+Kilometers per hour|Kilómetro por hora
+Meters per second|Metro por segundo
+Miles per hour|Milla por hora
+Knots|Nudo
+Feet per second|Pie por segundo
+Seconds|Segundo
+Minutes|Minuto
+Hours|Hora
+Days|Día
+Weeks|Semana
+Months (average)|Mes
+Years (average)|Año
+Decades|Década
+Centuries|Siglo
+Milliseconds|Milisegundo
+Microseconds|Microsegundo
+Nanoseconds|Nanosegundo
+Picoseconds|Picosegundo
+Femtoseconds|Femtosegundo
+Liters per 100 kilometers|Litro por 100 kilómetros
+Kilometers per liter|Kilómetro por litro
+Miles per gallon|Milla por galón
+Miles per UK gallon|Milla por galón imperial
+Degrees|Grado
+Radians|Radián
+Turns|Revolución
+Arcminutes|Minuto de arco
+Arcseconds|Segundo de arco
+Milliradians|Miliradián
+Percent|Por ciento
+Permille|Por mil
+Parts per million|Parte por millón
+Parts per billion|Parte por millardo
+Items|Ítem
+Amperes|Amperio
+Milliamperes|Miliamperio
+Microamperes|Microamperio
+Nanoamperes|Nanoamperio
+Kiloamperes|Kiloamperio
+Volts|Voltio
+Millivolts|Milivoltio
+Microvolts|Microvoltio
+Kilovolts|Kilovoltio
+Megavolts|Megavoltio
+Watts|Vatio
+Kilowatts|Kilovatio
+Megawatts|Megavatio
+Gigawatts|Gigavatio
+Milliwatts|Milivatio
+Horsepower|Caballo de vapor
+Kilocalories per hour|Kilocaloría por hora
+Solar luminosities|Luminosidad solar
+Kilowatt-hours|Kilovatio hora
+Watt-hours|Vatio-hora
+Joules|Julio
+Kilojoules|Kilojulio
+Megajoules|Megajulio
+Kilocalories|Kilocaloría
+Calories (small)|Caloría
+British thermal units|Unidad térmica británica
+Foot-pounds|Libra pie
+Electronvolts|Electronvoltio
+Mega-electronvolts|Megaelectronvoltio
+Ohms|Ohmio
+Kiloohms|Kiloohmio
+Megaohms|Megaohmio
+Milliohms|Miliohmio
+Microohms|Microohmio
+Siemens (its inverse)|Siemens
+Coulombs|culombio
+Milliampere-hours|Miliamperio-hora
+Ampere-hours|Amperio-hora
+Farads|Faradio
+Millifarads|Milifaradio
+Microfarads|Microfaradio
+Nanofarads|Nanofaradio
+Picofarads|Picofaradio
+Henries|Henrio
+Teslas|Tesla
+Milliteslas|Militesla
+Microteslas|Microtesla
+Webers|Weber
+Volts per meter|Voltio por metro
+Kilovolts per millimeter|Kilovoltio por milímetro
+Volts per inch|Voltio por pulgada
+Bytes|Byte
+Kilobytes|Kilobyte
+Megabytes|Megabyte
+Gigabytes|Gigabyte
+Terabytes|Terabyte
+Petabytes|Petabyte
+Exabytes|Exabyte
+Zettabytes|Zettabyte
+Bits|Bit
+Kilobits|Kilobit
+Megabits|Megabit
+Gigabits|Gigabit
+Kibibytes|Kibibyte
+Mebibytes|Mebibyte
+Gibibytes|Gibibyte
+Tebibytes|Tebibyte
+Pebibytes|Pebibyte
+Megabits per second|Megabit por segundo
+Gigabits per second|Gigabit por segundo
+Kilobits per second|Kilobit por segundo
+Bits per second|Bit por segundo
+Megabytes per second|Megabyte por segundo
+Gigabytes per second|Gigabyte por segundo
+Kilobytes per second|Kilobyte por segundo
+Mebibytes per second|Mebibyte por segundo
+Gigabytes per day|Gigabyte por día
+Terabytes per month|Terabyte por mes
+Pixels (96 per inch)|Píxel
+Points|Punto
+Print inches|Pulgada
+Print centimeters|Centímetro
+Print millimeters|Milímetro
+Em (16 px)|Espacio eme
+Dots per inch|Punto por pulgada
+Dots per centimeter|Punto por centímetro
+Millimeters per dot|Milímetro por punto tipográfico
+Micrometers per dot|Micrómetro por punto tipográfico
+Newtons|Newton
+Kilonewtons|Kilonewton
+Kilogram-force|Kilogramo fuerza
+Pound-force|Libra de fuerza
+Bar|Bar
+Pounds per square inch|Libra por pulgada cuadrada
+Pascals|Pascal
+Hectopascals|Hectopascal
+Kilopascals|Kilopascal
+Megapascals|Megapascal
+Gigapascals|Gigapascal
+Atmospheres|Atmósfera
+Millibars|Milibar
+Millimeters of mercury|Milímetro de mercurio
+Inches of mercury|Pulgada de mercurio
+Newton-meters|Newton metro
+Pound-force-feet|Libra pie
+Pound-force-inches|Libra de fuerza-pulgada
+Kilogram-force-meters|Kilogramo fuerza-metro
+Kilogram-force-centimeters|Kilogramo fuerza-centimetro
+Newton-centimeters|Newton-centimetro
+Meters per second squared|Metro por segundo al cuadrado
+G-force|Unidad de fuerza g
+Kilometers per hour per second|Kilómetro por hora-segundo
+Kilograms per cubic meter|Kilogramo por metro cúbico
+Grams per cubic centimeter|Gramo por centímetro cúbico
+Kilograms per liter|Kilogramo por litro
+Grams per liter|Gramo por litro
+Pounds per cubic foot|Libra por pie cúbico
+Pounds per cubic inch|Libra por pulgada cúbica
+Liters per minute|Litro por minuto
+Liters per second|Litro por segundo
+Liters per hour|Litro por hora
+Cubic meters per hour|Metro cúbico por hora
+Cubic meters per second|Metro cúbico por segundo
+Gallons per minute|Galón por minuto
+Cubic feet per minute|Pie cúbico por minuto
+Milliliters per minute|Mililitro por minuto
+Kilograms per second|Kilogramo por segundo
+Kilograms per hour|Kilogramo por hora
+Grams per second|Gramo por segundo
+Pounds per hour|Libra por hora
+Tons per hour|Tonelada por hora
+Turns per minute|Revolución por minuto
+Turns per second|Revolución por segundo
+Radians per second|Radián por segundo
+Degrees per second|Grado por segundo
+Hertz|Hercio
+Kilohertz|Kilohercio
+Megahertz|Megahercio
+Gigahertz|Gigahercio
+Terahertz|Terahercio
+Pascal-seconds|Pascal-segundo
+Millipascal-seconds|Milipascal-segundo
+Pound-force-seconds per square foot|Libra de fuerza-segundo por pie cuadrado
+Square meters per second|Metro cuadrado por segundo
+Square feet per second|Pie cuadrado por segundo
+Newtons per meter|Newton por metro
+Millinewtons per meter|Milinewton por metro
+Pound-force per inch|Libra de fuerza por pulgada
+Watts per meter-kelvin|Vatio por metro-kelvin
+Joules per kilogram-kelvin|Julio por kilogramo-kelvin
+Kilojoules per kilogram-kelvin|Kilojulio por kilogramo-kelvin
+Lux|Lux
+Candelas per square meter|Candela por metro cuadrado
+Electronvolts of a photon|Electronvoltio
+Joules of a photon|Julio
+Kilojoules per mole|Kilojulio por mol
+Becquerels|Bequerel
+Kilobecquerels|Kilobequerel
+Megabecquerels|Megabequerel
+Gigabecquerels|Gigabequerel
+Grays|Gray
+Milligrays|Miligray
+Sieverts|Siévert
+Millisieverts|Milisiévert
+Microsieverts|Microsiévert
+Moles|Mol
+Millimoles|Milimol
+Micromoles|Micromol
+Kilomoles|Kilomol
+Moles per liter|Mol por litro
+Millimoles per liter|Milimol por litro
+Micromoles per liter|Micromol por litro
+Nanomoles per liter|Nanomol por litro
+Moles per cubic meter|Mol por metro cúbico
+Milligrams per deciliter|Miligramo por decilitro
+Katals|Katal
+Nanokatals|Nanokatal
+Pascals of sound|Pascal
+Micropascals|Micropascal
+Plain meters|Metro
+Plain kilograms|Kilogramo
+Plain hours|Hora
+Plain kilometers per hour|Kilómetro por hora

@@ -443,6 +443,12 @@ public final class Icons {
       g.draw(new Line2D.Float(cx - size * 0.32F, cy + size * 0.02F, cx - size * 0.08F, cy + size * 0.26F));
       g.draw(new Line2D.Float(cx - size * 0.08F, cy + size * 0.26F, cx + size * 0.34F, cy - size * 0.26F));
    };
+   public static final Glyph LOCK = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(new BasicStroke(size * 0.1F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new java.awt.geom.Arc2D.Float(cx - size * 0.2F, cy - size * 0.42F, size * 0.4F, size * 0.5F, 0.0F, 180.0F, java.awt.geom.Arc2D.OPEN));
+      g.fill(new java.awt.geom.RoundRectangle2D.Float(cx - size * 0.32F, cy - size * 0.14F, size * 0.64F, size * 0.52F, size * 0.16F, size * 0.16F));
+   };
    public static final Glyph BLOCK = (g, cx, cy, size, c) -> {
       g.setColor(c);
       g.setStroke(stroke(size * 0.085F));

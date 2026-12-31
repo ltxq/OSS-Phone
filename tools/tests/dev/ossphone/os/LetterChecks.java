@@ -25,6 +25,32 @@ public final class LetterChecks {
       {"Armenian", "Հա", "Հայերեն"}, {"Amharic", "አማ", "አማርኛ"}, {"Cherokee", "ᏣᎳ", "ᏣᎳᎩ"}, {"Russian", "Пр", "Привет"}, {"Greek", "Γε", "Γειά σου"},
       {"Vietnamese", "ếạ", "Tiếng Việt"}, {"Signs", "♪★", "♪ ★ ① →"}};
 
+   /** Minecart Rush: a name that is Thai already must not come out as signs of the game's English sheet. */
+   private static void rush() {
+      BufferedImage sheet = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+      for (int i = 0; i < 128 * 128; i++) {
+         sheet.setRGB(i % 128, i / 128, i % 8 < 5 ? 0xFFFFFFFF : 0);
+      }
+
+      dev.ossphone.rush.Pixels px = new dev.ossphone.rush.Pixels();
+      px.use(sheet, PhoneOS.FONTS::bold);
+      BufferedImage[] out = new BufferedImage[2];
+      String thai = "\u0e40\u0e2b\u0e21\u0e37\u0e2d\u0e07";
+      for (int i = 0; i < 2; i++) {
+         out[i] = new BufferedImage(300, 80, BufferedImage.TYPE_INT_ARGB);
+         Graphics2D g = out[i].createGraphics();
+         if (i == 0) {
+            px.text(g, thai, 10.0F, 20.0F, 4.0F, Color.WHITE);
+         } else {
+            Ui.text(g, PhoneOS.FONTS.bold(4.0F * 8.4F), Color.WHITE, thai, 10.0F, 20.0F + 4.0F * 6.6F);
+         }
+
+         g.dispose();
+      }
+
+      check("Rush writes Thai names with Thai letters", Arrays.equals(((DataBufferInt)out[0].getRaster().getDataBuffer()).getData(), ((DataBufferInt)out[1].getRaster().getDataBuffer()).getData()));
+   }
+
    private static void check(String what, boolean ok) {
       System.out.println((ok ? "PASS " : "FAIL ") + what);
       bad += ok ? 0 : 1;
@@ -58,6 +84,11 @@ public final class LetterChecks {
          }
       });
       all("the phone's letters", false);
+      var parts = Letters.parts(PhoneOS.FONTS.bold(20.0F), "\u0e2a\u0e15\u0e34\u0e01\u0e40\u0e01\u0e2d\u0e23\u0e4c 12 ok");
+      check("Thai has the letters that come with the phone, the rest stays", parts != null && parts.get(0).font().getFamily(java.util.Locale.ENGLISH).startsWith("Kanit") && parts.get(0).font().isBold()
+         && parts.get(parts.size() - 1).text().contains("12 ok") && !parts.get(parts.size() - 1).font().getFamily(java.util.Locale.ENGLISH).startsWith("Kanit"));
+      check("English alone is not touched", Letters.parts(PhoneOS.FONTS.bold(20.0F), "12 ok") == null);
+      rush();
       dev.ossphone.OssConfig.get().setFont(1);
       PhoneOS.FONTS.regular(23.0F);
       long end = System.currentTimeMillis() + 15000L;

@@ -29,6 +29,44 @@ public final class Keys {
    /** Sprint or sneak, for apps that ask for the walking keys ({@link PhoneApp#wantsKeys}). */
    public static final int DASH = -2;
 
+   /** What letters, digits and a few signs are called, in the order of {@link #SIGNS}; from the game at start. */
+   private static final String SIGNS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890;,./ ";
+   private static final int[] CODES = new int[SIGNS.length()];
+
+   static {
+      signs(4, 30, 39, 51, 54, 55, 56, 44);
+   }
+
+   /** The codes of A, 1, 0, the four signs and the space bar; the rest follow them. */
+   public static void signs(int a, int one, int zero, int semicolon, int comma, int period, int slash, int space) {
+      for (int i = 0; i < 26; i++) {
+         CODES[i] = a + i;
+      }
+
+      for (int i = 0; i < 9; i++) {
+         CODES[26 + i] = one + i;
+      }
+
+      System.arraycopy(new int[]{zero, semicolon, comma, period, slash, space}, 0, CODES, 35, 6);
+   }
+
+   /** The code of the key with this sign, or -1. */
+   public static int of(char sign) {
+      int i = SIGNS.indexOf(sign);
+      return i < 0 ? -1 : CODES[i];
+   }
+
+   /** The sign on the key, or 0 if it has none that is known here. */
+   public static char letter(int key) {
+      for (int i = 0; i < CODES.length; i++) {
+         if (CODES[i] == key) {
+            return SIGNS.charAt(i);
+         }
+      }
+
+      return 0;
+   }
+
    private Keys() {
    }
 

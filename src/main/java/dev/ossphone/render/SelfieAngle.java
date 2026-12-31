@@ -1,5 +1,7 @@
 package dev.ossphone.render;
 
+import org.joml.Matrix3f;
+
 /**
  * Where the lens of a video call is, as the player wants it: how high the arm holds it and how far to a side, in degrees
  * around the neck, how far away, in blocks, and how much it sees from top to bottom, in degrees. It always looks at the
@@ -44,6 +46,19 @@ public record SelfieAngle(float up, float side, float distance, float view) {
 
    public static SelfieAngle of(float[] n) {
       return n == null || n.length != 4 ? USUAL : new SelfieAngle(n[0], n[1], n[2], n[3]);
+   }
+
+   /** How the player's picture is turned for this lens. Up is down there, and it is mirrored: {@link SelfieCam} turns it over at the end. */
+   private Matrix3f lens() {
+      return new Matrix3f().rotateX(-(float)Math.toRadians(this.up)).rotateY((float)Math.toRadians(this.side)).scale(1.0F, 1.0F, -1.0F).rotateZ((float)Math.PI);
+   }
+
+   /**
+    * How the player's model is turned in the world, from how it is turned before this lens, where the player is made to
+    * face it ({@code yaw} is where they really look). What hangs on them must know where down is.
+    */
+   public Matrix3f world(Matrix3f before, float yaw) {
+      return new Matrix3f().rotateY((float)Math.toRadians(180.0F - yaw)).mul(this.lens().invert()).mul(before);
    }
 
    /**

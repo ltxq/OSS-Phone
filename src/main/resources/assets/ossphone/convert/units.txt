@@ -1,0 +1,498 @@
+# Every unit of the Converter. "= name" begins what is measured, "== name" a group of those.
+# name | sign | how many of the base unit it is (numbers with * and /) | other names to find it by
+# "inv" before the number: the other way round (value = number / base). "a + b": base = value*a + b. "log a r": base = r * 10^(value/a).
+== Every Day
+= Length
+Kilometers|km|1000|กม กิโล
+Meters|m|1|เมตร
+Centimeters|cm|0.01|ซม
+Millimeters|mm|0.001|มม
+Miles|mi|1609.344|mile
+Yards|yd|0.9144|yard
+Feet|ft|0.3048|foot '
+Inches|in|0.0254|inch " นิ้ว
+Nautical miles|nmi|1852|
+Micrometers|µm|1e-6|um micron
+Nanometers|nm|1e-9|
+Picometers|pm|1e-12|
+Femtometers|fm|1e-15|fermi
+Angstroms|Å|1e-10|angstrom
+Mils|mil|0.0000254|thou
+Fathoms|ftm|1.8288|fathom
+Chains|ch|20.1168|chain
+Furlongs|fur|201.168|furlong
+Thai wa|wa|2|วา
+Thai sen|sen|40|เส้น
+Astronomical units|au|149597870700|
+Light seconds|ls|299792458|
+Light years|ly|9460730472580800|ปีแสง
+Parsecs|pc|149597870700*648000/3.141592653589793|parsec
+Planck lengths|ℓP|1.616255e-35|planck
+Game blocks|block|1|blocks บล็อก
+Game chunks|chunk|16|chunks ชังก์
+= Weight
+Kilograms|kg|1|กก กิโล โล
+Grams|g|0.001|กรัม
+Milligrams|mg|1e-6|มก
+Pounds|lb|0.45359237|lbs pound ปอนด์
+Ounces|oz|0.45359237/16|ounce
+Metric tons|t|1000|ton tonne ตัน
+Micrograms|µg|1e-9|ug mcg
+Stones|st|6.35029318|stone
+US tons|short tn|907.18474|
+Long tons|long tn|1016.0469088|
+Carats|ct|0.0002|carat กะรัต
+Grains|gr|0.00006479891|grain
+Troy ounces|oz t|0.0311034768|ozt
+Baht of gold|baht|0.015244|บาททอง ทอง
+Thai chang|chang|1.2|ชั่ง
+Slugs|slug|14.593902937206|
+Daltons|Da|1.6605390666e-27|u amu dalton
+Electron masses|mₑ|9.1093837015e-31|electron
+Solar masses|M☉|1.98847e30|sun
+Planck masses|mP|2.176434e-8|planck
+= Temperature
+Degrees Celsius|°C|1 + 273.15|c celsius เซลเซียส องศา
+Degrees Fahrenheit|°F|5/9 + 255.3722222222222222|f fahrenheit ฟาเรนไฮต์
+Kelvins|K|1|kelvin เคลวิน
+Degrees Rankine|°R|5/9|rankine
+Degrees Réaumur|°Ré|1.25 + 273.15|reaumur
+= Area
+Square meters|m²|1|m2 ตรม sqm
+Square kilometers|km²|1e6|km2
+Hectares|ha|10000|hectare
+Acres|ac|4046.8564224|acre
+Square feet|ft²|0.09290304|ft2 sqft
+Square inches|in²|0.00064516|in2
+Square miles|mi²|2589988.110336|mi2
+Square yards|yd²|0.83612736|yd2
+Square centimeters|cm²|0.0001|cm2
+Square millimeters|mm²|1e-6|mm2 sqmm
+Thai rai|rai|1600|ไร่
+Thai ngan|ngan|400|งาน
+Square wa|wa²|4|ตารางวา ตรว
+Ares|a|100|
+Thousand circular mils|kcmil|5.067074790974977e-7|mcm
+Barns|b|1e-28|barn
+= Volume
+Liters|L|0.001|l litre ลิตร
+Milliliters|mL|1e-6|ml cc มล ซีซี
+Cubic meters|m³|1|m3 คิว
+Cubic centimeters|cm³|1e-6|cm3
+US gallons|gal|0.003785411784|gallon แกลลอน
+Quarts|qt|0.000946352946|quart
+Pints|pt|0.000473176473|pint
+Cups|cup|0.0002365882365|cups ถ้วย
+Metric cups|mc|0.00025|
+Tablespoons|tbsp|0.00001478676478125|ช้อนโต๊ะ
+Teaspoons|tsp|0.00000492892159375|ช้อนชา
+Fluid ounces|fl oz|0.0000295735295625|floz
+UK gallons|imp gal|0.00454609|
+UK pints|imp pt|0.00056826125|
+UK fluid ounces|imp fl oz|0.0000284130625|
+Cubic feet|ft³|0.028316846592|ft3
+Cubic inches|in³|0.000016387064|in3
+Cubic yards|yd³|0.764554857984|yd3
+Oil barrels|bbl|0.158987294928|barrel
+= Speed
+Kilometers per hour|km/h|1000/3600|kph kmh กมชม
+Meters per second|m/s|1|mps
+Miles per hour|mph|0.44704|
+Knots|kn|1852/3600|knot kt นอต
+Feet per second|ft/s|0.3048|fps
+Mach (15 °C)|Ma|340.294|mach มัค
+Speed of light|c|299792458|light แสง
+= Time
+Seconds|s|1|sec วิ
+Minutes|min|60|นาที
+Hours|h|3600|hr ชม
+Days|d|86400|day วัน
+Weeks|wk|604800|week
+Months (average)|mo|2629746|month เดือน
+Years (average)|yr|31556952|year ปี
+Decades|dec|315569520|
+Centuries|cent|3155695200|century
+Milliseconds|ms|0.001|
+Microseconds|µs|1e-6|us
+Nanoseconds|ns|1e-9|
+Picoseconds|ps|1e-12|
+Femtoseconds|fs|1e-15|
+Game ticks|tick|0.05|ticks ติ๊ก
+Redstone ticks|rt|0.1|redstone
+Game days|mc day|1200|
+Planck times|tP|5.391247e-44|planck
+= Fuel Use
+Liters per 100 kilometers|L/100km|1|l/100 l/100km
+Kilometers per liter|km/L|inv 100|kml kmpl กมลิตร
+Miles per gallon|mpg|inv 235.2145833333333333|
+Miles per UK gallon|mpg UK|inv 282.4809363318221859|
+= Angle
+Degrees|°|1|deg องศา
+Radians|rad|180/3.141592653589793|radian เรเดียน
+Turns|tr|360|rev turn
+Arcminutes|arcmin|1/60|
+Arcseconds|arcsec|1/3600|
+Milliradians|mrad|0.18/3.141592653589793|
+Gradians|gon|0.9|grad
+= Percent and Parts
+Percent|%|0.01|เปอร์เซ็นต์
+Permille|‰|0.001|
+Parts per million|ppm|1e-6|
+Parts per billion|ppb|1e-9|
+Parts per trillion|ppt|1e-12|
+Fraction of one|×|1|ratio
+= Minecraft Items
+Items|item|1|ไอเทม
+Stacks of 64|stack|64|สแตก
+Stacks of 16|stack16|16|
+Shulker boxes|shulker|1728|ชัลเกอร์
+Double chests|dchest|3456|
+Double chests of shulker boxes|dcs|93312|
+== Electricity
+= Current
+Amperes|A|1|amp amps แอมป์ กระแส
+Milliamperes|mA|0.001|มิลลิแอมป์
+Microamperes|µA|1e-6|ua
+Nanoamperes|nA|1e-9|
+Kiloamperes|kA|1000|
+Biots|Bi|10|abampere
+Statamperes|statA|1/2997924580|
+= Voltage
+Volts|V|1|volt โวลต์
+Millivolts|mV|0.001|
+Microvolts|µV|1e-6|uv
+Kilovolts|kV|1000|
+Megavolts|MV|1e6|
+Statvolts|statV|299.792458|
+= Power
+Watts|W|1|watt วัตต์
+Kilowatts|kW|1000|กิโลวัตต์
+Megawatts|MW|1e6|
+Gigawatts|GW|1e9|
+Milliwatts|mW|0.001|
+Horsepower|hp|745.6998715822702|แรงม้า bhp
+Metric horsepower|PS|735.49875|ps cv
+BTU per hour|BTU/h|1055.05585262/3600|btu บีทียู
+Tons of cooling|TR|12000*1055.05585262/3600|
+Kilocalories per hour|kcal/h|4184/3600|
+Decibel-milliwatts|dBm|log 10 0.001|
+Decibel-watts|dBW|log 10 1|
+Solar luminosities|L☉|3.828e26|sun
+= Energy
+Kilowatt-hours|kWh|3600000|unit หน่วยไฟ ยูนิต
+Watt-hours|Wh|3600|
+Joules|J|1|joule จูล
+Kilojoules|kJ|1000|
+Megajoules|MJ|1e6|
+Kilocalories|kcal|4184|cal แคล แคลอรี่
+Calories (small)|cal|4.184|
+British thermal units|BTU|1055.05585262|btu
+Therms|thm|105505585.262|therm
+Foot-pounds|ft⋅lbf|1.3558179483314004|ftlb
+Electronvolts|eV|1.602176634e-19|ev
+Mega-electronvolts|MeV|1.602176634e-13|mev
+Ergs|erg|1e-7|
+Hartrees|Eₕ|4.3597447222071e-18|hartree
+Tons of TNT|tTNT|4.184e9|tnt ทีเอ็นที
+Kilotons of TNT|kt TNT|4.184e12|
+Tons of oil|toe|4.1868e10|
+= Resistance
+Ohms|Ω|1|ohm โอห์ม
+Kiloohms|kΩ|1000|kohm
+Megaohms|MΩ|1e6|mohm
+Milliohms|mΩ|0.001|
+Microohms|µΩ|1e-6|
+Siemens (its inverse)|S|inv 1|siemens mho
+= Charge
+Coulombs|C|1|coulomb
+Milliampere-hours|mAh|3.6|mah แบต
+Ampere-hours|Ah|3600|ah
+Elementary charges|e|1.602176634e-19|electron
+Faradays|F const|96485.33212331001|
+Statcoulombs|statC|1/2997924580|esu
+= Capacitance
+Farads|F|1|farad ฟารัด
+Millifarads|mF|0.001|
+Microfarads|µF|1e-6|uf ไมโคร
+Nanofarads|nF|1e-9|nf
+Picofarads|pF|1e-12|pf
+= Inductance
+Henries|H|1|henry
+Millihenries|mH|0.001|
+Microhenries|µH|1e-6|uh
+Nanohenries|nH|1e-9|
+= Magnetic Field
+Teslas|T|1|tesla เทสลา
+Milliteslas|mT|0.001|
+Microteslas|µT|1e-6|ut
+Gauss|G|0.0001|gauss เกาส์
+Gammas|γ|1e-9|gamma
+= Magnetic Flux
+Webers|Wb|1|weber
+Maxwells|Mx|1e-8|maxwell
+Flux quanta|Φ₀|2.067833848461929e-15|
+= Electric Field
+Volts per meter|V/m|1|
+Kilovolts per millimeter|kV/mm|1e6|
+Volts per inch|V/in|1/0.0254|
+= Level
+Decibels|dB|log 10 1|เดซิเบล
+Nepers|Np|log 1.1512925464970228 1|neper
+Times (power)|×|1|ratio
+Times (voltage)|×V|sq|
+= Frequency
+Hertz|Hz|1|เฮิรตซ์
+Kilohertz|kHz|1000|
+Megahertz|MHz|1e6|
+Gigahertz|GHz|1e9|
+Terahertz|THz|1e12|
+Beats per minute|bpm|1/60|
+Period in seconds|s|inv 1|
+Period in milliseconds|ms|inv 1000|
+Wavelength in meters|m|inv 299792458|
+== Files and Internet
+= File Size
+Bytes|B|1|byte ไบต์
+Kilobytes|kB|1000|kb เคบี
+Megabytes|MB|1e6|mb เมก
+Gigabytes|GB|1e9|gb กิ๊ก จิก
+Terabytes|TB|1e12|tb เทรา
+Petabytes|PB|1e15|pb
+Exabytes|EB|1e18|
+Zettabytes|ZB|1e21|
+Bits|bit|0.125|
+Kilobits|kbit|125|
+Megabits|Mbit|125000|
+Gigabits|Gbit|125000000|
+Kibibytes|KiB|1024|
+Mebibytes|MiB|1048576|
+Gibibytes|GiB|1073741824|
+Tebibytes|TiB|1099511627776|
+Pebibytes|PiB|1125899906842624|
+Nibbles|nib|0.5|
+Floppy disks|floppy|1474560|
+CDs|CD|7e8|
+DVDs|DVD|4.7e9|
+= Internet Speed
+Megabits per second|Mbps|1e6|mbit/s mbps เมก
+Gigabits per second|Gbps|1e9|gbit/s
+Kilobits per second|kbps|1000|kbit/s
+Bits per second|bps|1|bit/s baud
+Megabytes per second|MB/s|8e6|
+Gigabytes per second|GB/s|8e9|
+Kilobytes per second|kB/s|8000|
+Mebibytes per second|MiB/s|8388608|
+Gigabytes per day|GB/day|8e9/86400|
+Terabytes per month|TB/mo|8e12/2629746|
+== Colors and Pictures
+= Screens and Print
+Pixels (96 per inch)|px|1|pixel พิกเซล
+Points|pt|96/72|point
+Picas|pc|16|pica
+Print inches|in|96|inch
+Print centimeters|cm|96/2.54|
+Print millimeters|mm|96/25.4|
+Em (16 px)|em|16|rem
+Twips|twip|96/1440|
+= Sharpness
+Dots per inch|dpi|1|ppi
+Dots per centimeter|dpcm|2.54|
+Millimeters per dot|mm/dot|inv 25.4|
+Micrometers per dot|µm/dot|inv 25400|
+== Sound and Music
+= Sound Pressure
+Decibels of sound|dB SPL|log 20 0.00002|เสียง
+Pascals of sound|Pa|1|
+Micropascals|µPa|1e-6|
+== Machines and Building
+= Force
+Newtons|N|1|newton นิวตัน
+Kilonewtons|kN|1000|
+Kilogram-force|kgf|9.80665|kp
+Gram-force|gf|0.00980665|
+Pound-force|lbf|4.4482216152605|
+Ounce-force|ozf|0.2780138509537812|
+Dynes|dyn|1e-5|
+Poundals|pdl|0.138254954376|
+Tons-force|tf|9806.65|
+Planck forces|FP|1.21027e44|planck
+= Pressure
+Bar|bar|100000|บาร์
+Pounds per square inch|psi|6894.757293168361|ปอนด์
+Pascals|Pa|1|pascal
+Hectopascals|hPa|100|
+Kilopascals|kPa|1000|
+Megapascals|MPa|1e6|
+Gigapascals|GPa|1e9|
+Atmospheres|atm|101325|บรรยากาศ
+Millibars|mbar|100|
+Millimeters of mercury|mmHg|133.322387415|
+Torr|Torr|101325/760|torr
+Inches of mercury|inHg|3386.388640341|
+Centimeters of water|cmH₂O|98.0665|cmh2o
+Technical atmospheres|at|98066.5|kgf/cm2
+= Torque
+Newton-meters|N⋅m|1|nm
+Pound-force-feet|lbf⋅ft|1.3558179483314004|lbft
+Pound-force-inches|lbf⋅in|0.1129848290276167|lbin
+Kilogram-force-meters|kgf⋅m|9.80665|kgm
+Kilogram-force-centimeters|kgf⋅cm|0.0980665|kgcm
+Newton-centimeters|N⋅cm|0.01|ncm
+Ounce-force-inches|ozf⋅in|0.00706155181422604|
+= Acceleration
+Meters per second squared|m/s²|1|m/s2
+G-force|g₀|9.80665|g gforce แรงจี
+Feet per second squared|ft/s²|0.3048|ft/s2
+Gals|Gal|0.01|
+Kilometers per hour per second|km/h/s|1/3.6|
+Blocks per tick squared|b/t²|400|
+= Density
+Kilograms per cubic meter|kg/m³|1|kg/m3
+Grams per cubic centimeter|g/cm³|1000|g/cm3
+Kilograms per liter|kg/L|1000|
+Grams per liter|g/L|1|
+Pounds per cubic foot|lb/ft³|16.018463373960142|lb/ft3
+Pounds per cubic inch|lb/in³|27679.904710203125|
+Pounds per US gallon|lb/gal|119.82642731689663|
+= Flow
+Liters per minute|L/min|1/60000|lpm
+Liters per second|L/s|0.001|
+Liters per hour|L/h|1/3600000|
+Cubic meters per hour|m³/h|1/3600|m3/h
+Cubic meters per second|m³/s|1|m3/s
+Gallons per minute|gpm|0.003785411784/60|
+Cubic feet per minute|cfm|0.028316846592/60|
+Milliliters per minute|mL/min|1/60000000|
+= Mass Flow
+Kilograms per second|kg/s|1|
+Kilograms per hour|kg/h|1/3600|
+Grams per second|g/s|0.001|
+Pounds per hour|lb/h|0.45359237/3600|
+Tons per hour|t/h|1/3.6|
+= Turning Speed
+Turns per minute|rpm|1/60|รอบ
+Turns per second|rps|1|
+Radians per second|rad/s|1/6.283185307179586|
+Degrees per second|°/s|1/360|deg/s
+= Thickness of Liquids
+Pascal-seconds|Pa⋅s|1|
+Millipascal-seconds|mPa⋅s|0.001|
+Poises|P|0.1|poise
+Centipoises|cP|0.001|
+Pound-force-seconds per square foot|lbf⋅s/ft²|47.88025898033584|
+= Flowing Thickness
+Square meters per second|m²/s|1|
+Stokes|St|0.0001|
+Centistokes|cSt|1e-6|
+Square feet per second|ft²/s|0.09290304|
+= Surface Tension
+Newtons per meter|N/m|1|
+Millinewtons per meter|mN/m|0.001|
+Dynes per centimeter|dyn/cm|0.001|
+Pound-force per inch|lbf/in|175.12683524647636|
+== Heat and Light
+= Heat Conductivity
+Watts per meter-kelvin|W/(m⋅K)|1|
+BTU per hour-foot-°F|BTU/(h⋅ft⋅°F)|1.7307346663713912|
+Kilocalories per hour-meter-°C|kcal/(h⋅m⋅°C)|1.1622222222222222|
+= Heat Capacity
+Joules per kilogram-kelvin|J/(kg⋅K)|1|
+Kilojoules per kilogram-kelvin|kJ/(kg⋅K)|1000|
+Kilocalories per kilogram-°C|kcal/(kg⋅°C)|4184|
+BTU per pound-°F|BTU/(lb⋅°F)|4186.8|
+= Heat Loss of Walls
+U-value, W per m²-kelvin|U|1|
+R-value, m²-kelvin per W|RSI|inv 1|
+US R-value|R|inv 5.678263341113489|
+= Brightness on a Surface
+Lux|lx|1|ลักซ์
+Foot-candles|fc|10.763910416709722|
+Phots|ph|10000|
+= Brightness of a Screen
+Candelas per square meter|cd/m²|1|nit nits cd/m2
+Foot-lamberts|fL|3.4262590996353905|
+Lamberts|La|3183.098861837907|
+Stilbs|sb|10000|
+= Light as Energy
+Nanometers of wavelength|nm|inv 1239.8419843320026|สี
+Electronvolts of a photon|eV|1|ev
+Terahertz of light|THz|0.0041356676969238590|
+Waves per centimeter|cm⁻¹|0.00012398419843320026|cm-1
+Joules of a photon|J|1/1.602176634e-19|
+Kilojoules per mole|kJ/mol|0.010364269656262175|
+== Science
+= Radioactivity
+Becquerels|Bq|1|
+Kilobecquerels|kBq|1000|
+Megabecquerels|MBq|1e6|
+Gigabecquerels|GBq|1e9|
+Curies|Ci|3.7e10|curie
+Millicuries|mCi|3.7e7|
+Microcuries|µCi|37000|
+Rutherfords|Rd|1e6|
+= Radiation Taken In
+Grays|Gy|1|gray
+Milligrays|mGy|0.001|
+Rads|rad|0.01|
+= Radiation Dose
+Sieverts|Sv|1|sievert
+Millisieverts|mSv|0.001|
+Microsieverts|µSv|1e-6|usv
+Rems|rem|0.01|
+Millirems|mrem|1e-5|
+Bananas eaten|banana|1e-7|กล้วย
+Dental X-rays|x-ray|5e-6|
+= Amount of Substance
+Moles|mol|1|mole โมล
+Millimoles|mmol|0.001|
+Micromoles|µmol|1e-6|
+Kilomoles|kmol|1000|
+Particles|N|1/6.02214076e23|atoms อะตอม
+= Concentration
+Moles per liter|mol/L|1|molar
+Millimoles per liter|mmol/L|0.001|
+Micromoles per liter|µmol/L|1e-6|
+Nanomoles per liter|nmol/L|1e-9|
+Moles per cubic meter|mol/m³|0.001|
+pH of the acid|pH|log -1 1|ph
+= Blood Sugar
+Milligrams per deciliter|mg/dL|1|น้ำตาล
+Millimoles per liter (sugar)|mmol/L|18.01559|
+= Catalysts
+Katals|kat|1|
+Enzyme units|U|1/6e7|
+Nanokatals|nkat|1e-9|
+== For No Good Reason
+= Odd Lengths
+Bananas|banana|0.178|กล้วย
+Football fields|field|105|สนามบอล
+Eiffel Towers|tower|330|หอไอเฟล
+Blue whales|whale|25|วาฬ
+Smoots|smoot|1.7018|
+Beard-seconds|beard-s|5e-9|หนวด
+Double-decker buses|bus|11.23|รถบัส
+Trips to the Moon|moon|384400000|ดวงจันทร์
+Trips around Earth|earth|40075017|โลก
+Plain meters|m|1|
+= Odd Weights
+Elephants|elephant|6000|ช้าง
+Chicken eggs|egg|0.055|ไข่
+House cats|cat|4.5|แมว
+Blue whales by weight|whale|140000|
+Grains of rice|rice|0.000025|ข้าว
+Plain kilograms|kg|1|
+= Odd Times
+Microcenturies|µcent|3155.6952|
+Moments|moment|90|
+Fortnights|fn|1209600|fortnight
+Jiffies|jiffy|1/60|
+Shakes|shake|1e-8|
+Dog years|dog yr|31556952/7|หมา
+Plain hours|h|3600|
+= Odd Speeds
+Furlongs per fortnight|fur/fn|201.168/1209600|
+Snails|snail|0.013|หอยทาก
+Cheetahs|cheetah|29|เสือ
+Sprinting Steves|Steve|5.612|สตีฟ
+Elytra with rockets|elytra|33.5|
+Plain kilometers per hour|km/h|1/3.6|

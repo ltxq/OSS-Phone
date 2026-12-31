@@ -499,6 +499,13 @@ public final class PhoneRenderer {
       return new Vector2f(-1000.0F, -1000.0F);
    }
 
+   /** Whether the button on the right side of the phone is there, or close enough: in the screen's points, which go on beside it. */
+   public static boolean sideButton(float x, float y) {
+      float mm = PhoneOS.H / PhoneModel.SCREEN_H;
+      float edge = PhoneOS.W * 0.5F + PhoneModel.WIDTH * 0.5F * mm;
+      return x > edge - 2.5F * mm && x < edge + 6.0F * mm && Math.abs(y - PhoneOS.H * 0.5F + PhoneModel.SIDE_AT * mm) < (PhoneModel.SIDE_LONG * 0.5F + 2.5F) * mm;
+   }
+
    private static volatile boolean watched;
 
    /** The app on a real phone shows the screen. */
@@ -565,7 +572,7 @@ public final class PhoneRenderer {
       public void raise() {
          if (!this.held) {
             if (!watched()) {
-               OS.post(OS::lock);
+               OS.post(OS::taken);
             }
 
             OS.out(true);
@@ -634,7 +641,7 @@ public final class PhoneRenderer {
             Headphones.step();
             plug = !this.held && Headphones.moving();
             if (plug && this.up.at == 0.0F) {
-               OS.post(OS::lock);
+               OS.post(OS::taken);
                CANVAS.invalidate();
             }
          }

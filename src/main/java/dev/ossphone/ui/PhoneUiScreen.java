@@ -199,6 +199,8 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
                   os.press(p.x, p.y);
                }
             });
+         } else if (PhoneRenderer.sideButton(p.x, p.y)) {
+            post(PhoneOS::sideButton);
          } else {
             this.startLooking();
          }
@@ -272,7 +274,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          return false;
       }
 
-      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey, OssPhone.showKey).noneMatch(k -> k.matches(event));
+      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey, OssPhone.showKey, OssPhone.lockKey).noneMatch(k -> k.matches(event));
    }
 
    @Override
@@ -294,6 +296,10 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    public boolean keyPressed(KeyEvent event) {
       Minecraft mc = Minecraft.getInstance();
       if (OssPhone.DEVICE.takeKey(event)) {
+         return true;
+      } else if (os().plays(event.key())) {
+         // Before the phone's own keys: a lane may well be on one of them.
+         this.down(event, event.key());
          return true;
       } else if (forGame(event)) {
          if (PhoneRenderer.selfieView() && mc.options.keyTogglePerspective.matches(event)) {
@@ -357,6 +363,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       } else if (OssPhone.showKey.matches(event)) {
          dev.ossphone.render.Showing.toggle(mc);
          return true;
+      } else if (OssPhone.lockKey.matches(event)) {
+         post(PhoneOS::sideButton);
+         return true;
       } else if (OssPhone.rotateKey.matches(event)) {
          post(PhoneOS::toggleLandscape);
          return true;
@@ -404,12 +413,15 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          return false;
       }
 
+      this.down(event, code);
+      return true;
+   }
+
+   private void down(KeyEvent event, int code) {
       // Held keys repeat.
       if (this.playing.put(com.mojang.blaze3d.platform.InputConstants.getKey(event), code) == null) {
          post(os -> os.held(code, true));
       }
-
-      return true;
    }
 
    @Override

@@ -85,6 +85,8 @@ public final class CameraApp implements PhoneApp {
    private int timer;
    private boolean hdr;
    private boolean stamp;
+   /** Videos get the player's voice too. Off each time the game starts. */
+   private boolean mic;
    private int filter;
    private boolean choosing;
    /** When the countdown ends, or 0. */
@@ -291,6 +293,10 @@ public final class CameraApp implements PhoneApp {
          });
       }
 
+      if (this.mode == Mode.VIDEO) {
+         this.micButton(g, x, y);
+      }
+
       x += step;
       this.clock(g, os, x, y);
       this.tool(x, y, () -> {
@@ -323,6 +329,27 @@ public final class CameraApp implements PhoneApp {
       }
 
       this.tool(x, y, () -> this.choosing = !this.choosing);
+   }
+
+   /** The microphone: crossed out while a video gets only the game's sound, red while it hears the player. */
+   private void micButton(Graphics2D g, float x, float y) {
+      boolean on = this.recording() ? Clips.get().mic() : this.mic;
+      Color c = !on ? Color.WHITE : this.recording() ? RED : Ui.YELLOW;
+      Icons.MIC.draw(g, x, y, 28.0F, c);
+      if (!on) {
+         g.setStroke(new BasicStroke(6.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.setColor(new Color(0, 0, 0, 200));
+         g.draw(new Line2D.Float(x - 11.0F, y - 12.0F, x + 11.0F, y + 12.0F));
+         g.setStroke(new BasicStroke(2.6F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.setColor(c);
+         g.draw(new Line2D.Float(x - 11.0F, y - 12.0F, x + 11.0F, y + 12.0F));
+      }
+
+      this.tool(x, y, () -> {
+         this.mic = !on;
+         Clips.get().mic(this.mic);
+         this.say(this.mic ? "Microphone On" : "Microphone Off");
+      });
    }
 
    private void tool(float x, float y, Runnable action) {
@@ -579,6 +606,9 @@ public final class CameraApp implements PhoneApp {
       this.over(g, os, 0, (int)VIEW_Y, PhoneOS.W, (int)VIEW_H);
       if (this.recording()) {
          this.recordingTime(g, os, PhoneOS.W * 0.5F, 104.0F);
+         if (!Clips.get().lapse()) {
+            this.micButton(g, 48.0F, 104.0F);
+         }
       } else {
          this.tools(g, os, 48.0F, 104.0F, 104.0F);
          this.modes(g, os);
@@ -630,6 +660,9 @@ public final class CameraApp implements PhoneApp {
       float mid = LAND_VIEW_X + LAND_VIEW_W * 0.5F;
       if (this.recording()) {
          this.recordingTime(g, os, mid, 38.0F);
+         if (!Clips.get().lapse()) {
+            this.micButton(g, PhoneOS.LW - 316.0F, 39.0F);
+         }
       } else {
          g.setColor(new Color(0, 0, 0, 90));
          g.fill(Ui.round(LAND_VIEW_X + 14.0F, 14.0F, LAND_VIEW_W - 60.0F, 50.0F, 25.0F));
@@ -735,7 +768,7 @@ public final class CameraApp implements PhoneApp {
 
       if (this.mode.film()) {
          float aspect = this.land ? LAND_VIEW_W / PhoneOS.LH : 0.75F;
-         if (Clips.get().start(aspect, this.mode == Mode.LAPSE, () -> this.zoom, this.look(true))) {
+         if (Clips.get().start(aspect, this.mode == Mode.LAPSE, this.mic, () -> this.zoom, this.look(true))) {
             this.message = null;
             this.choosing = false;
             Device.get().sound("block.note_block.pling", 0.4F, 1.3F);

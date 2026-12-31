@@ -56,7 +56,7 @@ public final class SportsApp implements PhoneApp {
 
    private enum Page { TITLE, ISLAND, VENUE, COURSE, FRIENDS, SCHOOL, GAME }
 
-   private enum Drag { NONE, LIST, THROW, BOW, TURN, PULL, WHEEL, MUSIC }
+   private enum Drag { NONE, LIST, THROW, BOW, TURN, PULL, WHEEL, MUSIC, MAP }
 
    final Hits hits = new Hits();
    final Fx fx = new Fx();
@@ -118,8 +118,10 @@ public final class SportsApp implements PhoneApp {
    private int tourHole = -1;
    private double tour;
    private boolean card;
-   private BufferedImage mapImage;
-   private Hole mapHole;
+   private final GolfMap map = new GolfMap();
+   private final GolfMap atlas = new GolfMap();
+   /** The map fills the screen. */
+   private boolean mapped;
    // The finger.
    private Drag drag = Drag.NONE;
    float pressX;
@@ -213,6 +215,8 @@ public final class SportsApp implements PhoneApp {
          this.menu = false;
       } else if (this.bag) {
          this.bag = false;
+      } else if (this.mapped) {
+         this.mapped = false;
       } else {
          switch (this.page) {
             case GAME -> {
@@ -295,8 +299,8 @@ public final class SportsApp implements PhoneApp {
       if (sports().match() == null) {
          java.util.Arrays.fill(this.stages, null);
          this.stage = null;
-         this.mapImage = null;
-         this.mapHole = null;
+         this.map.forget();
+         this.atlas.forget();
          this.enlarger = new dev.ossphone.rush.Enlarger();
          this.karts.rest();
          dev.ossphone.sport.Hole.rest();
@@ -402,6 +406,10 @@ public final class SportsApp implements PhoneApp {
          case "sand" -> sound("block.sand.fall", 0.8, 1.0);
          case "splash" -> sound("entity.generic.splash", 0.6, 1.1);
          case "leaves" -> sound("block.grass.break", 0.6, 0.8);
+         case "lip" -> {
+            sound("block.decorated_pot.hit", 0.7, 1.5);
+            this.say("Lip out!", INK);
+         }
          case "cup" -> {
             sound("block.decorated_pot.insert", 0.9, 1.1);
             sound("entity.player.levelup", 0.4, 1.4);
@@ -609,6 +617,8 @@ public final class SportsApp implements PhoneApp {
                } else {
                   this.show(g, race);
                }
+            } else if (this.mapped) {
+               // The map covers everything.
             } else if (this.bag && m instanceof Golf golf) {
                this.stage.bag(golf.club, this.head, this.bagFresh, this.now, this.dt);
                this.bagFresh = false;
@@ -1105,6 +1115,7 @@ public final class SportsApp implements PhoneApp {
       this.bag = false;
       this.menu = false;
       this.card = false;
+      this.mapped = false;
       this.fx.clear();
       this.stage.aimX = 0.0;
       this.stage.windup = 0.0;
@@ -1192,6 +1203,12 @@ public final class SportsApp implements PhoneApp {
          return;
       }
 
+      if (this.mapped && m instanceof Golf golf && !golf.over && golf.hole().ready() && this.tour <= 0.0) {
+         this.mapPage(g, os, golf);
+         return;
+      }
+
+      this.mapped = false;
       if (this.guide && m instanceof Tennis) {
          this.guide(g, os);
          return;
@@ -1547,6 +1564,19 @@ public final class SportsApp implements PhoneApp {
          lean(g, os.fonts.bold(18.0F), INK, "Hole " + (m.at + 1), x + 18.0F, y + 30.0F, -1);
          lean(g, os.fonts.semibold(15.0F), SOFT, "Par " + h.par, x + 124.0F, y + 29.0F, 1);
          this.hits.add(x, y, 136.0F, 46.0F, () -> this.card = true);
+         if (!pulling && h.ready()) {
+            // The hole itself, small: a tap makes it as large as the screen.
+            int mw = this.wide ? 116 : 104;
+            int mh = this.wide ? 150 : 158;
+            float mx = x + (this.wide ? 10.0F : 8.0F);
+            float my = y + 64.0F;
+            this.map.small(g, m, mx, my, mw, mh, false, this.now);
+            this.hits.add(mx - 8.0F, my - 8.0F, mw + 16.0F, mh + 16.0F, () -> {
+               this.letGo();
+               this.mapped = true;
+               this.touched = true;
+            });
+         }
       }
 
       if (m.phase == Golf.Phase.FLY || m.phase == Golf.Phase.REST) {
@@ -1582,6 +1612,14 @@ public final class SportsApp implements PhoneApp {
          return;
       }
 
+      float y = this.clubs(g, os, m);
+      if (!this.touched && !this.hints.shows()) {
+         loud(g, os.fonts.bold(22.0F), Color.WHITE, "Pull down. Stop just right: dead straight", this.vw * 0.5F, y - 24.0F, 0.95);
+      }
+   }
+
+   /** The strip with the club, and what can be changed about the stroke. Returns where it begins. */
+   private float clubs(Graphics2D g, PhoneOS os, Golf m) {
       // The club in the hand, how far it goes from here, and where the ball is met.
       Club c = m.club;
       Hole.Ground ground = m.ground(0);
@@ -1617,9 +1655,7 @@ public final class SportsApp implements PhoneApp {
          this.hits.add(bx - 42.0F, by - 42.0F, 84.0F, 84.0F, () -> m.strike = m.strike > 0.3 ? -0.8 : m.strike < -0.3 ? 0.0 : 0.8);
       }
 
-      if (!this.touched && !this.hints.shows()) {
-         loud(g, os.fonts.bold(22.0F), Color.WHITE, "Pull down. Stop just right: dead straight", this.vw * 0.5F, y - 24.0F, 0.95);
-      }
+      return y;
    }
 
    /** The hole from above and what one has to know about it, while the camera flies over it. */
@@ -1629,6 +1665,7 @@ public final class SportsApp implements PhoneApp {
       float in = Fx.out(t) * (float)out;
       this.hits.add(0.0F, 0.0F, this.vw, this.vh, () -> {
          this.card = false;
+      this.mapped = false;
          this.tour = 0.0;
          this.stage.tour = -1.0;
       });
@@ -1648,60 +1685,41 @@ public final class SportsApp implements PhoneApp {
       double v = m.wind();
       lean(g, os.fonts.bold(19.0F), INK, v > 0.05 ? String.format(Locale.ROOT, "Wind %.1f m/s", v) : "No wind", x + 77.0F, y + 217.0F, 0);
       if (h.ready()) {
-         this.map(g, m, h, (this.wide ? this.vw - 326.0F : 232.0F) + (1.0F - in) * 400.0F, this.wide ? 40.0F : 580.0F, this.wide ? 280 : 250, this.wide ? 420 : 400);
+         this.map.small(g, m, (this.wide ? this.vw - 326.0F : 232.0F) + (1.0F - in) * 400.0F, this.wide ? 40.0F : 580.0F, this.wide ? 280 : 250, this.wide ? 420 : 400, false, this.now);
       }
    }
 
-   private void map(Graphics2D g, Golf m, Hole h, float x, float y, int iw, int ih) {
-      double[] b = h.bounds();
-      double k = Math.min(ih / (b[3] - b[1]), iw / (b[2] - b[0]));
-      double midX = (b[0] + b[2]) * 0.5;
-      double low = (b[1] + b[3]) * 0.5 - ih * 0.5 / k;
-      if (this.mapHole != h || this.mapImage == null || this.mapImage.getWidth() != iw) {
-         this.mapHole = h;
-         this.mapImage = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_RGB);
-         for (int j = 0; j < ih; j++) {
-            for (int i = 0; i < iw; i++) {
-               this.mapImage.setRGB(i, j, h.paint((i - iw * 0.5) / k + midX, (ih - j) / k + low) & 0xFFFFFF);
-            }
-         }
+   /** The hole from above, over the whole screen: the wind, the club, and where a full swing with it goes. */
+   private void mapPage(Graphics2D g, PhoneOS os, Golf m) {
+      Hole h = m.hole();
+      boolean there = this.atlas.full(g, m, Math.round(this.vw), Math.round(this.vh), this.wide, this.now);
+      // The top a little darker, for what is written there.
+      g.setPaint(new java.awt.GradientPaint(0.0F, 0.0F, new Color(0x17, 0x20, 0x3A, 130), 0.0F, 150.0F, new Color(0x17, 0x20, 0x3A, 0)));
+      g.fill(new Rectangle2D.Float(0.0F, 0.0F, this.vw, 150.0F));
+      this.small(g, this.left, this.top, 0, () -> this.mapped = false);
+      strip(g, this.left + 70.0F, this.top, 190.0F, 46.0F, PAPER);
+      lean(g, os.fonts.bold(18.0F), INK, "Hole " + (m.at + 1), this.left + 88.0F, this.top + 30.0F, -1);
+      lean(g, os.fonts.bold(20.0F), new Color(0xC2452B), m.left(0) < 20.0 ? rolls(m.left(0)) : yards(m.left(0)), this.left + 246.0F, this.top + 30.0F, 1);
+      // The arrow points the way the wind goes on this map.
+      this.wind(g, os, this.wide ? m.windZ : m.windX, this.wide ? -m.windX : m.windZ, null);
+      if (!there || !m.mine()) {
+         return;
       }
 
-      Shape clip = g.getClip();
-      // Upright, so that no corner hides where a bent hole goes.
-      g.setColor(new Color(0x17, 0x20, 0x3A, 110));
-      g.fill(Ui.round(x - 3.0F, y - 2.0F, iw + 16.0F, ih + 16.0F, 22.0F));
-      g.setColor(PAPER);
-      g.fill(Ui.round(x - 8.0F, y - 8.0F, iw + 16.0F, ih + 16.0F, 22.0F));
-      g.clip(Ui.round(x, y, iw, ih, 15.0F));
-      g.drawImage(this.mapImage, Math.round(x), Math.round(y), null);
-      g.setColor(new Color(0x2C, 0x5F, 0x2C));
-      for (Hole.Tree t : h.trees) {
-         double tx = x + (t.x() - midX) * k + iw * 0.5;
-         double ty = y + ih - (t.z() - low) * k;
-         double r = Math.max(1.5, 2.0 * t.size() * k);
-         g.fill(new Ellipse2D.Double(tx - r, ty - r, r * 2.0, r * 2.0));
+      float y = this.clubs(g, os, m);
+      double[][] way = this.atlas.flown(m);
+      double[] end = way[way.length - 1];
+      double rest = Math.hypot(end[0] - h.cupX, end[1] - h.cupZ);
+      boolean putt = m.club == Club.PUTTER;
+      float cx = this.vw * 0.5F;
+      strip(g, cx - 190.0F, y - 62.0F, 380.0F, 46.0F, INK);
+      lean(g, os.fonts.semibold(17.0F), Color.WHITE, end[2] > 1.0 ? "Lost ball" : "Full swing", cx - 170.0F, y - 33.0F, -1);
+      double far = Math.hypot(end[0] - m.lie[0][0], end[1] - m.lie[0][1]);
+      lean(g, os.fonts.bold(19.0F), end[2] > 1.0 ? BAD : GOLD, putt ? rolls(far) : yards(far), cx + 40.0F, y - 32.0F, 1);
+      lean(g, os.fonts.semibold(17.0F), Color.WHITE, "\u2691 " + (rest < 20.0 ? rolls(rest) : yards(rest)), cx + 172.0F, y - 33.0F, 1);
+      if (this.drag != Drag.MAP) {
+         loud(g, os.fonts.bold(20.0F), Color.WHITE, "Drag on the map to aim", cx, y - 80.0F, 0.95);
       }
-
-      double bx = x + (m.lie[0][0] - midX) * k + iw * 0.5;
-      double by = y + ih - (m.lie[0][1] - low) * k;
-      double fx = x + (h.cupX - midX) * k + iw * 0.5;
-      double fy = y + ih - (h.cupZ - low) * k;
-      g.setColor(Color.WHITE);
-      g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      g.draw(new Line2D.Double(fx, fy, fx, fy - 22.0));
-      g.setColor(new Color(0xF2402E));
-      Path2D.Double p = new Path2D.Double();
-      p.moveTo(fx, fy - 23.0);
-      p.lineTo(fx + 15.0, fy - 17.0);
-      p.lineTo(fx, fy - 11.0);
-      p.closePath();
-      g.fill(p);
-      g.setColor(INK);
-      g.fill(new Ellipse2D.Double(bx - 7.0, by - 7.0, 14.0, 14.0));
-      g.setColor(Color.WHITE);
-      g.fill(new Ellipse2D.Double(bx - 5.0, by - 5.0, 10.0, 10.0));
-      g.setClip(clip);
    }
 
    private void arrow(Graphics2D g, float x, float y, int way) {
@@ -2102,6 +2120,10 @@ public final class SportsApp implements PhoneApp {
             a.grip();
          }
          case Karts k -> this.drag = Drag.WHEEL;
+         case Golf g when this.mapped -> {
+            this.drag = Drag.MAP;
+            this.aimAt(g, x, y);
+         }
          case Golf g when g.mine() -> {
             this.drag = Drag.TURN;
             this.before = g.aim;
@@ -2113,6 +2135,16 @@ public final class SportsApp implements PhoneApp {
                   m.tick(0.05);
                }
             }
+         }
+      }
+   }
+
+   /** The finger on the map: the ball goes where it points. */
+   private void aimAt(Match m, float x, float y) {
+      if (m instanceof Golf g && g.mine() && this.mapped) {
+         Double a = this.atlas.aim(g, x, y);
+         if (a != null) {
+            g.aim = a;
          }
       }
    }
@@ -2164,6 +2196,7 @@ public final class SportsApp implements PhoneApp {
                a.aim((x - this.lastX) * k, -(y - this.lastY) * k);
             }
          }
+         case MAP -> this.aimAt(m, x, y);
          case TURN, PULL -> {
             if (m instanceof Golf g && g.mine()) {
                float dx = x - this.pressX;

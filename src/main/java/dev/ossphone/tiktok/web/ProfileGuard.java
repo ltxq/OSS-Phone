@@ -80,6 +80,30 @@ final class ProfileGuard implements AutoCloseable {
 		}
 	}
 
+	/** Ends browsers that an earlier game left behind in this folder. False: another running game works with it. */
+	static boolean endLeftovers(Path dataDir) throws InterruptedException {
+		List<Path> profiles;
+		try (java.util.stream.Stream<Path> all = Files.list(dataDir)) {
+			profiles = all.filter(p -> p.getFileName().toString().startsWith("profile") && Files.isDirectory(p)).toList();
+		} catch (IOException e) {
+			return false;
+		}
+		if (profiles.isEmpty()) {
+			return free(dataDir);
+		}
+		for (Path profile : profiles) {
+			try (ProfileGuard guard = acquire(dataDir, profile)) {
+				if (guard == null) {
+					return false;
+				}
+				guard.evictLeftovers();
+			} catch (IOException e) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** The profile and browser that are used from now on; the browser may have an unusual name. */
 	void use(Path profile, Path executable) {
 		this.profile = profile;

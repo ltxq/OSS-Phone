@@ -283,10 +283,7 @@ final class HomeLayout {
          JsonObject k = new JsonObject();
          k.add("now", tree(now));
          k.add("themes", GSON.toJsonTree(themes));
-         Path f = file(name);
-         Path next = f.resolveSibling(name + ".json.new");
-         Files.writeString(next, GSON.toJson(k));
-         Files.move(next, f, StandardCopyOption.REPLACE_EXISTING);
+         dev.ossphone.SafeFile.write(file(name), GSON.toJson(k));
       } catch (IOException | RuntimeException | LinkageError e) {
          dev.ossphone.OssPhone.LOGGER.warn("Could not save {}.json", name);
       }

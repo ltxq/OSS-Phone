@@ -79,6 +79,11 @@ public final class WebEngine implements AutoCloseable {
 		return ProfileGuard.free(dataDir);
 	}
 
+	/** Ends what an earlier game left running in this folder. False: another running game works with it. */
+	public static boolean endLeftovers(Path dataDir) throws InterruptedException {
+		return ProfileGuard.endLeftovers(dataDir);
+	}
+
 	public WebEngine(WebEngineOptions options) {
 		this.options = options;
 		this.browserPath = options.browserPathOverride();

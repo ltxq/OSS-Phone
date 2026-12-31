@@ -43,6 +43,13 @@ public final class ClockApp implements PhoneApp {
    private static final Color GRAY_BG = new Color(51, 51, 53);
    private final Hits hits = new Hits();
    private int tab = 2;
+   private static volatile boolean wantTimers;
+
+   /** It opens with the timers the next time. */
+   public static void openTimers() {
+      wantTimers = true;
+   }
+
    // Stopwatch.
    private long swStart;
    private long swElapsed;
@@ -596,6 +603,11 @@ public final class ClockApp implements PhoneApp {
    @Override
    public void opened(PhoneOS os) {
       Reminders.hush();
+      if (wantTimers) {
+         wantTimers = false;
+         this.tab = 3;
+         this.adding = false;
+      }
    }
 
    @Override

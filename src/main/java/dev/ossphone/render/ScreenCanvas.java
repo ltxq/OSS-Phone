@@ -69,6 +69,9 @@ public final class ScreenCanvas {
       this.glimpse = to;
    }
 
+   /** Nanoseconds between two pictures of a fast monitor, or 0: slower ones get more than they show, so that each is up as long as the others. */
+   private volatile long monitor;
+   private long monitorAt;
    /** Nanoseconds that drawing takes, about. */
    private double cost;
 
@@ -139,6 +142,12 @@ public final class ScreenCanvas {
       this.lastWanted = System.nanoTime();
       if (screenPixels > 0.0F) {
          this.wantedScale = pickScale(screenPixels / PhoneOS.H);
+      }
+
+      if (this.lastWanted - this.monitorAt > 2_000_000_000L) {
+         this.monitorAt = this.lastWanted;
+         int hertz = dev.ossphone.mc.Mc.hertz();
+         this.monitor = hertz >= 100 ? 1_000_000_000L / hertz : 0L;
       }
 
       this.startWorker();
@@ -289,7 +298,12 @@ public final class ScreenCanvas {
          }
 
          Watcher eye = this.watcher;
-         long every = this.os != null && this.os.moving() ? VIDEO_NANOS : FRAME_NANOS;
+         long every = FRAME_NANOS;
+         if (this.os != null && this.os.moving()) {
+            // Never more than the monitor shows, and with time left between them: each one costs the game something, too.
+            every = Math.min(FRAME_NANOS, Math.max(Math.max(VIDEO_NANOS, this.monitor), (long)(this.cost * 1.6)));
+         }
+
          if (eye != null && eye.on()) {
             // As often as the real phone shows a picture, if drawing leaves room for that.
             long theirs = 1_000_000_000L / Math.max(30, eye.rate());

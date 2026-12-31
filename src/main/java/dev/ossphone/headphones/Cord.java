@@ -55,6 +55,8 @@ public final class Cord {
       public final Matrix4f[] part = new Matrix4f[7];
       /** Left ear, right ear, plug. */
       public final double[] ends = new double[9];
+      /** Which way the cord leaves the plug, or nothing while it is in the pocket. */
+      public final Vector3f out = new Vector3f();
       public final Vector3f down = new Vector3f(0.0F, -1.0F, 0.0F);
       public boolean clip;
       public boolean solid = true;
@@ -172,11 +174,27 @@ public final class Cord {
          this.inv[CHAIN[1][5]] = 0.6;
       }
 
+      this.leave();
       for (int k = 0; k < 240; k++) {
          this.step(STEP);
       }
 
       this.ready = true;
+   }
+
+   /** The first piece behind the plug points the way the plug does: from there the cord turns in a bow and has no kink. */
+   private void leave() {
+      Vector3f out = this.room.out;
+      boolean held = out.lengthSquared() > 0.5F;
+      this.inv[N - 2] = held ? 0.0 : 1.0;
+      if (held) {
+         double l = this.chain(2) / (NS - 1);
+         for (int q = 0; q < 3; q++) {
+            int o = (N - 2) * 3 + q;
+            this.old[o] = this.pt[o];
+            this.pt[o] = this.pt[(N - 1) * 3 + q] + out.get(q) * l;
+         }
+      }
    }
 
    private void way(int[] c, double[] a, int ao, double[] b, int bo, double x, double y, double z) {
@@ -246,6 +264,8 @@ public final class Cord {
                this.pt[o + q] = this.ends[e * 3 + q] + (r.ends[e * 3 + q] - this.ends[e * 3 + q]) * k / n;
             }
          }
+
+         this.leave();
 
          this.step(h);
       }

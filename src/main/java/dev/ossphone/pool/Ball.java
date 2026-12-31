@@ -15,6 +15,8 @@ public final class Ball {
    public boolean out;
    /** The pocket it fell into, and how far it has sunk (0 to 1). */
    double[] hole;
+   /** The pocket whose mouth it is in without having dropped. */
+   double[] jaws;
    public double gone;
    /** Which way up it lies (a quaternion), only for its picture. */
    double[] lie;
@@ -45,6 +47,7 @@ public final class Ball {
    }
 
    void stop() {
+      this.jaws = null;
       this.vx = this.vy = this.wx = this.wy = this.wz = 0.0;
       this.on = false;
    }

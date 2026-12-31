@@ -77,8 +77,9 @@ public final class Stage extends Wildlife {
 
    private double manAtX;
    private double manAtZ = -8.0;
-   private double manTurn = Math.PI;
    private double manRun;
+   private double manSpeed;
+   private double manFace = Math.PI;
    private boolean landed;
 
    /** The island can be shown. */
@@ -216,19 +217,30 @@ public final class Stage extends Wildlife {
          d = 13.0;
       }
 
-      boolean runs = d > 0.1;
-      if (runs) {
-         double go = Math.min(d, 9.0 * dt);
+      // Gets going, runs, and slows down before being there.
+      double fast = d > 0.02 ? Math.min(9.0, 0.7 + 3.4 * d) : 0.0;
+      this.manSpeed += Math.max(-60.0 * dt, Math.min(20.0 * dt, fast - this.manSpeed));
+      double how = 0.5 + 0.5 * smooth((this.manSpeed - 1.6) / 4.0);
+      if (d > 0.02) {
+         double go = Math.min(d, this.manSpeed * dt);
          this.manAtX += dx / d * go;
          this.manAtZ += dz / d * go;
-         this.manRun += dt * 12.0;
-         this.manTurn = Math.atan2(dx, dz);
+         this.manRun += go / Poses.cycle(how) * Math.PI * 2.0;
       }
+
+      double runs = smooth(this.manSpeed / 1.5);
+      double want = d > 0.35 ? Math.atan2(dx, dz) : Math.PI + (at == null ? 0.0 : 0.12);
+      double bend = Math.IEEEremainder(want - this.manFace, Math.PI * 2.0) * (1.0 - Math.exp(-dt * 9.0));
+      this.manFace += bend;
 
       this.sky(0x4BA3F5, 0xBFE6FA, 230.0, 640.0);
       this.land(land.land(), 640.0, 1.0, now);
       for (double[] t : land.trees) {
          this.tree(t[0], land.height(t[0], t[1]), t[1], t[2], (int)t[3]);
+      }
+
+      for (double[] t : land.small) {
+         this.small(t[0], land.height(t[0], t[1]), t[1], t[2], (int)t[3]);
       }
 
       this.square();
@@ -240,11 +252,15 @@ public final class Stage extends Wildlife {
       this.around();
       double y = land.height(this.manAtX, this.manAtZ);
       this.shadow(this.manAtX, y + 0.03, this.manAtZ, 0.42, 0.42, 0.62);
-      Pose p = runs ? stride(this.manRun, 1.0).set(Pose.TURN, this.manTurn) : rest(now, 0).set(Pose.TURN, Math.PI + (at == null ? 0.0 : 0.12));
-      if (!runs && at != null) {
+      Pose p = Poses.rest(now, 0);
+      if (at != null) {
          // Ready for it.
          p.set(Pose.ARM_L, 0.0).set(Pose.ELBOW_L, -0.2).set(Pose.OUT_L, 0.12);
       }
+
+      p = p.towards(Poses.stride(this.manRun, how), runs);
+      Poses.add(p, Pose.BANK, -runs * Math.max(-0.2, Math.min(0.2, bend / Math.max(dt, 0.004) * 0.05)));
+      Poses.add(p, Pose.TURN, this.manFace);
 
       this.man(0, this.manAtX, y, this.manAtZ, p);
       if (at != null) {
@@ -401,7 +417,7 @@ public final class Stage extends Wildlife {
       for (int s = -1; s <= 1; s += 2) {
          double px = x + Math.sin(this.now * 0.4 + s * 0.25) * 3.0 + 0.7;
          this.shadow(px, y + 0.05, z + s * 12.6, 0.5, 0.45, 0.6);
-         this.man(s < 0 ? 4 : 7, px, y, z + s * 12.6, stride(this.now * 7.0, 0.5).set(Pose.TURN, s < 0 ? 0.0 : Math.PI));
+         this.man(s < 0 ? 4 : 7, px, y, z + s * 12.6, Poses.add(Poses.stride(this.now * 7.0, 0.5), Pose.TURN, s < 0 ? 0.0 : Math.PI));
          this.racket(this.hand(0, 0.0, 0.0, 0.0), this.hand(0, 0.0, -10.0, 3.5), 1.0);
       }
    }
@@ -451,7 +467,7 @@ public final class Stage extends Wildlife {
       for (int i = 0; i < 4; i++) {
          double u = (this.now + i * 1.3) % 5.0;
          double ax = x - 7.2 + i * 4.8;
-         this.archer(3 + i, ax, z - 14.5, y, u < 1.2 ? smooth(u / 1.2) : u < 2.6 ? 1.0 : 0.0, u < 2.6);
+         this.archer(3 + i, ax, z - 14.5, y, u > 4.0 ? 0.0 : u < 1.2 ? smooth(u / 1.2) : u < 2.6 ? 1.0 : 0.0, u < 2.6, u - 2.6);
       }
 
       for (int s = -1; s <= 1; s += 2) {
@@ -464,12 +480,12 @@ public final class Stage extends Wildlife {
       }
    }
 
-   private void archer(int skin, double x, double z, double y, double d, boolean nocked) {
+   private void archer(int skin, double x, double z, double y, double d, boolean nocked, double gone) {
       if (this.hidden(x, y + 1.0, z, 2.0)) {
          return;
       }
 
-      Pose p = new Pose().set(Pose.TURN, Math.PI / 2.0).set(Pose.LOOK, -1.35).set(Pose.OUT_L, 1.56).set(Pose.OUT_R, 1.5).set(Pose.ELBOW_R, lerp(-0.7, -2.45, d)).set(Pose.LEG_L, -0.14).set(Pose.LEG_R, 0.14);
+      Pose p = Poses.archer(this.now, x, d, 1.0, gone);
       this.shadow(x, y + 0.03, z, 0.45, 0.45, 0.62);
       this.man(skin, x, y, z, p);
       double[] grip = this.hand(1, 0.0, -0.5, 0.0);
@@ -563,19 +579,104 @@ public final class Stage extends Wildlife {
       }
    }
 
+   private static final double[][] TALKS = {{7.3, 4.6, 0.7}, {-6.9, 5.2, 2.2}, {-3.2, -8.6, 1.2}};
+
+   /** What grows and lies about on the island: 0 to 2 bushes, 3 rocks. */
+   private void small(double x, double y, double z, double s, int kind) {
+      if (this.hidden(x, y + 0.5 * s, z, 1.4 * s)) {
+         return;
+      }
+
+      double away = Math.hypot(x - this.eyeX, z - this.eyeZ) * 290.0 / this.focal;
+      double turn = x * 1.7 + z * 2.3;
+      int sides = away < 40.0 ? 8 : 5;
+      if (away < 60.0) {
+         this.shadow(x + 0.15 * s, y + 0.03, z, 1.05 * s, 0.95 * s, 0.76);
+      }
+
+      if (kind == 3) {
+         double tx = Math.sin(turn) * 0.22;
+         double tz = Math.cos(turn) * 0.22;
+         this.lathe(ROCK, new double[]{-0.25 * s, 0.22 * s, 0.56 * s, 0.7 * s}, new double[]{0.8 * s, 0.86 * s, 0.5 * s, 0.05 * s}, sides < 8 ? 5 : 6, x, y, z, tx, 1.0, tz, turn, 1.0);
+         if (away < 60.0) {
+            this.lathe(ROCK, new double[]{-0.1 * s, 0.14 * s, 0.32 * s, 0.38 * s}, new double[]{0.4 * s, 0.42 * s, 0.24 * s, 0.03 * s}, 5, x + Math.cos(turn) * 0.95 * s, y, z + Math.sin(turn) * 0.95 * s, -tz, 1.0, tx, turn * 2.0, 0.97);
+         }
+
+         return;
+      }
+
+      double sway = 0.05 * Math.sin(this.now * 1.7 + turn) * s;
+      this.lathe(BUSH[kind], new double[]{-0.1 * s, 0.3 * s, 0.75 * s, 1.0 * s}, new double[]{0.75 * s, 1.0 * s, 0.72 * s, 0.06 * s}, sides, x, y, z, sway, 1.0, 0.0, turn, 1.0);
+      if (away < 70.0) {
+         double q = 0.68 * s;
+         this.lathe(BUSH[kind], new double[]{-0.1 * q, 0.3 * q, 0.75 * q, 1.0 * q}, new double[]{0.75 * q, 1.0 * q, 0.72 * q, 0.06 * q}, sides, x + Math.cos(turn) * 0.85 * s, y, z + Math.sin(turn) * 0.85 * s, sway, 1.0, 0.0, turn, 0.96);
+      }
+
+      if (kind > 0 && away < 45.0) {
+         for (int i = 0; i < 9; i++) {
+            double a = turn + i * 2.4;
+            double h = 0.32 + i * 0.07;
+            double r = Math.sqrt(Math.max(0.0, 1.02 - h * h)) * s;
+            this.dot(kind == 1 ? "#FF86B0" : "#FFE27A", 1.05, x + Math.sin(a) * r, y + h * s, z + Math.cos(a) * r, 0.085 * s);
+         }
+      }
+   }
+
+   private static final String[] ROCK = {"#8D929A", "#A9AEB5", "#C2C6CB"};
+   private static final String[][] BUSH = {{"#3F8F36", "#4FA641", "#63BC4E"}, {"#3B8740", "#4A9C4B", "#5CB058"}, {"#5A9A34", "#6DB03F", "#83C450"}};
+
    private void around() {
       Island land = Island.HERE;
-      for (int i = 0; i < 14; i++) {
-         double t = (this.now * (0.028 + i % 3 * 0.006) + i * 0.137) % 2.0;
-         boolean back = t > 1.0;
-         double[] p = Island.on(i % 5, back ? 2.0 - t : t);
-         double side = back ? 0.8 : -0.8;
+      for (int i = 0; i < 13; i++) {
+         // There, a while at the end, turning round, and back. Two of them run.
+         boolean quick = i % 6 == 5;
+         double how = quick ? 0.86 : 0.5 + i * 7 % 5 * 0.03;
+         double v = quick ? 3.3 : 1.15 + i * 5 % 4 * 0.13;
+         double first = 5.2 + i % 3 * 0.8;
+         double way = Island.length(i % 5) - first - i % 4 * 1.7;
+         double stop = 3.0 + i * 3 % 4;
+         double half = way / v + stop;
+         double t = (this.now + i * 17.3) % (half * 2.0);
+         boolean back = t > half;
+         double u = back ? t - half : t;
+         double gone = Math.min(way, u * v);
+         // Slower at both ends.
+         double soft = Math.min(way * 0.5, 0.9);
+         double e = Math.min(gone, way - gone);
+         double at = e < soft ? (gone < way * 0.5 ? smooth(e / soft * 0.5) * 2.0 * soft : way - smooth(e / soft * 0.5) * 2.0 * soft) : gone;
+         double turn = smooth((u - way / v - stop + 1.5) / 1.3);
+         double along = first + (back ? way - at : at);
+         double[] p = Island.on(i % 5, along);
+         double[] next = Island.on(i % 5, along + (back ? -1.4 : 1.4));
+         double side = lerp(-0.75, 0.75, back ? 1.0 - turn : turn) + 0.22 * Math.sin(along * 0.4 + i * 2.0);
          double x = p[0] + Math.cos(p[2]) * side;
          double z = p[1] - Math.sin(p[2]) * side;
          double y = land.height(x, z);
-         if (!this.hidden(x, y + 1.0, z, 2.0)) {
-            this.shadow(x, y + 0.03, z, 0.42, 0.42, 0.62);
-            this.man(1 + i % 9, x, y, z, stride(this.now * 6.5 + i, 0.6).set(Pose.TURN, p[2] + (back ? Math.PI : 0.0)));
+         if (this.hidden(x, y + 1.0, z, 2.0)) {
+            continue;
+         }
+
+         this.shadow(x, y + 0.03, z, 0.42, 0.42, 0.62);
+         double walks = smooth(e / 0.5);
+         double bend = Math.IEEEremainder(next[2] - p[2], Math.PI * 2.0) * (back ? -1.0 : 1.0);
+         Pose q = Poses.rest(this.now, i + 1).towards(Poses.stride((at / Poses.cycle(how) + i * 0.31) * Math.PI * 2.0, how), walks);
+         Poses.add(q, Pose.TURN, p[2] + (back ? Math.PI : 0.0) + turn * Math.PI);
+         Poses.add(q, Pose.BANK, bend * (quick ? -0.35 : -0.12) * walks);
+         Poses.add(q, Pose.LOOK, bend * 0.6 * walks);
+         this.man(1 + i % 9, x, y, z, q);
+      }
+
+      for (int i = 0; i < 3; i++) {
+         // Some just stand and talk.
+         double a = TALKS[i][2];
+         for (int s = -1; s <= 1; s += 2) {
+            double x = TALKS[i][0] + Math.sin(a) * 0.62 * s;
+            double z = TALKS[i][1] + Math.cos(a) * 0.62 * s;
+            double y = land.height(x, z);
+            if (!this.hidden(x, y + 1.0, z, 2.0)) {
+               this.shadow(x, y + 0.03, z, 0.42, 0.42, 0.62);
+               this.man(1 + (i * 2 + (s < 0 ? 0 : 1) + 3) % 9, x, y, z, Poses.add(Poses.talk(this.now, i, s < 0), Pose.TURN, a + (s < 0 ? 0.12 : Math.PI - 0.1)));
+            }
          }
       }
 
@@ -647,7 +748,7 @@ public final class Stage extends Wildlife {
 
       // Somebody to see how long they are.
       this.shadow(x - 0.62, 0.012, 0.35, 0.4, 0.4, 0.62);
-      this.man(0, x - 0.62, 0.0, 0.35, idle(now).set(Pose.TURN, Math.PI - 0.35));
+      this.man(0, x - 0.62, 0.0, 0.35, Poses.add(Poses.idle(now, 0), Pose.TURN, Math.PI - 0.35));
    }
 
    /** A club standing on its head: the shaft, and a head with its true loft. The face looks to where {@code turn} says. */
@@ -854,13 +955,15 @@ public final class Stage extends Wildlife {
       Pose p;
       if (roll) {
          double f = b.phase == Bowling.Phase.ROLL ? b.t : 9.0;
-         double k = 1.0 - Math.pow(1.0 - Math.min(1.0, f / 0.22), 2.0);
+         double k = Poses.out(f / 0.2);
          x = this.threw[slot];
-         z = lerp(-1.3, -0.62, k);
+         // The foot slides on while the arm is already up.
+         z = lerp(-1.3, -0.62, Poses.out(f / 0.5));
+         double over = Math.sin(Math.PI * Math.min(1.0, Math.max(0.0, (f - 0.14) / 0.5)));
          double back = smooth((f - 0.9) / 0.5);
-         Pose end = new Pose().set(Pose.HIPS, 9.2).set(Pose.LEAN, 0.62).set(Pose.HEAD, -0.5).set(Pose.ARM_R, lerp(1.1, -2.2, k)).set(Pose.ELBOW_R, -0.25 * k).set(Pose.OUT_R, 0.05).set(Pose.ARM_L, 0.5).set(Pose.OUT_L, 1.0)
+         Pose end = new Pose().set(Pose.HIPS, 9.2).set(Pose.LEAN, 0.62).set(Pose.HEAD, -0.5).set(Pose.ARM_R, lerp(1.1, -2.2, k) - 0.4 * over).set(Pose.ELBOW_R, -0.25 * k - 0.5 * over).set(Pose.TWIST, lerp(0.3, -0.28, Poses.out(f / 0.15))).set(Pose.LOOK, lerp(-0.3, 0.25, Poses.out(f / 0.25))).set(Pose.OUT_R, 0.05).set(Pose.ARM_L, 0.5).set(Pose.OUT_L, 1.0)
             .set(Pose.LEG_L, -0.95).set(Pose.KNEE_L, 1.05).set(Pose.LEG_R, 0.75).set(Pose.KNEE_R, 0.45);
-         p = end.towards(b.fell() >= 8 && b.phase == Bowling.Phase.SWEEP ? joy(this.now, slot) : idle(this.now), back);
+         p = end.towards(b.phase != Bowling.Phase.SWEEP ? Poses.idle(this.now, slot) : b.fell() >= 8 ? Poses.joy(b.t - 0.1, slot + b.fell()) : b.fell() <= 3 ? Poses.sad(b.t, slot + b.fell()) : Poses.idle(this.now, slot), b.phase == Bowling.Phase.SWEEP ? smooth(b.t / 0.35) * Math.max(back, 0.0) : back);
          if (this.eyeZ > z - 1.0) {
             return;
          }
@@ -874,10 +977,15 @@ public final class Stage extends Wildlife {
          double breath = Math.sin(this.now * 2.0) * 0.03;
          Pose hold = new Pose().set(Pose.ARM_R, -0.75 + breath).set(Pose.ELBOW_R, -1.05).set(Pose.OUT_R, -0.12).set(Pose.ARM_L, -0.8 + breath).set(Pose.ELBOW_L, -1.1).set(Pose.OUT_L, -0.35).set(Pose.LEAN, 0.06);
          Pose back = new Pose().set(Pose.HIPS, 10.8).set(Pose.LEAN, 0.42).set(Pose.HEAD, -0.35).set(Pose.ARM_R, 1.15).set(Pose.OUT_R, 0.08).set(Pose.ARM_L, -0.5).set(Pose.OUT_L, 0.7).set(Pose.LEG_L, -0.6).set(Pose.KNEE_L, 0.8).set(Pose.LEG_R, 0.35).set(Pose.KNEE_R, 0.35);
+         back.set(Pose.TWIST, 0.3).set(Pose.LOOK, -0.3);
          p = hold.towards(back, k);
          if (come < 1.0) {
-            double step = Math.sin(b.t * 9.5) * 0.55 * Math.min(1.0, (1.0 - come) * 5.0);
-            p.set(Pose.LEG_R, step).set(Pose.LEG_L, -step);
+            // Three steps, and the ball rocks with them.
+            Pose walk = Poses.stride((come * 1.9 / Poses.cycle(0.5) + 0.25) * Math.PI * 2.0, 0.5);
+            double w = smooth(b.t / 0.15) * smooth((1.0 - come) * 6.0);
+            for (int i : new int[]{Pose.HIPS, Pose.LEG_R, Pose.LEG_L, Pose.KNEE_R, Pose.KNEE_L, Pose.TURN, Pose.TWIST, Pose.LOOK}) {
+               p.v[i] += (float)((walk.v[i] * (i == Pose.TWIST ? 0.4 : 1.0) - p.v[i]) * w);
+            }
          }
       }
 
@@ -916,51 +1024,7 @@ public final class Stage extends Wildlife {
    /** Someone whose turn it is not. */
    private void waits(int skin, double x, double y, double z, double turn, int seed) {
       this.shadow(x, y + 0.02, z, 0.42, 0.42, 0.62);
-      this.man(skin, x, y, z, rest(this.now, seed).set(Pose.TURN, turn));
-   }
-
-   /** Standing about: looks around, stretches, warms up. */
-   static Pose rest(double now, int seed) {
-      double t = now + seed * 7.3;
-      Pose still = idle(now + seed);
-      double k = t % 5.2 / 5.2;
-      double in = smooth(k / 0.14) * (1.0 - smooth((k - 0.8) / 0.18));
-      double w = Math.sin(t * 2.6);
-      Pose p = new Pose();
-      switch (Math.floorMod((int)(t / 5.2), 7)) {
-         // Arms up, and over to the side.
-         case 0 -> p.set(Pose.ARM_R, -2.95).set(Pose.ARM_L, -2.95).set(Pose.OUT_R, -0.2).set(Pose.OUT_L, -0.2).set(Pose.BANK, w * 0.16).set(Pose.HEAD, -0.25);
-         // Hands on the hips, turning.
-         case 1 -> p.set(Pose.ARM_R, 0.35).set(Pose.ARM_L, 0.35).set(Pose.OUT_R, 0.75).set(Pose.OUT_L, 0.75).set(Pose.ELBOW_R, -1.7).set(Pose.ELBOW_L, -1.7).set(Pose.TWIST, w * 0.6).set(Pose.LOOK, -w * 0.2);
-         // Down to the toes.
-         case 2 -> p.set(Pose.LEAN, 1.25 + w * 0.14).set(Pose.ARM_R, -1.55).set(Pose.ARM_L, -1.55).set(Pose.HEAD, 0.3);
-         // Looks around.
-         case 3 -> p.set(Pose.LOOK, Math.sin(t * 1.5) * 0.9).set(Pose.HEAD, -0.05).set(Pose.TWIST, Math.sin(t * 1.5) * 0.15);
-         // An arm across the chest.
-         case 4 -> p.set(Pose.ARM_R, -1.5).set(Pose.OUT_R, -0.85).set(Pose.ARM_L, -1.3).set(Pose.ELBOW_L, -1.6).set(Pose.OUT_L, -0.2).set(Pose.TWIST, 0.2 + w * 0.08);
-         // Runs on the spot.
-         case 5 -> {
-            double s = Math.sin(t * 11.0);
-            p.set(Pose.HIPS, 12.0 + Math.abs(s) * 0.7).set(Pose.LEG_R, -0.5 * Math.max(0.0, s) - 0.05).set(Pose.KNEE_R, Math.max(0.0, s) * 1.3).set(Pose.LEG_L, -0.5 * Math.max(0.0, -s) - 0.05).set(Pose.KNEE_L, Math.max(0.0, -s) * 1.3)
-               .set(Pose.ARM_R, 0.5 * s).set(Pose.ARM_L, -0.5 * s).set(Pose.ELBOW_R, -1.5).set(Pose.ELBOW_L, -1.5).set(Pose.LEAN, 0.06);
-         }
-         // Circles with the shoulders.
-         default -> p.set(Pose.ARM_R, -t * 5.0 % (Math.PI * 2.0)).set(Pose.ARM_L, -t * 5.0 % (Math.PI * 2.0)).set(Pose.OUT_R, 0.15).set(Pose.OUT_L, 0.15);
-      }
-
-      return still.towards(p, in);
-   }
-
-   private static Pose joy(double now, int seed) {
-      double j = Math.abs(Math.sin(now * 6.0 + seed));
-      return new Pose().set(Pose.HIPS, 11.5 + j * 2.6).set(Pose.ARM_R, -2.7 - j * 0.3).set(Pose.ARM_L, -2.7 - j * 0.3).set(Pose.OUT_R, 0.3).set(Pose.OUT_L, 0.3).set(Pose.KNEE_R, 0.5 * (1.0 - j)).set(Pose.KNEE_L, 0.5 * (1.0 - j)).set(Pose.HEAD, -0.2);
-   }
-
-   /** Walking or running; {@code how}: 0.5 to 1. */
-   private static Pose stride(double t, double how) {
-      double s = Math.sin(t);
-      return new Pose().set(Pose.HIPS, 11.6 + Math.abs(s) * 0.6 * how).set(Pose.LEAN, 0.16 * how).set(Pose.LEG_R, -s * 0.9 * how).set(Pose.LEG_L, s * 0.9 * how).set(Pose.KNEE_R, Math.max(0.0, s) * how + 0.05).set(Pose.KNEE_L, Math.max(0.0, -s) * how + 0.05)
-         .set(Pose.ARM_R, s * 0.8 * how).set(Pose.ARM_L, -s * 0.8 * how).set(Pose.ELBOW_R, -1.1 * how).set(Pose.ELBOW_L, -1.1 * how);
+      this.man(skin, x, y, z, Poses.add(Poses.rest(this.now, seed), Pose.TURN, turn));
    }
 
    private void pin(double x, double y, double z, double ax, double ay, double az, int sides, double light) {
@@ -1170,7 +1234,7 @@ public final class Stage extends Wildlife {
       if (this.eyeZ < -0.8) {
          double d = a.phase == Archery.Phase.AIM ? smooth(a.drawn) : 0.0;
          double up = Math.max(d, a.phase == Archery.Phase.AIM ? 0.0 : 1.0);
-         this.archer(this.skin(a, a.turn()), 0.0, d, up, a.phase == Archery.Phase.AIM);
+         this.archer(this.skin(a, a.turn()), 0.0, d, up, a.phase == Archery.Phase.AIM, a.phase == Archery.Phase.FLY ? a.t : a.phase == Archery.Phase.AIM ? -1.0 : 9.0);
          if (a.players() == 2) {
             this.waits(this.skin(a, 1 - a.turn()), 2.3, 0.0, 0.5, -2.5, 1 - a.turn());
          }
@@ -1182,7 +1246,7 @@ public final class Stage extends Wildlife {
          int shot = (int)((this.now + 2.4 + i * 1.7) / 7.0);
          double x = i * 3.9;
          if (this.eyeZ < 0.5) {
-            this.archer(i < 0 ? 4 : 7, x, u < 1.2 ? smooth(u / 1.2) : u < 2.6 ? 1.0 : 0.0, 1.0, u < 2.6 || u > 5.0);
+            this.archer(i < 0 ? 4 : 7, x, u < 1.2 ? smooth(u / 1.2) : u < 2.6 ? 1.0 : 0.0, 1.0, u < 2.6 || u > 5.0, u > 5.0 ? 9.0 : u - 2.6);
          }
 
          for (int n = 0; n <= shot % 6; n++) {
@@ -1200,10 +1264,8 @@ public final class Stage extends Wildlife {
       this.clouds(46.0, this.now);
    }
 
-   private void archer(int skin, double x, double d, double up, boolean nocked) {
-      double breath = Math.sin(this.now * 2.0 + x) * 0.02;
-      Pose p = new Pose().set(Pose.TURN, Math.PI / 2.0).set(Pose.LOOK, -1.35).set(Pose.OUT_L, lerp(0.55, 1.56, up) + breath).set(Pose.ELBOW_L, -0.06).set(Pose.OUT_R, lerp(0.3, 1.5, up)).set(Pose.ELBOW_R, lerp(-0.7, -2.45, d))
-         .set(Pose.LEG_L, -0.14).set(Pose.LEG_R, 0.14).set(Pose.BANK, 0.0);
+   private void archer(int skin, double x, double d, double up, boolean nocked, double gone) {
+      Pose p = Poses.archer(this.now, x, d, up, gone);
       this.shadow(x, 0.012, 0.0, 0.45, 0.45, 0.62);
       this.man(skin, x, 0.0, 0.0, p);
       double[] grip = this.hand(1, 0.0, -0.5, 0.0);
@@ -1698,39 +1760,66 @@ public final class Stage extends Wildlife {
 
    public static final double WALK = 1.7;
 
+   private double clubLong = 1.0;
+
    private void golfer(Golf g, int who, double lx, double ly, double lz) {
       boolean putt = g.club == Club.PUTTER;
       double k = g.pull;
       double f = 0.0;
+      double most = putt ? 0.35 : 1.0;
+      // Down again the hips begin, then come the shoulders, the arms, and last the wrists with the club; so also after the ball.
+      double hip = k;
+      double chest = k;
+      double wrist = k;
+      double hipOn = 0.0;
+      double chestOn = 0.0;
+      double free = 0.0;
+      double squat = 0.0;
       if (g.phase == Golf.Phase.SWING) {
          double u = Math.min(1.0, g.t / (Golf.SWING * 0.55));
+         hip = g.pull * (1.0 - smooth(u * 1.7));
+         chest = g.pull * (1.0 - smooth(u * 1.25));
          k = g.pull * (1.0 - u * u);
+         wrist = g.pull * (1.0 - u * u * u * u);
+         hipOn = g.pull * 0.4 * smooth((u - 0.35) / 0.65);
+         squat = Math.sin(Math.PI * u) * g.pull;
       } else if (g.phase == Golf.Phase.FLY) {
-         k = 0.0;
-         f = 1.0 - Math.pow(1.0 - Math.min(1.0, g.t / 0.4), 2.0);
-         f *= 0.25 + 0.75 * g.pull;
+         hip = chest = k = wrist = 0.0;
+         double far = 0.25 + 0.75 * g.pull;
+         // At the end a little too far, and the club sinks again.
+         double ease = 1.0 - 0.22 * smooth((g.t - 0.6) / 0.8);
+         hipOn = lerp(0.4 * g.pull, far, Poses.out(g.t / 0.3));
+         chestOn = far * Poses.out(g.t / 0.38) * (0.5 + 0.5 * ease);
+         f = far * Poses.out(g.t / 0.5) * ease * most;
+         free = smooth((g.t - 0.12) / 0.35);
       }
 
-      double most = putt ? 0.35 : 1.0;
       k *= most;
-      f *= most;
+      wrist *= most;
       double sin = Math.sin(g.aim);
       double cos = Math.cos(g.aim);
       double stand = 0.5 + g.club.length * 0.3;
       double x = lx - cos * stand;
       double z = lz + sin * stand;
-      double twist = 1.35 * k - 1.55 * f;
-      double lift = 0.95 * k + 1.15 * f;
-      Pose p = new Pose().set(Pose.HIPS, 11.4).set(Pose.TURN, g.aim + Math.PI / 2.0).set(Pose.LEAN, 0.42 - 0.3 * f).set(Pose.TWIST, twist).set(Pose.HEAD, 0.3 * (1.0 - f)).set(Pose.LOOK, -twist * 0.85 - f * 0.4)
-         .set(Pose.ARM_R, -0.72 - lift).set(Pose.ARM_L, -0.72 - lift).set(Pose.OUT_R, -0.36).set(Pose.OUT_L, -0.36).set(Pose.ELBOW_R, -0.1 - 0.7 * k).set(Pose.ELBOW_L, -0.1 - 0.7 * f)
-         .set(Pose.KNEE_R, 0.2).set(Pose.KNEE_L, 0.2).set(Pose.LEG_R, -0.12).set(Pose.LEG_L, -0.12);
+      double legs = putt ? 0.0 : 1.0;
+      double turned = legs * (0.3 * hip - 0.5 * hipOn);
+      double twist = most * (1.35 * chest - 1.55 * chestOn);
+      double calm = g.phase == Golf.Phase.AIM ? Math.sin(this.now * 1.8) * (1.0 - Math.min(1.0, g.pull * 3.0)) : 0.0;
+      Pose p = new Pose().set(Pose.HIPS, 11.4 + 0.08 * calm - 0.7 * squat * legs + 0.3 * chestOn * legs).set(Pose.TURN, g.aim + Math.PI / 2.0 + turned).set(Pose.LEAN, 0.42 + 0.01 * calm - 0.3 * chestOn * most).set(Pose.TWIST, twist - turned).set(Pose.HEAD, lerp(0.3, -0.1 * legs, free)).set(Pose.LOOK, -twist * 0.88 * (1.0 - free * 0.9))
+         .set(Pose.KNEE_R, 0.2 + legs * (0.35 * squat + 0.75 * hipOn)).set(Pose.KNEE_L, 0.2 + legs * (0.22 * hip + 0.35 * squat)).set(Pose.LEG_R, -0.12 + legs * (0.12 * hipOn - 0.17 * squat)).set(Pose.LEG_L, -0.12 - legs * (0.1 * hip + 0.17 * squat));
+      // Both hands stay on the club: up beside the right shoulder, and at the end beside the left one.
+      double gx = lerp(lerp(0.0, 3.2, k), -3.8, f);
+      double gy = lerp(lerp(-5.6, 1.8, k), 2.6, f);
+      double gz = lerp(4.9, 5.6, Math.max(k, f)) + 1.2 * Math.sin(Math.PI * Math.max(k, f));
+      Poses.reach(p, true, gx, gy, gz);
+      Poses.reach(p, false, gx, gy, gz);
       if (g.phase == Golf.Phase.AIM && g.t < WALK && g.pull <= 0.0) {
          // Comes to the ball.
          double u = g.t / WALK;
          double go = smooth(u / 0.8);
          double wx = x - cos * 1.1 * (1.0 - go) - sin * 2.6 * (1.0 - go);
          double wz = z + sin * 1.1 * (1.0 - go) - cos * 2.6 * (1.0 - go);
-         Pose walk = stride(g.t * 8.5, 0.55).set(Pose.TURN, g.aim + 0.2);
+         Pose walk = Poses.add(Poses.stride(go * 2.82 / Poses.cycle(0.6) * Math.PI * 2.0, 0.6), Pose.TURN, g.aim + 0.2);
          walk = walk.towards(p, smooth((u - 0.68) / 0.32));
          double wy = g.hole().height(wx, wz);
          this.shadow(wx, wy + 0.03, wz, 0.45, 0.45, 0.62);
@@ -1744,20 +1833,26 @@ public final class Stage extends Wildlife {
 
       this.shadow(x, ly + 0.03, z, 0.45, 0.45, 0.62);
       this.man(this.skin(g, who), x, ly, z, p);
-      int lead = f > 0.0 ? 1 : 0;
       double[] a = this.hand(0, 0.0, 0.0, 0.0);
       double[] b = this.hand(1, 0.0, 0.0, 0.0);
       double[] grip = {(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0};
-      double len = Math.max(0.6, Math.sqrt(Math.pow(grip[0] - lx, 2) + Math.pow(grip[1] - ly, 2) + Math.pow(grip[2] - lz, 2)));
-      double w = 0.25 + 1.5 * Math.max(k, f);
-      double dots = len / (0.9375 / 16.0);
-      double[] c = this.hand(lead, 0.0, 0.0, 0.0);
-      double[] free = this.hand(lead, 0.0, -Math.cos(w) * dots, Math.sin(w) * dots);
-      double q = smooth(Math.max(k, f) / most * 5.0);
-      double[] head = new double[3];
+      double dx = lx - grip[0];
+      double dy = ly + 0.03 - grip[1];
+      double dz = lz - grip[2];
+      double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (k <= 0.0 && f <= 0.0) {
+         this.clubLong = d;
+      }
+
+      // The club goes round in one plane: down to the ball, and along where it is to go. The arms bring it, the wrists give the rest.
+      double round = f > 0.0 ? 3.9 * f : -1.7 * k - 1.75 * wrist;
+      double flat = Math.cos(0.95);
       double[] ball = {lx, ly + 0.03, lz};
+      double[] way = {cos * flat * Math.cos(round) + sin * Math.sin(round), -Math.sin(0.95) * Math.cos(round), -sin * flat * Math.cos(round) + cos * Math.sin(round)};
+      double q = smooth(Math.abs(round) * 2.5);
+      double[] head = new double[3];
       for (int i = 0; i < 3; i++) {
-         head[i] = lerp(ball[i], grip[i] + free[i] - c[i], q);
+         head[i] = lerp(ball[i], grip[i] + way[i] * this.clubLong, q);
       }
 
       this.club(g.club, grip, head, g.aim);
@@ -1899,12 +1994,35 @@ public final class Stage extends Wildlife {
       double vx = p.vx * s;
       double vz = p.vz * s;
       double v = Math.min(1.0, Math.hypot(vx, vz) / 5.5);
-      double run = Math.sin(p.stride) * 0.95 * v;
       double turn = v < 0.1 ? 0.0 : Math.max(-0.95, Math.min(0.95, vx * 0.22));
-      double ready = Math.sin(this.now * 6.0 + who) * 0.25 * (1.0 - v);
-      Pose q = new Pose().set(Pose.HIPS, 11.0 + ready + Math.abs(run) * 0.9).set(Pose.TURN, turn + (who == 0 ? 0.0 : Math.PI)).set(Pose.LEAN, 0.2 + v * 0.12).set(Pose.HEAD, -0.15).set(Pose.LOOK, -turn * 0.8)
-         .set(Pose.LEG_R, -0.1 - run).set(Pose.LEG_L, -0.1 + run).set(Pose.KNEE_R, 0.35 + Math.max(0.0, run) * 0.8).set(Pose.KNEE_L, 0.35 + Math.max(0.0, -run) * 0.8)
-         .set(Pose.ARM_R, -0.75 + run * 0.3).set(Pose.ELBOW_R, -0.75).set(Pose.OUT_R, 0.18).set(Pose.ARM_L, -0.75 - run * 0.3).set(Pose.ELBOW_L, -0.85).set(Pose.OUT_L, 0.05);
+      // On the balls of the feet, and a hop as the other one hits.
+      double other = m.men[1 - who].swing;
+      double split = m.phase == Tennis.Phase.RALLY && other < 0.36 ? Math.sin(Math.PI * other / 0.36) : 0.0;
+      double knee = 0.75 + 0.12 * Math.sin(this.now * 6.0 + who) - 0.45 * split;
+      double sway = Math.sin(this.now * 3.0 + who);
+      double how = 0.5 + 0.5 * v;
+      Pose step = Poses.stride(p.stride, how);
+      double go = smooth(v * 3.0);
+      Pose q = new Pose().set(Pose.HIPS, 12.0 * Math.cos(knee / 2.0) + 1.1 * split).set(Pose.TURN, turn + (who == 0 ? 0.0 : Math.PI)).set(Pose.LEAN, 0.26).set(Pose.TWIST, 0.06 * sway).set(Pose.HEAD, -0.2).set(Pose.LOOK, -turn * 0.8 - 0.05 * sway)
+         .set(Pose.LEG_R, -knee / 2.0).set(Pose.LEG_L, -knee / 2.0).set(Pose.KNEE_R, knee).set(Pose.KNEE_L, knee)
+         .set(Pose.ARM_R, -0.75 + 0.03 * sway).set(Pose.ELBOW_R, -0.75).set(Pose.OUT_R, 0.18).set(Pose.ARM_L, -0.75 - 0.04 * sway).set(Pose.ELBOW_L, -0.85).set(Pose.OUT_L, 0.05);
+      double face = q.v[Pose.TURN];
+      Poses.add(step, Pose.TURN, face).set(Pose.ELBOW_R, -0.75);
+      step.v[Pose.LOOK] -= (float)(turn * 0.8);
+      step.v[Pose.ARM_R] = step.v[Pose.ARM_R] * 0.55F - 0.4F;
+      q = q.towards(step, go);
+      // Back with the racket while the ball is on its way.
+      double toward = (p.z - m.z) * Math.signum(m.vz);
+      double soon = m.phase == Tennis.Phase.RALLY && Math.abs(m.vz) > 1.0 && Math.signum(m.vz) == -s && toward > -0.5 ? toward / Math.abs(m.vz) : 9.0;
+      double back = p.swing > 0.5 ? smooth((0.62 - soon) / 0.42) : 0.0;
+      boolean left = (m.x + m.vx * Math.max(0.0, Math.min(soon, 1.0)) - p.x) * s < -0.1;
+      if (back > 0.0) {
+         Pose wait = new Pose();
+         System.arraycopy(q.v, 0, wait.v, 0, q.v.length);
+         wait.set(Pose.TWIST, (left ? -1.0 : 1.0) * 0.95).set(Pose.LOOK, (left ? 1.0 : -1.0) * 0.7).set(Pose.ARM_R, left ? -1.15 : -0.7).set(Pose.OUT_R, left ? -0.75 : 1.1).set(Pose.ELBOW_R, left ? -0.7 : -0.25).set(Pose.ARM_L, left ? -1.1 : -1.3).set(Pose.ELBOW_L, left ? -1.0 : -0.3);
+         q = q.towards(wait, back);
+      }
+
       if (p.dash > 0.0) {
          q.set(Pose.LEAN, 0.7).set(Pose.HEAD, -0.55).set(Pose.HIPS, 8.6).set(Pose.LEG_L, -1.1).set(Pose.LEG_R, 0.9);
       }
@@ -1918,14 +2036,14 @@ public final class Stage extends Wildlife {
             .set(Pose.HEAD, lerp(-0.4 * up, 0.0, hit)).set(Pose.TWIST, lerp(0.5 * up, -0.3, hit));
       } else if (t < 0.55) {
          // Back, through the ball, and over the shoulder.
-         double back = smooth(t / 0.05);
+         double ready = smooth(t / 0.05);
          double hit = smooth((t - 0.03) / 0.14);
          double rest = smooth((t - 0.32) / 0.22);
          double side = p.backhand ? -1.0 : 1.0;
          boolean high = m.y > 1.8 && t < 0.2;
          Pose swing = new Pose();
          System.arraycopy(q.v, 0, swing.v, 0, q.v.length);
-         swing.set(Pose.TWIST, side * lerp(0.95 * back, -0.95, hit)).set(Pose.LEAN, 0.25);
+         swing.set(Pose.TWIST, side * lerp(0.95 * ready, -0.95, smooth((t - 0.015) / 0.13))).set(Pose.LEAN, 0.25 + 0.1 * hit).set(Pose.LOOK, -side * lerp(0.7, -0.6, smooth((t - 0.09) / 0.16)));
          if (p.backhand) {
             swing.set(Pose.ARM_R, -1.15).set(Pose.OUT_R, lerp(-0.75, 0.95, hit)).set(Pose.ELBOW_R, lerp(-0.7, -0.1, hit));
          } else {
@@ -1933,6 +2051,11 @@ public final class Stage extends Wildlife {
          }
 
          q = swing.towards(q, rest);
+      }
+
+      if (m.phase == Tennis.Phase.POINT && m.winner >= 0 && m.t > 0.25 && p.jump <= 0.0) {
+         Pose e = m.winner == who ? Poses.joy(m.t - 0.35, who + m.rally) : Poses.sad(m.t - 0.35, who + m.rally);
+         q = q.towards(Poses.add(e, Pose.TURN, who == 0 ? 0.0 : Math.PI), smooth((m.t - 0.25) / 0.35) * (1.0 - go));
       }
 
       this.shadow(p.x, 0.018, p.z, 0.45, 0.4, 0.6);
@@ -2091,7 +2214,9 @@ public final class Stage extends Wildlife {
 
       double jump = this.cheer > 0.0 ? Math.abs(Math.sin(this.beat * 9.0 + n)) * 0.22 : Math.max(0.0, Math.sin(this.beat * 1.3 + n)) * 0.03;
       y += jump;
-      this.block(CROWD[n % CROWD.length], x - 0.2, y, z - 0.14, x + 0.2, y + 0.5, z + 0.14);
-      this.block(FACES[n % FACES.length], n % 2 == 0 ? "#3A2A1E" : "#8A5A2B", 1.05, x - 0.14, y + 0.5, z - 0.14, x + 0.14, y + 0.78, z + 0.14);
+      // Stretched on the way up, low when they land.
+      double tall = 0.5 + (jump > 0.03 ? (jump / 0.22 - 0.35) * 0.14 : 0.0);
+      this.block(CROWD[n % CROWD.length], x - 0.2, y, z - 0.14, x + 0.2, y + tall, z + 0.14);
+      this.block(FACES[n % FACES.length], n % 2 == 0 ? "#3A2A1E" : "#8A5A2B", 1.05, x - 0.14, y + tall, z - 0.14, x + 0.14, y + tall + 0.28, z + 0.14);
    }
 }

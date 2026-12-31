@@ -86,7 +86,7 @@ abstract class Joints {
       this.side(skin, 0.55F, skip + h == all ? tu + d + w : tu + d + w + d, skip + h == all ? tv : tv + d + skip + h - d, w, d, rt, b, f, l, b, f, l, b, bk, rt, b, bk);
    }
 
-   private void side(Tex skin, float shade, int tu, int tv, int w, int h, float... c) {
+   protected void side(Tex skin, float shade, float tu, float tv, float w, float h, float... c) {
       float[] m = this.at;
       for (int i = 0; i < 4; i++) {
          float a = c[i * 3];

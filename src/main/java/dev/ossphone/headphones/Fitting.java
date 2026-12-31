@@ -854,7 +854,7 @@ public final class Fitting {
       HeadLook.Set s = this.look.set();
       HeadLook.Ear e = s.ear(this.left);
       this.sides(p);
-      this.note(p, "Drag " + (this.look.over() ? "a cup" : this.look.clip() ? "the disc" : "the earphone") + " on the head, or use the arrow keys.");
+      this.note(p, this.look.over() ? "Drag a cup on the head, or use the arrow keys." : this.look.clip() ? "Drag the disc on the head, or use the arrow keys." : "Drag the earphone on the head, or use the arrow keys.");
       this.card(p, () -> {
          this.ranged(p, "Up and down", "up", 0.05, e.up, Fitting::num, v -> this.set("up", (float)v));
          this.ranged(p, "Back and front", "front", 0.05, e.front, Fitting::num, v -> this.set("front", (float)v));

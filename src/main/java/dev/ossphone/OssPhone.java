@@ -26,6 +26,7 @@ public final class OssPhone implements ClientModInitializer {
    public static KeyMapping answerKey;
    public static KeyMapping backKey;
    public static KeyMapping showKey;
+   public static KeyMapping lockKey;
    public static KeyMapping hangUpKey;
    /** Answers the message that just came in, right in its notification. */
    public static KeyMapping replyKey;
@@ -50,12 +51,14 @@ public final class OssPhone implements ClientModInitializer {
       Keys.HOME = InputConstants.KEY_HOME;
       Keys.END = InputConstants.KEY_END;
       Keys.DELETE = InputConstants.KEY_DELETE;
+      Keys.signs(InputConstants.KEY_A, InputConstants.KEY_1, InputConstants.KEY_0, InputConstants.KEY_SEMICOLON, InputConstants.KEY_COMMA, InputConstants.KEY_PERIOD, InputConstants.KEY_SLASH, InputConstants.KEY_SPACE);
       openKey = Mc.key("key.ossphone.open", InputConstants.KEY_Y);
       holdKey = Mc.key("key.ossphone.hold", InputConstants.KEY_J);
       zoomKey = Mc.key("key.ossphone.zoom", InputConstants.KEY_Z);
       rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
       backKey = Mc.key("key.ossphone.back", InputConstants.UNKNOWN.getValue());
       showKey = Mc.key("key.ossphone.show", InputConstants.KEY_U);
+      lockKey = Mc.key("key.ossphone.lock", InputConstants.UNKNOWN.getValue());
       answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
       hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.KEY_H);
       replyKey = Mc.key("key.ossphone.reply", InputConstants.KEY_RETURN);

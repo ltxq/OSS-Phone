@@ -132,7 +132,7 @@ public final class LangChecks {
       locked.setAccessible(true);
       all.setAccessible(true);
       List<PhoneOS.AppEntry> apps = (List<PhoneOS.AppEntry>)all.get(os);
-      String[] pages = {"look", "quiet", "color", "hand", "position", "remote", "wallpaper", "quality", "icons", "font", "language", "alerts", "sounds", "about"};
+      String[] pages = {"look", "lock", "quiet", "color", "hand", "position", "remote", "wallpaper", "quality", "icons", "font", "language", "alerts", "sounds", "reset", "about"};
       for (String c : Lang.CODES) {
          Lang.use(c);
          List<String> wrong = new ArrayList<>();

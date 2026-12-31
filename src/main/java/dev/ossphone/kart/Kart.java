@@ -31,6 +31,8 @@ public final class Kart {
    static final double TOP = 25.0;
    /** Sideways, m/s2: what steering can do, and a drift in the middle and to each side of it. */
    static final double GRIP = 15.5;
+   /** So much more with help. */
+   static final double EASY = 1.25;
    static final double DRIFT = 17.5;
    static final double DRIFT_MORE = 10.5;
    /** Seconds of drifting for the three sparks, and how long each one pushes. */
@@ -46,6 +48,8 @@ public final class Kart {
    public boolean hop;
    /** -1 left to 1 right. */
    public double steer;
+   /** Easy driving: the kart finds its way through a bend with the player, slows down for it and forgives more. */
+   public boolean help;
    // How it goes.
    public double x;
    public double z;
@@ -88,6 +92,8 @@ public final class Kart {
    public double done;
    /** Handicap of the bots. */
    double ease = 1.0;
+   /** A bot far ahead of the players takes it easy by this share. */
+   double wait;
    /** Things to hear and see: 1 to 3 a push of that size, 4 a wall, 5 a bump, 6 a pad, 7 wind shadow, 8 hop,
     * 9 fell, 16 landed after a trick. */
    public int event;
@@ -98,6 +104,8 @@ public final class Kart {
    private double[] last = new double[8];
    private double bend;
    private double rise;
+   /** With help: how hard the road ahead bends for this speed, m/s2 to the right. */
+   private double need;
 
    Kart(Track track, Model model, int who, int back, double right) {
       this.track = track;
@@ -117,7 +125,7 @@ public final class Kart {
    }
 
    double top() {
-      double t = TOP * this.model.top * this.ease;
+      double t = TOP * this.model.top * this.ease * (1.0 - this.wait);
       if (this.tow > 0.0) {
          t += 1.2;
       }
@@ -126,7 +134,7 @@ public final class Kart {
          t += this.strong;
       }
 
-      return this.rough && this.boost <= 0.0 ? t * 0.52 : this.cut && this.boost <= 0.0 ? t * 0.62 : t;
+      return this.rough && this.boost <= 0.0 ? t * (this.help ? 0.72 : 0.52) : this.cut && this.boost <= 0.0 ? t * 0.62 : t;
    }
 
    void push(double seconds, double more) {
@@ -149,7 +157,91 @@ public final class Kart {
       this.charge = 0.0;
    }
 
+   /**
+    * What the wheel does with somebody's help, -1 to 1: alone it follows the road, and it takes some of the edge off what
+    * the player does. Where the short cut leaves the road the player decides.
+    */
+   private double guided() {
+      this.need = this.steer * 12.0;
+      Road r = this.cut ? this.track.cut : this.track.road;
+      int i = this.cut ? this.cutAt : this.at;
+      double side = Math.signum(this.steer);
+      if (Math.cos(this.way - r.way[i]) < 0.3 || side != 0.0 && !this.cut && this.track.open[side > 0.0 ? 1 : 0][this.track.i(i + 6)]) {
+         return this.steer;
+      }
+
+      double v = Math.max(5.0, this.speed);
+      int j = r.i(i + (int)Math.round((3.5 + v * 0.36) / r.step));
+      double most = Math.max(0.3, r.half[j] - 1.3);
+      double[] p = r.on(j, Math.max(-most, Math.min(most, this.right * 0.85)));
+      double dx = p[0] - this.x;
+      double dz = p[2] - this.z;
+      double off = Math.max(-1.3, Math.min(1.3, Track.turn(Math.atan2(dx, dz) - this.way)));
+      this.need = 2.0 * Math.sin(off) / Math.max(2.0, Math.hypot(dx, dz)) * v * v / this.model.grip;
+      if (this.drift != 0) {
+         double in = Math.max(-1.0, Math.min(1.0, (this.need * this.drift - DRIFT) / DRIFT_MORE));
+         return this.drift * Math.max(-1.0, Math.min(1.0, in * 0.7 + this.steer * this.drift * 0.35));
+      }
+
+      double wish = Math.max(-1.0, Math.min(1.0, this.need / (GRIP * EASY)));
+      // Towards the barrier the wheel gets heavy.
+      double edge = Math.max(0.0, Math.min(1.0, (this.right * side - r.half[i] + 1.8) / 1.8));
+      return Math.max(-1.0, Math.min(1.0, wish * 0.8 + this.steer * 0.55 * (1.0 - edge * 0.8)));
+   }
+
+   /** Too fast for what comes next, as far as it helps. */
+   private boolean hasty() {
+      if (this.cut || this.air || this.boost > 0.6) {
+         return false;
+      }
+
+      Road r = this.track.road;
+      double holds = (this.drift != 0 ? 26.0 : GRIP * EASY * 1.12) * this.model.grip;
+      for (int k = 0; k < 30 && r.kind[r.i(this.at + k)] != Road.GAP; k += 2) {
+         double b = Math.abs(r.bend[r.i(this.at + k)]);
+         if (b > 0.012 && this.speed * this.speed > holds / b + 2.0 * 13.0 * k * r.step) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    void step(double dt) {
+      if (!this.help) {
+         this.go(dt);
+         return;
+      }
+
+      double steer = this.steer;
+      boolean gas = this.gas;
+      if (this.hasty()) {
+         this.gas = false;
+         this.speed -= (this.drift != 0 ? 4.0 : 10.0) * dt;
+      }
+
+      double wheel = this.guided();
+      boolean hop = this.hop;
+      if (this.drift != 0) {
+         // Out of the bend: a drift that went on would end in the barrier.
+         this.hop &= this.need * this.drift > 3.0 || this.steer * this.drift > 0.0 && this.need * this.drift > 0.0 && Math.abs(this.right) < this.track.road.half[this.at] - 1.0;
+         this.steer = wheel;
+      } else {
+         // It begins only for who steers into a bend.
+         this.steer = !hop ? wheel : steer * this.need > 0.0 && Math.abs(steer) > 0.25 && Math.abs(this.need) > 7.0 ? steer : Math.max(-0.24, Math.min(0.24, wheel));
+      }
+
+      this.go(dt);
+      this.steer = steer;
+      if (hop && !this.hop) {
+         this.hopped = true;
+         this.hop = true;
+      }
+
+      this.gas = gas;
+   }
+
+   private void go(double dt) {
       double top = this.top();
       this.quiet -= dt;
       this.boost = Math.max(0.0, this.boost - dt);
@@ -204,7 +296,7 @@ public final class Kart {
             this.speed -= this.speed * 0.035 * dt * (1.0 + in);
          }
       } else {
-         double most = Math.min(2.1, GRIP * this.model.grip * lean * (this.rough ? 0.8 : 1.0) / v) * Math.min(1.0, v / 5.0);
+         double most = Math.min(2.1, GRIP * (this.help ? EASY : 1.0) * this.model.grip * lean * (this.rough ? 0.8 : 1.0) / v) * Math.min(1.0, v / 5.0);
          turn = this.wheel * most * (this.speed < 0.0 ? -1.0 : 1.0);
          // Front wheels that push cost speed.
          this.speed -= Math.signum(this.speed) * Math.abs(this.wheel * this.wheel) * v * 0.075 * dt;
@@ -434,7 +526,7 @@ public final class Kart {
          double force = hard * Math.abs(this.speed);
          boolean back = Math.cos(off) < 0.0;
          this.way = Track.turn(to + (back ? Math.PI : 0.0) - side * (back ? -1.0 : 1.0) * 0.06);
-         this.speed *= 1.0 - Math.min(0.72, 0.1 + hard * 0.75);
+         this.speed *= 1.0 - Math.min(0.72, 0.1 + hard * 0.75) * (this.help ? 0.5 : 1.0);
          this.sx -= Math.cos(to) * side * Math.min(5.0, force * 0.35);
          this.sz += Math.sin(to) * side * Math.min(5.0, force * 0.35);
          if (force > 2.0) {

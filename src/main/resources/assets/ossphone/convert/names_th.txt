@@ -1,0 +1,426 @@
+# From the Unicode CLDR through ICU (UNICODE-LICENSE.txt), the rest by hand
+Kilometers|กิโลเมตร
+Meters|เมตร
+Centimeters|เซนติเมตร
+Millimeters|มิลลิเมตร
+Miles|ไมล์
+Yards|หลา
+Feet|ฟุต
+Inches|นิ้ว
+Nautical miles|ไมล์ทะเล
+Micrometers|ไมโครเมตร
+Nanometers|นาโนเมตร
+Picometers|พิโกเมตร
+Femtometers|เฟมโตเมตร
+Angstroms|อังสตรอม
+Mils|มิล (เศษพันนิ้ว)
+Fathoms|ฟาทอม
+Chains|เชน
+Furlongs|เฟอร์ลอง
+Thai wa|วา
+Thai sen|เส้น
+Astronomical units|หน่วยดาราศาสตร์
+Light seconds|วินาทีแสง
+Light years|ปีแสง
+Parsecs|พาร์เซก
+Planck lengths|ความยาวพลังค์
+Game blocks|บล็อกในเกม
+Game chunks|ชังก์ในเกม
+Kilograms|กิโลกรัม
+Grams|กรัม
+Milligrams|มิลลิกรัม
+Pounds|ปอนด์
+Ounces|ออนซ์
+Metric tons|เมตริกตัน
+Micrograms|ไมโครกรัม
+Stones|สโตน
+US tons|ตันอเมริกา
+Long tons|ตันอังกฤษ
+Carats|กะรัต
+Grains|เกรน
+Troy ounces|ทรอยออนซ์
+Baht of gold|บาท (ทองคำ)
+Thai chang|ชั่ง
+Slugs|สลัก
+Daltons|ดัลตัน
+Electron masses|มวลอิเล็กตรอน
+Solar masses|มวลดวงอาทิตย์
+Planck masses|มวลพลังค์
+Degrees Celsius|องศาเซลเซียส
+Degrees Fahrenheit|องศาฟาเรนไฮต์
+Kelvins|เคลวิน
+Degrees Rankine|องศาแรงคิน
+Degrees Réaumur|องศาโรเมอร์
+Square meters|ตารางเมตร
+Square kilometers|ตารางกิโลเมตร
+Hectares|เฮกตาร์
+Acres|เอเคอร์
+Square feet|ตารางฟุต
+Square inches|ตารางนิ้ว
+Square miles|ตารางไมล์
+Square yards|ตารางหลา
+Square centimeters|ตารางเซนติเมตร
+Square millimeters|ตารางมิลลิเมตร
+Thai rai|ไร่
+Thai ngan|งาน
+Square wa|ตารางวา
+Ares|อาร์
+Thousand circular mils|พันเซอร์คูลาร์มิล
+Barns|บาร์น
+Liters|ลิตร
+Milliliters|มิลลิลิตร
+Cubic meters|ลูกบาศก์เมตร
+Cubic centimeters|ลูกบาศก์เซนติเมตร
+US gallons|แกลลอน
+Quarts|ควอร์ต
+Pints|ไพนต์
+Cups|ถ้วย
+Metric cups|ถ้วยเมตริก
+Tablespoons|ช้อนโต๊ะ
+Teaspoons|ช้อนชา
+Fluid ounces|ฟลูอิดออนซ์
+UK gallons|แกลลอนอังกฤษ
+UK pints|ไพนต์อังกฤษ
+UK fluid ounces|ฟลูอิดออนซ์อังกฤษ
+Cubic feet|ลูกบาศก์ฟุต
+Cubic inches|ลูกบาศก์นิ้ว
+Cubic yards|ลูกบาศก์หลา
+Oil barrels|บาร์เรล
+Kilometers per hour|กิโลเมตรต่อชั่วโมง
+Meters per second|เมตรต่อวินาที
+Miles per hour|ไมล์ต่อชั่วโมง
+Knots|นอต
+Feet per second|ฟุตต่อวินาที
+Mach (15 °C)|มัค (15 °C)
+Speed of light|ความเร็วแสง
+Seconds|วินาที
+Minutes|นาที
+Hours|ชั่วโมง
+Days|วัน
+Weeks|สัปดาห์
+Months (average)|เดือน (เฉลี่ย)
+Years (average)|ปี (เฉลี่ย)
+Decades|ทศวรรษ
+Centuries|ศตวรรษ
+Milliseconds|มิลลิวินาที
+Microseconds|ไมโครวินาที
+Nanoseconds|นาโนวินาที
+Picoseconds|พิโควินาที
+Femtoseconds|เฟมโตวินาที
+Game ticks|ติ๊กในเกม
+Redstone ticks|ติ๊กเรดสโตน
+Game days|วันในเกม
+Planck times|เวลาพลังค์
+Liters per 100 kilometers|ลิตรต่อ 100 กิโลเมตร
+Kilometers per liter|กิโลเมตรต่อลิตร
+Miles per gallon|ไมล์ต่อแกลลอน
+Miles per UK gallon|ไมล์ต่อแกลลอนอังกฤษ
+Degrees|องศา
+Radians|เรเดียน
+Turns|รอบ
+Arcminutes|ลิปดา
+Arcseconds|พิลิปดา
+Milliradians|มิลลิเรเดียน
+Gradians|เกรเดียน
+Percent|เปอร์เซ็นต์
+Permille|เปอร์มิลล์
+Parts per million|ส่วนต่อล้าน
+Parts per billion|ส่วนต่อพันล้าน
+Parts per trillion|ส่วนต่อล้านล้าน
+Fraction of one|เท่าของหนึ่ง
+Items|ชิ้น
+Stacks of 64|สแตกละ 64
+Stacks of 16|สแตกละ 16
+Shulker boxes|กล่องชัลเกอร์
+Double chests|หีบคู่
+Double chests of shulker boxes|หีบคู่ใส่กล่องชัลเกอร์
+Amperes|แอมแปร์
+Milliamperes|มิลลิแอมแปร์
+Microamperes|ไมโครแอมแปร์
+Nanoamperes|นาโนแอมแปร์
+Kiloamperes|กิโลแอมแปร์
+Biots|ไบออต
+Statamperes|สแตตแอมแปร์
+Volts|โวลต์
+Millivolts|มิลลิโวลต์
+Microvolts|ไมโครโวลต์
+Kilovolts|กิโลโวลต์
+Megavolts|เมกะโวลต์
+Statvolts|สแตตโวลต์
+Watts|วัตต์
+Kilowatts|กิโลวัตต์
+Megawatts|เมกะวัตต์
+Gigawatts|กิกะวัตต์
+Milliwatts|มิลลิวัตต์
+Horsepower|แรงม้า
+Metric horsepower|แรงม้าเมตริก
+BTU per hour|บีทียูต่อชั่วโมง
+Tons of cooling|ตันความเย็น
+Kilocalories per hour|กิโลแคลอรีต่อชั่วโมง
+Decibel-milliwatts|เดซิเบลมิลลิวัตต์
+Decibel-watts|เดซิเบลวัตต์
+Solar luminosities|ความสว่างดวงอาทิตย์
+Kilowatt-hours|กิโลวัตต์ชั่วโมง (หน่วยไฟ)
+Watt-hours|วัตต์ชั่วโมง
+Joules|จูล
+Kilojoules|กิโลจูล
+Megajoules|เมกะจูล
+Kilocalories|กิโลแคลอรี
+Calories (small)|แคลอรี
+British thermal units|บีทียู
+Therms|เทอร์ม
+Foot-pounds|ปอนด์-ฟุต
+Electronvolts|อิเล็กตรอนโวลต์
+Mega-electronvolts|เมกะอิเล็กตรอนโวลต์
+Ergs|เอิร์ก
+Hartrees|ฮาร์ทรี
+Tons of TNT|ตันทีเอ็นที
+Kilotons of TNT|กิโลตันทีเอ็นที
+Tons of oil|ตันน้ำมันดิบ
+Ohms|โอห์ม
+Kiloohms|กิโลโอห์ม
+Megaohms|เมกะโอห์ม
+Milliohms|มิลลิโอห์ม
+Microohms|ไมโครโอห์ม
+Siemens (its inverse)|ซีเมนส์ (ส่วนกลับ)
+Coulombs|คูลอมบ์
+Milliampere-hours|มิลลิแอมป์ชั่วโมง
+Ampere-hours|แอมป์ชั่วโมง
+Elementary charges|ประจุอิเล็กตรอน
+Faradays|ฟาราเดย์
+Statcoulombs|สแตตคูลอมบ์
+Farads|ฟารัด
+Millifarads|มิลลิฟารัด
+Microfarads|ไมโครฟารัด
+Nanofarads|นาโนฟารัด
+Picofarads|พิโคฟารัด
+Henries|เฮนรี
+Millihenries|มิลลิเฮนรี
+Microhenries|ไมโครเฮนรี
+Nanohenries|นาโนเฮนรี
+Teslas|เทสลา
+Milliteslas|มิลลิเทสลา
+Microteslas|ไมโครเทสลา
+Gauss|เกาส์
+Gammas|แกมมา
+Webers|เวเบอร์
+Maxwells|แมกซ์เวลล์
+Flux quanta|ควอนตัมฟลักซ์
+Volts per meter|โวลต์ต่อเมตร
+Kilovolts per millimeter|กิโลโวลต์ต่อมิลลิเมตร
+Volts per inch|โวลต์ต่อนิ้ว
+Decibels|เดซิเบล
+Nepers|เนเปอร์
+Times (power)|เท่า (กำลัง)
+Times (voltage)|เท่า (แรงดัน)
+Bytes|ไบต์
+Kilobytes|กิโลไบต์
+Megabytes|เมกะไบต์
+Gigabytes|กิกะไบต์
+Terabytes|เทราไบต์
+Petabytes|เพตะไบต์
+Exabytes|เอกซะไบต์
+Zettabytes|เซตตะไบต์
+Bits|บิต
+Kilobits|กิโลบิต
+Megabits|เมกะบิต
+Gigabits|กิกะบิต
+Kibibytes|กิบิไบต์
+Mebibytes|เมบิไบต์
+Gibibytes|จิบิไบต์
+Tebibytes|เทบิไบต์
+Pebibytes|เพบิไบต์
+Nibbles|นิบเบิล
+Floppy disks|แผ่นดิสก์
+CDs|แผ่นซีดี
+DVDs|แผ่นดีวีดี
+Megabits per second|เมกะบิตต่อวินาที
+Gigabits per second|กิกะบิตต่อวินาที
+Kilobits per second|กิโลบิตต่อวินาที
+Bits per second|บิตต่อวินาที
+Megabytes per second|เมกะไบต์ต่อวินาที
+Gigabytes per second|กิกะไบต์ต่อวินาที
+Kilobytes per second|กิโลไบต์ต่อวินาที
+Mebibytes per second|เมบิไบต์ต่อวินาที
+Gigabytes per day|กิกะไบต์ต่อวัน
+Terabytes per month|เทราไบต์ต่อเดือน
+Pixels (96 per inch)|พิกเซล
+Points|พอยต์
+Picas|ไพกา
+Print inches|นิ้ว
+Print centimeters|เซนติเมตร
+Print millimeters|มิลลิเมตร
+Em (16 px)|เอ็ม (16 px)
+Twips|ทวิป
+Dots per inch|จุดต่อนิ้ว
+Dots per centimeter|จุดต่อเซนติเมตร
+Millimeters per dot|มิลลิเมตรต่อจุด
+Micrometers per dot|ไมโครเมตรต่อจุด
+Newtons|นิวตัน
+Kilonewtons|กิโลนิวตัน
+Kilogram-force|แรงกิโลกรัม
+Gram-force|แรงกรัม
+Pound-force|แรงปอนด์
+Ounce-force|แรงออนซ์
+Dynes|ไดน์
+Poundals|พาวน์ดัล
+Tons-force|แรงตัน
+Planck forces|แรงพลังค์
+Bar|บาร์
+Pounds per square inch|ปอนด์ต่อตารางนิ้ว
+Pascals|ปาสกาล
+Hectopascals|เฮกโตปาสกาล
+Kilopascals|กิโลปาสกาล
+Megapascals|เมกะปาสคาล
+Gigapascals|จิกะปาสกาล
+Atmospheres|บรรยากาศ
+Millibars|มิลลิบาร์
+Millimeters of mercury|มิลลิเมตรปรอท
+Torr|ทอร์
+Inches of mercury|นิ้วปรอท
+Centimeters of water|เซนติเมตรน้ำ
+Technical atmospheres|บรรยากาศเทคนิค
+Newton-meters|นิวตันเมตร
+Pound-force-feet|ปอนด์-ฟุต
+Pound-force-inches|ปอนด์-นิ้ว
+Kilogram-force-meters|กิโลกรัมแรง-เมตร
+Kilogram-force-centimeters|กิโลกรัมแรง-เซนติเมตร
+Newton-centimeters|นิวตันเซนติเมตร
+Ounce-force-inches|ออนซ์-นิ้ว
+Meters per second squared|เมตรต่อวินาทีกำลังสอง
+G-force|แรง G
+Feet per second squared|ฟุตต่อวินาทีกำลังสอง
+Gals|แกล
+Kilometers per hour per second|กม./ชม. ต่อวินาที
+Blocks per tick squared|บล็อกต่อติ๊กกำลังสอง
+Kilograms per cubic meter|กิโลกรัมต่อลูกบาศก์เมตร
+Grams per cubic centimeter|กรัมต่อลูกบาศก์เซนติเมตร
+Kilograms per liter|กิโลกรัมต่อลิตร
+Grams per liter|กรัมต่อลิตร
+Pounds per cubic foot|ปอนด์ต่อลูกบาศก์ฟุต
+Pounds per cubic inch|ปอนด์ต่อลูกบาศก์นิ้ว
+Pounds per US gallon|ปอนด์ต่อแกลลอน
+Liters per minute|ลิตรต่อนาที
+Liters per second|ลิตรต่อวินาที
+Liters per hour|ลิตรต่อชั่วโมง
+Cubic meters per hour|ลูกบาศก์เมตรต่อชั่วโมง
+Cubic meters per second|ลูกบาศก์เมตรต่อวินาที
+Gallons per minute|แกลลอนต่อนาที
+Cubic feet per minute|ลูกบาศก์ฟุตต่อนาที
+Milliliters per minute|มิลลิลิตรต่อนาที
+Kilograms per second|กิโลกรัมต่อวินาที
+Kilograms per hour|กิโลกรัมต่อชั่วโมง
+Grams per second|กรัมต่อวินาที
+Pounds per hour|ปอนด์ต่อชั่วโมง
+Tons per hour|เมตริกตันต่อชั่วโมง
+Turns per minute|รอบต่อนาที
+Turns per second|รอบต่อวินาที
+Radians per second|เรเดียนต่อวินาที
+Degrees per second|องศาต่อวินาที
+Hertz|เฮิรตซ์
+Kilohertz|กิโลเฮิรตซ์
+Megahertz|เมกะเฮิรตซ์
+Gigahertz|กิกะเฮิรตซ์
+Terahertz|เทระเฮิรตซ์
+Beats per minute|จังหวะต่อนาที
+Period in seconds|คาบเป็นวินาที
+Period in milliseconds|คาบเป็นมิลลิวินาที
+Wavelength in meters|ความยาวคลื่นเป็นเมตร
+Pascal-seconds|ปาสกาลวินาที
+Millipascal-seconds|มิลลิปาสกาลวินาที
+Poises|พอยส์
+Centipoises|เซนติพอยส์
+Pound-force-seconds per square foot|แรงปอนด์⋅วินาทีต่อตารางฟุต
+Square meters per second|ตารางเมตรต่อวินาที
+Stokes|สโตกส์
+Centistokes|เซนติสโตกส์
+Square feet per second|ตารางฟุตต่อวินาที
+Newtons per meter|นิวตันต่อเมตร
+Millinewtons per meter|มิลลินิวตันต่อเมตร
+Dynes per centimeter|ไดน์ต่อเซนติเมตร
+Pound-force per inch|แรงปอนด์ต่อนิ้ว
+Watts per meter-kelvin|วัตต์ต่อเมตร⋅เคลวิน
+Joules per kilogram-kelvin|จูลต่อกิโลกรัม⋅เคลวิน
+Kilojoules per kilogram-kelvin|กิโลจูลต่อกิโลกรัม⋅เคลวิน
+U-value, W per m²-kelvin|ค่า U
+R-value, m²-kelvin per W|ค่า R (เมตริก)
+US R-value|ค่า R (อเมริกา)
+Lux|ลักซ์
+Foot-candles|ฟุตแคนเดิล
+Phots|โฟต
+Candelas per square meter|แรงเทียนต่อตารางเมตร
+Foot-lamberts|ฟุตแลมเบิร์ต
+Lamberts|แลมเบิร์ต
+Stilbs|สติลบ์
+Nanometers of wavelength|ความยาวคลื่น นาโนเมตร
+Electronvolts of a photon|พลังงานโฟตอน eV
+Terahertz of light|ความถี่แสง เทระเฮิรตซ์
+Waves per centimeter|เลขคลื่นต่อเซนติเมตร
+Joules of a photon|พลังงานโฟตอน จูล
+Kilojoules per mole|กิโลจูลต่อโมล
+Becquerels|เบ็กเคอเรล
+Kilobecquerels|กิโลเบ็กเคอเรล
+Megabecquerels|เมกะเบ็กเคอเรล
+Gigabecquerels|จิกะเบ็กเคอเรล
+Curies|คูรี
+Millicuries|มิลลิคูรี
+Microcuries|ไมโครคูรี
+Rutherfords|รัทเทอร์ฟอร์ด
+Grays|เกรย์
+Milligrays|มิลลิเกรย์
+Rads|แรด
+Sieverts|ซีเวิร์ต
+Millisieverts|มิลลิซีเวิร์ต
+Microsieverts|ไมโครซีเวิร์ต
+Rems|เรม
+Millirems|มิลลิเรม
+Bananas eaten|กล้วยที่กินไป (ลูก)
+Dental X-rays|เอกซเรย์ฟัน (ครั้ง)
+Moles|โมล
+Millimoles|มิลลิโมล
+Micromoles|ไมโครโมล
+Kilomoles|กิโลโมล
+Particles|อนุภาค
+Moles per liter|โมลต่อลิตร
+Millimoles per liter|มิลลิโมลต่อลิตร
+Micromoles per liter|ไมโครโมลต่อลิตร
+Nanomoles per liter|นาโนโมลต่อลิตร
+Moles per cubic meter|โมลต่อลูกบาศก์เมตร
+pH of the acid|ค่า pH ของกรด
+Milligrams per deciliter|มิลลิกรัมต่อเดซิลิตร
+Millimoles per liter (sugar)|มิลลิโมลต่อลิตร
+Katals|คาทัล
+Enzyme units|หน่วยเอนไซม์
+Nanokatals|นาโนคาทัล
+Decibels of sound|เดซิเบลเสียง
+Pascals of sound|ปาสกาล
+Micropascals|ไมโครปาสกาล
+Bananas|กล้วย
+Football fields|สนามฟุตบอล
+Eiffel Towers|หอไอเฟล
+Blue whales|วาฬสีน้ำเงิน
+Smoots|สมูต
+Beard-seconds|วินาทีหนวดยาว
+Double-decker buses|รถเมล์สองชั้น
+Trips to the Moon|ระยะไปดวงจันทร์
+Trips around Earth|รอบโลก
+Plain meters|เมตร
+Elephants|ช้าง
+Chicken eggs|ไข่ไก่
+House cats|แมวบ้าน
+Blue whales by weight|วาฬสีน้ำเงิน
+Grains of rice|เมล็ดข้าว
+Plain kilograms|กิโลกรัม
+Microcenturies|ไมโครศตวรรษ
+Moments|โมเมนต์ยุคกลาง (90 วิ)
+Fortnights|ปักษ์ (14 วัน)
+Jiffies|จิฟฟี่
+Shakes|เชค (10 นาโนวินาที)
+Dog years|ปีหมา
+Plain hours|ชั่วโมง
+Furlongs per fortnight|เฟอร์ลองต่อปักษ์
+Snails|หอยทาก
+Cheetahs|เสือชีตาห์
+Sprinting Steves|สตีฟวิ่ง
+Elytra with rockets|อีไลตรากับพลุ
+Plain kilometers per hour|กิโลเมตรต่อชั่วโมง

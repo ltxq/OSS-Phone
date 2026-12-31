@@ -247,6 +247,14 @@ final class HeadPaint {
 
    /** A cord through these points (x y z after one another). woven: threads instead of rubber. */
    void cord(double[] points, int[] chain, float thick, int color, boolean woven, int sub, int sides) {
+      this.cord(points, chain, thick, thick, 0.0F, null, color, woven, sub, sides);
+   }
+
+   /**
+    * @param end how thick it is at its last point, where it goes into something; it gets there over this last piece
+    * @param out which way it comes out of that
+    */
+   void cord(double[] points, int[] chain, float thick, float end, float over, Vector3f out, int color, boolean woven, int sub, int sides) {
       int rows = (chain.length - 1) * sub + 1;
       double[][] line = new double[rows][];
       for (int i = 0; i < rows; i++) {
@@ -258,12 +266,107 @@ final class HeadPaint {
             double b = points[chain[s] * 3 + k];
             double c = points[chain[s + 1] * 3 + k];
             double d = points[chain[Math.min(chain.length - 1, s + 2)] * 3 + k];
-            o[k] = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+            o[k] = curve(a, b, c, d, t);
          }
 
          line[i] = o;
       }
 
+      float[] wide = new float[rows];
+      double far = 0.0;
+      for (int i = rows - 1; i >= 0; i--) {
+         double next = i > 0 ? far(line[i], line[i - 1]) : 0.0;
+         if (far < over) {
+            wide[i] = end + (thick - end) * to((float)far, 0.0F, over);
+            straight(line[i], points, chain, out, far, over);
+         } else {
+            wide[i] = thick;
+         }
+
+         far += next;
+      }
+
+      this.skin(line, wide, color, woven, sides, woven ? 0.15F : 0.45F, PLAIN);
+   }
+
+   /** A cord leaves a plug the way that points, and only then hangs as it likes. */
+   private static void straight(double[] p, double[] points, int[] chain, Vector3f out, double far, double over) {
+      double k = 1.0 - to((float)far, 0.15F * (float)over, (float)over);
+      int o = chain[chain.length - 1] * 3;
+      for (int q = 0; q < 3; q++) {
+         p[q] += (points[o + q] + out.get(q) * far - p[q]) * k;
+      }
+   }
+
+   private static double curve(double a, double b, double c, double d, double t) {
+      return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+   }
+
+   private static double far(double[] a, double[] b) {
+      return Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+   }
+
+   /**
+    * What keeps a cord from breaking where it goes into something: it lies round the cord's end and bends with it.
+    *
+    * @param out which way the cord comes out, at the last of its points; null: this is at the first, or it does not matter
+    * @param over the piece that is straightened by it
+    * @param last at the last of the cord's points, and not at the first
+    * @param big how thick it is there, small: where only the cord goes on
+    * @param grooves rings that are cut into it
+    */
+   void sleeve(double[] points, int[] chain, Vector3f out, float over, boolean last, float length, float big, float small, int grooves, int color, float gloss, int kind, int rows, int sides) {
+      double[][] line = new double[rows + 1][];
+      float[] wide = new float[rows + 1];
+      int fine = 8;
+      double gone = 0.0;
+      double[] was = null;
+      int at = 0;
+      for (int i = 0; i < (chain.length - 1) * fine && at <= rows; i++) {
+         double[] o = new double[3];
+         for (int k = 0; k < 3; k++) {
+            double[] q = new double[4];
+            for (int e = 0; e < 4; e++) {
+               int c = Math.max(0, Math.min(chain.length - 1, i / fine - 1 + e));
+               q[e] = points[chain[last ? chain.length - 1 - c : c] * 3 + k];
+            }
+
+            o[k] = curve(q[0], q[1], q[2], q[3], (double)(i % fine) / fine);
+         }
+
+         double step = was == null ? 0.0 : far(was, o);
+         while (at <= rows && length * at / rows <= gone + step) {
+            double t = step < 1.0E-9 ? 1.0 : (length * at / rows - gone) / step;
+            line[at++] = was == null ? o : new double[]{was[0] + (o[0] - was[0]) * t, was[1] + (o[1] - was[1]) * t, was[2] + (o[2] - was[2]) * t};
+         }
+
+         gone += step;
+         was = o;
+      }
+
+      if (at < 3) {
+         return;
+      }
+
+      line = java.util.Arrays.copyOf(line, at);
+      wide = java.util.Arrays.copyOf(wide, at);
+      for (int i = 0; i < at; i++) {
+         float t = (float)i / rows;
+         if (out != null) {
+            straight(line[i], points, chain, out, length * t, over);
+         }
+
+         wide[i] = big + (small - big) * to(t, 0.0F, 1.0F);
+         if (grooves > 0 && t > 0.2F && t < 0.9F && (int)((t - 0.2F) / 0.7F * grooves * 2.0F) % 2 == 1) {
+            wide[i] *= 0.86F;
+         }
+      }
+
+      this.skin(line, wide, color, false, sides, gloss, kind);
+   }
+
+   private void skin(double[][] line, float[] wide, int color, boolean woven, int sides, float gloss, int kind) {
+      int rows = line.length;
       float[] ring = new float[rows * (sides + 1) * 6];
       Vector3f u = new Vector3f(1.0F, 0.0F, 0.0F);
       Vector3f t = new Vector3f();
@@ -294,7 +397,7 @@ final class HeadPaint {
             int o = (i * (sides + 1) + k) * 6;
             for (int q = 0; q < 3; q++) {
                float nq = u.get(q) * cg + w.get(q) * sg;
-               ring[o + q] = (float)line[i][q] + nq * thick;
+               ring[o + q] = (float)line[i][q] + nq * wide[i];
                ring[o + 3 + q] = nq;
             }
          }
@@ -316,7 +419,7 @@ final class HeadPaint {
             }
          }
 
-         this.put(ring, use, n, same, turn == 0 ? color : other, woven ? 0.15F : 0.45F, PLAIN);
+         this.put(ring, use, n, same, turn == 0 ? color : other, gloss, kind);
       }
    }
 

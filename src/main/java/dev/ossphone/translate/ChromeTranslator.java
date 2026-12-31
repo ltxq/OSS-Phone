@@ -48,6 +48,15 @@ public final class ChromeTranslator implements Translator {
       return ONE;
    }
 
+   /** Closes its browser; the next text starts another. */
+   public static void restart() {
+      ONE.stop(false);
+      synchronized (ONE) {
+         ONE.state = State.IDLE;
+         ONE.have = null;
+      }
+   }
+
    @Override
    public State state() {
       return this.state;

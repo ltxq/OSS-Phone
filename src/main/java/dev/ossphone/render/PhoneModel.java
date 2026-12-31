@@ -13,6 +13,9 @@ import java.util.List;
 public final class PhoneModel {
    public static final float WIDTH = 71.5F;
    public static final float HEIGHT = 146.7F;
+   /** The button on the right: how far above the middle, and how long. */
+   public static final float SIDE_AT = 27.0F;
+   public static final float SIDE_LONG = 15.0F;
    public static final float THICK = 7.8F;
    static final float CORNER = 11.5F;
    static final float CORNER_POWER = 4.2F; // superellipse exponent: 2 = circle, higher = squarer, ~4 looks like iOS
@@ -503,7 +506,7 @@ public final class PhoneModel {
    private void buildButtons() {
       float side = WIDTH * 0.5F;
       // Right: side button. Left: action button and volume up / down. Centres measured from the middle.
-      this.button(side, 27.0F, 15.0F, 1.0F);
+      this.button(side, SIDE_AT, SIDE_LONG, 1.0F);
       this.button(-side, 44.0F, 6.5F, -1.0F);
       this.button(-side, 31.0F, 10.5F, -1.0F);
       this.button(-side, 18.0F, 10.5F, -1.0F);

@@ -27,11 +27,14 @@ final class RemotePage {
    private static final String GET = "https://github.com/ltxq/OSS-Link/releases";
    private java.util.function.Consumer<String> browser = url -> Device.get().openLink(url);
    private final Hits hits;
+   private final Runnable mirror;
    private String made;
    private QrCode qr;
 
-   RemotePage(Hits hits) {
+   /** {@code mirror} opens the page with the real phone's own screen. */
+   RemotePage(Hits hits, Runnable mirror) {
       this.hits = hits;
+      this.mirror = mirror;
    }
 
    private static Remote remote() {
@@ -84,6 +87,13 @@ final class RemotePage {
          }
 
          y += 28.0F;
+      }
+
+      if (!all.isEmpty()) {
+         Ui.card(g, y - 8.0F, Ui.ROW, Ui.CARD);
+         Ui.row(g, os, y - 8.0F, Ui.BLUE, PHONE, "Its Screen, in Here", null, true, false, false);
+         this.hits.add(Ui.INSET, y - 8.0F, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, this.mirror);
+         y += Ui.ROW + 12.0F;
       }
 
       Ui.card(g, y, Ui.ROW, Ui.CARD);

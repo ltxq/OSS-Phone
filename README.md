@@ -11,7 +11,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 
 ## Keys (change them in Options > Controls > Key Binds > OSS Phone)
 - **Y**: take the phone out / put it away
-- **J**: keep holding the phone and play; press again to use it
+- **J**: the mouse goes from the phone to the game and back; the phone stays in your hand
 - **Z**: bring the phone to the middle of the screen, bigger; press again to put it back
 - **U**: hold the phone out, with its screen to the others; press again to take it back. Players within 16 blocks who have
   this version then see what is on it: a small picture whenever it changes and a sharp one when it rests, sealed so that no
@@ -31,6 +31,10 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   want it on your clothes when you put it away. Players near you who have this version too see them, as they see the phone
   in your hand (Settings ▸ Hold Phone In, "Who sees it in my hand")
 - "Stiffness" sets how much the headphones' cord and the strap swing: 0% freely, 100% hardly at all
+- Settings ▸ Reset & Repair: when TokTok, MeTube, Browser, Music or Translate no longer work, "Repair Apps" closes their hidden
+  browsers and empties them (you sign in again). "Reset All Settings" keeps messages, friends, photos and scores.
+- The side button (click it on the phone, or give "Lock" a key in the game's controls) turns the screen off and locks it; the
+  first touch only wakes it. There is no passcode. Settings ▸ Screen Lock also locks it whenever you put it away
 - Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
   with limits, and the hand stays on the phone wherever it goes. "Zoomed in" sets how much of your view the screen fills when
   you zoom; sideways it goes from edge to edge.
@@ -57,7 +61,7 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   another name. They get a request and have to accept it. Until then neither can call or message the other
 - **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online. A green dot marks friends who are online now, a gray one those who are not. A message or a chat can be deleted on your side
 - **Camera**: photos, selfies, portraits with a blurred background, panoramas, bursts (hold the shutter), videos with the
-  sounds of the game and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
+  sounds of the game (and your own voice, with the microphone button: off until you press it) and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
   the place and the in-game time. Videos are MP4 files of up to 3 minutes and need the same Chrome or Edge as calls
 - **Photos**: look at photos and videos, add pictures from your computer (+), adjust the light, crop, turn, draw or put
   emoji on a photo (saved as a copy); move and scale one to be the wallpaper of the lock screen, the
@@ -105,18 +109,26 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   - Archery: twelve arrows in four rounds, at targets that stand still, slide, swing, and hide behind a windmill. Hold to
     draw, let go when the ring is green, mind the wind; a golden apple is worth 15.
   - Golf: three courses (Open Plains, Deep Forest, Coral Isles) of six holes each, with bends, trees in the way, bunkers and
-    ponds. Pull down and stop just right: too hard or too soft, and the ball swerves. A school teaches it in six lessons.
+    ponds. Pull down and stop just right: too hard or too soft, and the ball swerves. The button with the hole opens its map:
+    how the wind blows, where a full swing lands, and drag to aim. A school teaches it in six lessons.
     Animals graze beside the fairway and run from the ball, birds fly up, dolphins jump off the isles.
   - Tennis: the movement keys run, the mouse aims and hits, Space jumps, Shift or the right button dashes; Esc lets go of the
     mouse. With a friend the time between the two phones is shown, and made up for.
   - Karts: three laps on Palm Bay, Red Canyon or Frost Ridge, in one of three karts, against five bots, a friend and four
     bots (you both need 0.7.2 or newer), or your own best lap. Hold Space in a bend to drift: the longer, the bigger the push.
-    Each circuit has a short cut; the gas is automatic unless you turn that off.
+    Each circuit has a short cut. Easy driving, on at first, steers along and slows down for bends; without
+    it the gas is automatic, or on W.
   - When it is your turn and nothing happens for a while, or a throw was too slow, it shows how it is done.
   - Before a friend is asked, the phones measure how long a message takes there and back. If that is too long for the sport,
     you are asked whether you want to play anyway, and so is your friend.
 
   The menu in a game sets the music and how sharp the picture is (Low, Medium, High)
+- **NiaMania** (Store > Games): press the keys as the notes of a song come down to the line. No songs come with it: put in
+  song files you have (`.osz` or `.osu`) with the plus. Songs made for one to nine lanes are played as they are, others are
+  dealt out to four. The keys (D F J K for four lanes), how fast the notes fall and how late your sound comes can be set;
+  after a song it says how early or late you press, and can set that itself. Best scores are kept, and a song can also play
+  by itself. Pick the shape, finish, colors and size of the notes and what flashes on a hit, or put in a skin file you have
+  (`.osk`): its notes, keys, lights, words and numbers are used on the lanes. Songs and skins stay on your computer. Not affiliated with osu! or ppy
 - **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend
   from Contacts, whichever Minecraft version they play. Tap or drag a piece; the dots show where it may go. A friend needs
   OSS Phone 0.7.0-beta.6 or newer; the game waits if one of you drops out
@@ -124,10 +136,17 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   They ring while the game is open, also when the phone is put away
 - **Calendar**: events, also every week, month or year, with a notification before
 - **Notes**: folders, search, pinned notes, and Recently Deleted for 30 days
-- **Calculator**: with a history; it also counts stacks, shulker boxes and chests, and finds the other end of a Nether portal
+- **Calculator**: with a history; it also counts stacks, shulker boxes and chests, and finds the other end of a Nether portal. Its scientific
+  page (the key at the bottom left) has powers, roots and angles, derivatives, integrals, limits, equations and graphs
+- **Converter** (in the Store): 57 kinds of units, more than 400 in all, from kilometers and rai to file sizes, dBm, radiation and blue whales.
+  Type a number once and it stands there in every unit of its kind; click a unit to type in that one. "5 ft to cm" works in the search.
+  Everything stands in 13 categories, together with 30 calculations: volts, amps, watts and ohms (DC, AC, 3 phases), electricity bills,
+  voltage drop, wire gauges, batteries, LED resistors, filters, download times, number bases, calendars (Buddhist Era too), days between
+  dates, world clock, Unix time, sizes of shoes, clothes and rings, cups to grams, ovens, color codes, exposure, focal length, notes, tempo,
+  steel hardness, wind force, earthquakes, felt temperature and BMI. No money rates. All of it without the internet
 - **Translate**: 39 languages. It uses the translator that is part of Google Chrome 138 and later, hidden in the background: each language is loaded once (about 80 MB), then it works without the internet, and what you write is not sent anywhere
 - **Weather**: in the world, where you are and at your pins in Maps
-- **Settings**, and **Store**, where the optional apps are installed and removed
+- **Settings**, and **Store**, where more apps are installed and removed (those that come with the phone stay)
 
 MeTube, Browser and Music use the browser engine that is part of Windows (WebView2) and macOS (WebKit), so there is
 nothing to download. Where that is missing (Linux, or WebView2 was removed) they use an installed Chrome or Edge, or
@@ -173,6 +192,9 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   controls it, at home or outside. In calls you can talk on it and use its real camera. "Calls from the App" lets it call
   your contacts by itself, with the game open or closed: it gets a copy of this phone's key and contacts for that. Remove,
   or switching it off, makes a new key. Up to four phones. A paired phone is removed after 24 hours and has to be paired again.
+  "Its Screen, in Here" is the other way round: your real phone's screen on this one, to touch and to type on. Its owner starts
+  it in the app ("Show my screen in the game") and Android asks each time; touches need one more switch in Android's settings.
+  It needs OSS Link 0.3.0 on Android. Whoever sees this phone then sees that screen too, also when you hold it out or stream.
 - Settings ▸ Language: the menus in English, Thai, Russian, Spanish, Portuguese, German, French or Japanese, or the same as
   Minecraft. Messages, names and web pages stay as they are.
 - Settings ▸ Appearance: light, dark, or automatic (dark at night in your world).
@@ -183,6 +205,11 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   up can be set there too (or in Key Binds). **H** hangs up from the start, unless you use that key for something else.
 - Video calls: behind your own picture the surroundings are blurred. Settings ▸ Blur Selfie Background off shows the real
   place behind you, but the game then draws the world twice and runs slower
+- Red numbers on the icons say how much came in for an app that you have not looked at yet; in Messages each chat counts
+  until you read it. They can be turned off in Settings ▸ Notifications
+- Pull down from the top right corner, also on the lock screen and sideways, for the switches: Air, show my screen, silent,
+  alerts on the game's screen, music (yours, or Spotify on this computer), orientation lock, dark mode, Do Not Disturb,
+  brightness, loudness of music and videos, flashlight, timers, calculator, camera, lock. Push up or tap beside them to close
 - A banner on the phone opens its app with a tap; pull it up or to a side and it is gone
 - A new message can be answered where it shows: **Reply** in the banner on the phone, or Enter for the one at the edge of
   the game's screen (or while you play with the phone in the hand). Enter sends, Esc closes. The key can be changed.
@@ -275,10 +302,13 @@ turns that version's lines on and the others off:
 - `pool/`: Cue Sports: how balls move (`Table`), the games (`Mode`), rules and turns (`Game`, `Rules`), the bot (`Bot`), its
   pictures (`Look`), the 3D hall of the first page (`Hall`), the lessons (`Lesson`, `Coach`), and asking and playing friends (`Pool`, over the link of `comms/`). Both phones work out every shot themselves, so `Table`
   must give the same numbers on every computer; `platform/talk.sh` compares them between two versions
+- `beat/`: NiaMania: reading a song's notes (`Chart`), one go at it with its score (`Play`), and the songs that were put in
+  (`Shelf`), and the looks of others (`Skin`, read out of its file). `music/BeatSound` plays them in a hidden page and knows to the millisecond what is heard. No code, picture or
+  sound of another game is in it
 - `chess/`: rules (`Board`), the bot (`Bot`), a game as it goes (`Match`), the pieces (`Pieces`), and asking and playing
   friends (`Chess`). Each phone checks the other's moves by the rules; what gets lost on the way is sent again
 - `sport/`: Sports Hub: one class of rules and physics for each sport (`Bowling`, `Archery`, `Golf`, `Tennis`), the clubs and
-  the courses (`Club`, `Hole`), how all of it is drawn (`Stage`, `Island`), and playing with a friend (`Sports`)
+  the courses (`Club`, `Hole`), how all of it is drawn (`Stage`, `Island`), how people move (`Poses`), and playing with a friend (`Sports`)
 - Light and dark: colors that differ are made with `Ui.shade` (`Ui.PAGE`, `Ui.CARD`, `Ui.LABEL`...) and change by
   themselves; use them instead of `Color.WHITE` for anything that is not white on purpose
 - `game/Quiet`: Do Not Disturb, and when a fight is on
@@ -313,6 +343,10 @@ Mozilla Public License 2.0 (see `LICENSE`).
 Third-party parts keep their own licenses:
 - Browser engine and page scripts from [Doomscroll](https://github.com/FlxmeMC/doomscroll), MIT
   (`META-INF/LICENSE-doomscroll.txt`)
+- The letters of NiaMania, and the Thai letters of the whole phone, are [Kanit](https://github.com/cadsondemak/kanit) by the Kanit Project Authors, SIL Open Font License 1.1
+  (`assets/ossphone/niamania/KANIT-LICENSE.txt`)
+- Most unit names of the Converter in other languages come from the Unicode CLDR by way of ICU, Unicode License V3
+  (`assets/ossphone/convert/UNICODE-LICENSE.txt`)
 - [PeerJS](https://github.com/peers/peerjs) 1.5.5, MIT (`assets/ossphone/comms/PEERJS-LICENSE.txt`)
 - The phone body is converted from "iphone 14" by Asher Dipprey
   (https://sketchfab.com/3d-models/iphone-14-adc4ea80bf314a14b8addcb687e6506a), CC BY 4.0. It was simplified,

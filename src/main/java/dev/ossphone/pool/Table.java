@@ -169,11 +169,69 @@ public final class Table {
       return moving;
    }
 
+   /** The fastest a ball may come to the middle of a pocket, and to its edge, to drop. */
+   private static final double DEEP = 1450.0;
+   private static final double SHALLOW = 170.0;
+   /** One that was thrown back and is slower than this has no way out any more. */
+   private static final double SPENT = 330.0;
+
+   /** Whether a ball this fast, that far beside the middle, drops. */
+   private static boolean slow(Ball b, double[] p, double dx, double dy) {
+      double v = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+      if (v < SHALLOW) {
+         return true;
+      }
+
+      double in = 1.0 - Math.min(1.0, Math.abs(dx * b.vy - dy * b.vx) / v / p[2]);
+      return v < SHALLOW + (DEEP - SHALLOW) * in * in * Math.sqrt(in);
+   }
+
+   /** In the mouth of a pocket: it drops at once, or goes on to the back of it. */
+   private static boolean drops(Ball b, double[] p, double dx, double dy) {
+      if (b.jaws == p) {
+         return b.vx * b.vx + b.vy * b.vy < SHALLOW * SHALLOW;
+      }
+
+      b.jaws = p;
+      return slow(b, p, dx, dy);
+   }
+
+   /** Too fast to drop, it came to the other side of the pocket: thrown back, until it is slow enough or out again. */
+   private static boolean rattles(Ball b, double[] p, double dx, double dy, Shot shot) {
+      double d = Math.sqrt(dx * dx + dy * dy);
+      double x = dx / d;
+      double y = dy / d;
+      // Which way the table is.
+      double tx = p[0] < 0.0 ? 1.0 : -1.0;
+      double ty = p[1] < 0.0 ? 1.0 : p[1] > H ? -1.0 : 0.0;
+      if ((x * tx + y * ty) / Math.sqrt(1.0 + ty * ty) > 0.72) {
+         b.jaws = null;
+         return false;
+      }
+
+      double vn = b.vx * x + b.vy * y;
+      b.x = p[0] + x * (p[2] - 0.01);
+      b.y = p[1] + y * (p[2] - 0.01);
+      if (vn > 0.0) {
+         b.vx -= 1.65 * vn * x;
+         b.vy -= 1.65 * vn * y;
+         b.vx *= 0.85;
+         b.vy *= 0.85;
+         b.wx *= 0.4;
+         b.wy *= 0.4;
+         b.wz *= 0.6;
+         shot.hear(Sound.RAIL, vn / 700.0);
+      }
+
+      return b.vx * b.vx + b.vy * b.vy < SPENT * SPENT;
+   }
+
    private static void edge(Ball b, Shot shot) {
       for (double[] p : shot.closed ? new double[0][] : POCKETS) {
          double dx = b.x - p[0];
          double dy = b.y - p[1];
-         if (dx * dx + dy * dy < p[2] * p[2]) {
+         if (dx * dx + dy * dy < p[2] * p[2] ? drops(b, p, dx, dy) : b.jaws == p && rattles(b, p, dx, dy, shot)) {
+            b.jaws = null;
             b.out = true;
             b.on = false;
             b.hole = p;

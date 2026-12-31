@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import dev.ossphone.OssConfig;
 import dev.ossphone.comms.Comms;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,17 +44,14 @@ public final class Cases {
       this.loaded = true;
       Look l = null;
       try {
-         Path f = file();
-         if (Files.exists(f)) {
-            Stored s = new Gson().fromJson(Files.readString(f), Stored.class);
-            if (s != null) {
-               l = Look.read(s.look);
-               if (s.saved != null) {
-                  s.saved.stream().filter(q -> Look.read(q) != null).limit(MAX_SAVED).forEach(this.saved::add);
-               }
+         Stored s = dev.ossphone.SafeFile.read(file(), t -> new Gson().fromJson(t, Stored.class));
+         if (s != null) {
+            l = Look.read(s.look);
+            if (s.saved != null) {
+               s.saved.stream().filter(q -> Look.read(q) != null).limit(MAX_SAVED).forEach(this.saved::add);
             }
          }
-      } catch (IOException | RuntimeException | LinkageError e) {
+      } catch (RuntimeException | LinkageError e) {
          Comms.LOGGER.warn("OSS Phone: could not read ossphone-case.json");
       }
 
@@ -73,10 +69,7 @@ public final class Cases {
       }
 
       try {
-         Path f = file();
-         Path part = f.resolveSibling(f.getFileName() + ".part");
-         Files.writeString(part, new Gson().toJson(s));
-         Files.move(part, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+         dev.ossphone.SafeFile.write(file(), new Gson().toJson(s));
       } catch (IOException | RuntimeException | LinkageError e) {
          Comms.LOGGER.warn("OSS Phone: could not save ossphone-case.json");
       }

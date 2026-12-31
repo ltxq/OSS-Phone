@@ -1,5 +1,5 @@
 #!/bin/sh
-# Quick checks without the game: saving, reminders, reactions, identity, lyrics, languages, the call page and the TokTok page (needs Node.js 18 or newer; the TokTok page 22 and Chrome or Edge).
+# Quick checks without the game: saving, reminders, reactions, identity, lyrics, languages, the scientific calculator, the real phone's screen, the call page, NiaMania and its rooms, broken apps and files, and the TokTok page (needs Node.js 18 or newer; the TokTok page 22 and Chrome or Edge).
 # Needs a build first: sh build.sh
 set -e
 cd "$(dirname "$0")"
@@ -9,7 +9,7 @@ OUT=build/tests
 mkdir -p "$OUT/classes"
 # In a file: the class path is too long for a Windows command line.
 printf -- '-cp "%s"\n' "$OUT/classes$SEP$(cat build/classpath-mc26.3.txt)" > "$OUT/cp.txt"
-"$JDK/javac" -nowarn -encoding UTF-8 "@$OUT/cp.txt" -d "$OUT/classes" tools/tests/dev/ossphone/comms/Checks.java tools/tests/dev/ossphone/comms/SmoothChecks.java tools/tests/dev/ossphone/comms/FriendChecks.java tools/tests/dev/ossphone/air/HeadChecks.java tools/tests/dev/ossphone/camera/ClipChecks.java tools/tests/dev/ossphone/music/MusicChecks.java tools/tests/dev/ossphone/os/PhoneChecks.java tools/tests/dev/ossphone/os/HomeChecks.java tools/tests/dev/ossphone/os/LetterChecks.java tools/tests/dev/ossphone/os/LangChecks.java tools/tests/dev/ossphone/os/apps/TranslateChecks.java tools/tests/dev/ossphone/web/SaveChecks.java
+"$JDK/javac" -nowarn -encoding UTF-8 "@$OUT/cp.txt" -d "$OUT/classes" tools/tests/dev/ossphone/comms/Checks.java tools/tests/dev/ossphone/comms/SmoothChecks.java tools/tests/dev/ossphone/comms/FriendChecks.java tools/tests/dev/ossphone/air/HeadChecks.java tools/tests/dev/ossphone/camera/ClipChecks.java tools/tests/dev/ossphone/music/MusicChecks.java tools/tests/dev/ossphone/os/PhoneChecks.java tools/tests/dev/ossphone/os/HomeChecks.java tools/tests/dev/ossphone/os/LetterChecks.java tools/tests/dev/ossphone/os/LangChecks.java tools/tests/dev/ossphone/os/apps/TranslateChecks.java tools/tests/dev/ossphone/web/SaveChecks.java tools/tests/dev/ossphone/os/BackChecks.java tools/tests/dev/ossphone/os/BeatChecks.java tools/tests/dev/ossphone/os/BeatListChecks.java tools/tests/dev/ossphone/beat/RoomChecks.java tools/tests/dev/ossphone/render/CallCordChecks.java tools/tests/dev/ossphone/maths/MathsChecks.java tools/tests/dev/ossphone/os/ScienceChecks.java tools/tests/dev/ossphone/os/RealPhoneChecks.java tools/tests/dev/ossphone/convert/ConvertChecks.java
 "$JDK/java" "@$OUT/cp.txt" dev.ossphone.comms.Checks
 "$JDK/java" "@$OUT/cp.txt" dev.ossphone.comms.FriendChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.air.HeadChecks
@@ -21,6 +21,15 @@ printf -- '-cp "%s"\n' "$OUT/classes$SEP$(cat build/classpath-mc26.3.txt)" > "$O
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.LetterChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.LangChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.apps.TranslateChecks
+"$JDK/java" -Djava.awt.headless=true "-Dpicture=$OUT/broken.png" "@$OUT/cp.txt" dev.ossphone.os.BackChecks
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.BeatChecks "$OUT/beat" en
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.BeatListChecks "$OUT/songs" en
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.beat.RoomChecks "$OUT/rooms" en
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.render.CallCordChecks
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.maths.MathsChecks
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.ScienceChecks
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.os.RealPhoneChecks
+"$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.convert.ConvertChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.web.SaveChecks
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.web.SaveChecks system
 "$JDK/java" -Djava.awt.headless=true "@$OUT/cp.txt" dev.ossphone.web.SaveChecks chrome

@@ -446,6 +446,18 @@ public final class Remote {
          }
          case "on" -> this.on(o.get("id").getAsString());
          case "off" -> this.off();
+         case "share" -> this.sharing(true, o.get("on").getAsBoolean(), o.get("hand").getAsBoolean());
+         case "write" -> {
+            this.writes = o.get("on").getAsBoolean();
+            this.comms.changed();
+         }
+         case "see" -> {
+            // While that phone shows its own screen nobody looks at ours there.
+            boolean sees = o.get("on").getAsBoolean();
+            if (this.connected != null) {
+               Minecraft.getInstance().execute(() -> this.show(sees && this.connected != null));
+            }
+         }
          case "rate" -> this.rate = Math.max(30, Math.min(120, o.get("n").getAsInt()));
          case "d" -> {
             this.finger.clear();
@@ -585,6 +597,129 @@ public final class Remote {
       }
    }
 
+   // ------------------------------------------------------------ the real phone's own screen, in this one
+
+   /** The longest one of its pictures waits for its turn, in ms: whoever touches it wants to see that. */
+   private static final double MINE_WAIT = 25.0;
+   private volatile FriendPicture mine = new FriendPicture(MINE_WAIT);
+   private volatile boolean canShare;
+   private volatile boolean shares;
+   private volatile boolean hand;
+   private volatile boolean writes;
+   private boolean watches;
+   private String mineUrl;
+
+   /** The app that is connected can show its phone's screen: its owner decides there whether it does. */
+   public boolean canShare() {
+      return this.canShare;
+   }
+
+   public boolean shares() {
+      return this.shares;
+   }
+
+   /** Its owner lets us touch it, too. */
+   public boolean hand() {
+      return this.shares && this.hand;
+   }
+
+   /** What is typed goes to the real phone: it is in a text field, or the player wants it so. */
+   public boolean writes() {
+      return this.hand() && this.writes;
+   }
+
+   public void setWrites(boolean on) {
+      this.writes = on;
+   }
+
+   /** The newest picture of its screen, or null. The phone's drawing thread only. */
+   public BufferedImage mine() {
+      return this.mine.latest();
+   }
+
+   public long mineCount() {
+      return this.mine.count();
+   }
+
+   /** Somebody looks at it: only then it is filmed and sent. */
+   public synchronized void watchMine(boolean on) {
+      if (this.watches != on) {
+         this.watches = on;
+         this.mineLine();
+      }
+   }
+
+   private synchronized void mineLine() {
+      boolean want = this.watches && this.shares;
+      LocalHttp http = this.comms.http();
+      if (want == (this.mineUrl != null) || http == null) {
+         return;
+      }
+
+      if (want) {
+         FriendPicture p = new FriendPicture(MINE_WAIT);
+         this.mine = p;
+         this.mineUrl = http.receive(p::take);
+         this.comms.js("ppr.mine", this.mineUrl);
+      } else {
+         http.forget(this.mineUrl);
+         this.mineUrl = null;
+         this.mine = new FriendPicture(MINE_WAIT);
+         this.comms.js("ppr.mine", "");
+      }
+   }
+
+   private void sharing(boolean can, boolean on, boolean hand) {
+      this.canShare = can;
+      this.shares = on;
+      this.hand = hand;
+      if (!on || !hand) {
+         this.writes = false;
+      }
+
+      this.mineLine();
+      this.comms.changed();
+   }
+
+   private void tell(JsonObject o) {
+      if (this.hand()) {
+         this.comms.eval("ppr.hand(" + o + ")");
+      }
+   }
+
+   /** {@code kind}: d down, m moves, u up; x and y from 0 to 1 over the real screen. */
+   public void touch(String kind, float x, float y) {
+      JsonObject o = new JsonObject();
+      o.addProperty("k", kind);
+      o.addProperty("x", x);
+      o.addProperty("y", y);
+      this.tell(o);
+   }
+
+   public void wheel(float x, float y, float by) {
+      JsonObject o = new JsonObject();
+      o.addProperty("k", "w");
+      o.addProperty("x", x);
+      o.addProperty("y", y);
+      o.addProperty("by", by);
+      this.tell(o);
+   }
+
+   /** back, home, recents, backspace, enter, left or right. */
+   public void pressKey(String key) {
+      JsonObject o = new JsonObject();
+      o.addProperty("k", "key");
+      o.addProperty("key", key);
+      this.tell(o);
+   }
+
+   public void write(String text) {
+      JsonObject o = new JsonObject();
+      o.addProperty("k", "text");
+      o.addProperty("s", text);
+      this.tell(o);
+   }
+
    private interface Touch {
       void at(PhoneOS os, float x, float y);
    }
@@ -637,8 +772,17 @@ public final class Remote {
       }
 
       this.tellCalls();
-      Minecraft.getInstance().execute(() -> PhoneRenderer.watch(this::picture, () -> this.rate, this::follow));
+      Minecraft.getInstance().execute(() -> this.show(true));
       this.comms.changed();
+   }
+
+   /** Client thread: whether the real phone gets our screen. */
+   private void show(boolean on) {
+      if (on) {
+         PhoneRenderer.watch(this::picture, () -> this.rate, this::follow);
+      } else {
+         PhoneRenderer.watch(null, null, null);
+      }
    }
 
    private void off() {
@@ -646,7 +790,8 @@ public final class Remote {
          this.connected = null;
          this.mic = false;
          this.lens(false);
-         Minecraft.getInstance().execute(() -> PhoneRenderer.watch(null, null, null));
+         this.sharing(false, false, false);
+         Minecraft.getInstance().execute(() -> this.show(false));
          this.comms.changed();
       }
    }

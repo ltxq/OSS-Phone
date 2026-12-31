@@ -213,6 +213,9 @@ public abstract class Scene {
       this.r.land = null;
    }
 
+   /** How many times its own size a square of ground is away before it is not cut into four any more. */
+   protected double keen = 6.5;
+
    private void square(Land m, double x, double z, double size, double near, double finest) {
       double c = size * 0.5;
       double y = m.shape.height(x + c, z + c);
@@ -221,7 +224,7 @@ public abstract class Scene {
       }
 
       double d = Math.max(Math.abs(x + c - this.eyeX), Math.abs(z + c - this.eyeZ));
-      if (size > near && d < size * 6.5 + 2.0 && size > finest) {
+      if (size > near && d < size * this.keen + 2.0 && size > finest) {
          this.square(m, x, z, c, near, finest);
          this.square(m, x + c, z, c, near, finest);
          this.square(m, x, z + c, c, near, finest);
@@ -229,17 +232,46 @@ public abstract class Scene {
          return;
       }
 
-      // A little over the edge, so that no gap shows between big and small ones.
-      double e = size * 0.015;
-      double x0 = x - e;
-      double x1 = x + size + e;
-      double z0 = z - e;
-      double z1 = z + size + e;
-      this.put(0, x0, m.shape.height(x0, z1), z1, x0, z1);
-      this.put(1, x1, m.shape.height(x1, z1), z1, x1, z1);
-      this.put(2, x1, m.shape.height(x1, z0), z0, x1, z0);
-      this.put(3, x0, m.shape.height(x0, z0), z0, x0, z0);
+      double x1 = x + size;
+      double z1 = z + size;
+      double lf = this.lies(m, x, z1, size);
+      double rf = this.lies(m, x1, z1, size);
+      double rn = this.lies(m, x1, z, size);
+      double ln = this.lies(m, x, z, size);
+      this.put(0, x, lf, z1, x, z1);
+      this.put(1, x1, rf, z1, x1, z1);
+      this.put(2, x1, rn, z, x1, z);
+      this.put(3, x, ln, z, x, z);
+      if (Math.abs(lf + rn - rf - ln) < 0.004 * size) {
+         this.r.face(null, 1.0F, true, true, this.v);
+         return;
+      }
+
+      // Four corners that are not level with each other are two triangles, or the hill would show teeth.
+      this.put(2, x, ln, z, x, z);
       this.r.face(null, 1.0F, true, true, this.v);
+      this.put(0, x1, rf, z1, x1, z1);
+      this.put(1, x1, rn, z, x1, z);
+      this.r.face(null, 1.0F, true, true, this.v);
+   }
+
+   /**
+    * How high a corner of a square of this size lies. The further away, the more it lies like the square of twice the size
+    * would: where the bigger ones begin both are the same, so nothing jumps while driving and no gap shows between them.
+    */
+   private double lies(Land m, double x, double z, double size) {
+      double y = m.shape.height(x, z);
+      double d = Math.max(Math.abs(x - this.eyeX), Math.abs(z - this.eyeZ));
+      double from = (this.keen + 0.5) * size + 2.0;
+      double t = (d - from) / ((this.keen * 2.0 - 1.0) * size + 2.0 - from);
+      double ox = (Math.round(x / size) & 1L) * size;
+      double oz = (Math.round(z / size) & 1L) * size;
+      if (size >= 32.0 || t <= 0.0 || ox == 0.0 && oz == 0.0) {
+         return y;
+      }
+
+      double wide = (m.shape.height(x - ox, z - oz) + m.shape.height(x + ox, z + oz)) * 0.5;
+      return y + (wide - y) * Math.min(1.0, t);
    }
 
    protected void floor(String t, double shade, double x0, double x1, double y, double z0, double z1, double size) {

@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -180,14 +179,7 @@ public final class Identity {
          o.add("before", this.before);
       }
 
-      Path part = file.resolveSibling(file.getFileName() + ".part");
-      Files.deleteIfExists(part);
-      if (Files.getFileStore(file.getParent()).supportsFileAttributeView("posix")) {
-         Files.createFile(part, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-      }
-
-      Files.writeString(part, o.toString());
-      Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
+      dev.ossphone.SafeFile.write(file, o.toString(), true);
    }
 
    public static Identity load(Path file) throws Exception {

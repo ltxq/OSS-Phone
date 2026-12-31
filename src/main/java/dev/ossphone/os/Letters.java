@@ -54,7 +54,8 @@ final class Letters {
 
    /** The text in pieces with a font for each, or null if the font has all of it. */
    static List<Part> parts(Font f, String s) {
-      if (f.canDisplayUpTo(s) == -1) {
+      boolean thai = thai(s) && !own(f) && kanit() != null;
+      if (!thai && f.canDisplayUpTo(s) == -1) {
          return null;
       }
 
@@ -73,6 +74,7 @@ final class Letters {
    private static List<Part> split(Font f, String s) {
       List<Part> out = new ArrayList<>();
       Font east = east(f, s);
+      Font thai = thai(s) && !own(f) && kanit() != null ? sized(kanit(), bold(f), f.getSize2D() * THAI) : null;
       Font now = f;
       int from = 0;
       for (int i = 0; i < s.length(); ) {
@@ -81,6 +83,8 @@ final class Letters {
          if (i > 0 && joins(c)) {
             // A mark belongs to its letter.
             next = now;
+         } else if (thai != null && thai(c)) {
+            next = thai;
          } else if (f.canDisplay(c) || blank(c)) {
             next = f;
          } else if (now != f && has(now, c)) {
@@ -103,6 +107,48 @@ final class Letters {
 
       out.add(new Part(s.substring(from), now));
       return List.copyOf(out);
+   }
+
+   // ------------------------------------------------------------ Thai
+
+   /** Beside the phone's letters the Thai ones look as large as those at a little less than their size. */
+   private static final float THAI = 0.96F;
+   private static Optional<Font> kanit;
+
+   private static boolean thai(int c) {
+      return c > 0xE00 && c < 0xE7F;
+   }
+
+   private static boolean thai(String s) {
+      for (int i = 0; i < s.length(); i++) {
+         if (thai(s.charAt(i))) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /** Dots stay dots, and a font that was chosen for its Thai letters stays too. */
+   private static boolean own(Font f) {
+      return PixelFont.is(f) || f.getFamily(Locale.ENGLISH).startsWith("Kanit");
+   }
+
+   private static boolean bold(Font f) {
+      return f.isBold() || f.getFontName(Locale.ENGLISH).contains("old");
+   }
+
+   /** Comes with the phone, for Thai on every computer: those of Windows put the marks too far to the right in Java. */
+   private static synchronized Font kanit() {
+      if (kanit == null) {
+         try (java.io.InputStream in = Letters.class.getResourceAsStream("/assets/ossphone/niamania/kanit.ttf")) {
+            kanit = in == null ? Optional.empty() : Optional.of(Font.createFont(Font.TRUETYPE_FONT, in));
+         } catch (java.io.IOException | java.awt.FontFormatException | RuntimeException e) {
+            kanit = Optional.empty();
+         }
+      }
+
+      return kanit.orElse(null);
    }
 
    private static boolean joins(int c) {
@@ -150,7 +196,7 @@ final class Letters {
 
    private static Font find(Font f, Font east, int c) {
       boolean dots = PixelFont.is(f);
-      boolean bold = f.isBold() || f.getFontName(Locale.ENGLISH).contains("old");
+      boolean bold = bold(f);
       if (dots && !shaped(c)) {
          Font p = PixelFont.more(c, bold);
          if (p != null) {

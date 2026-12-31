@@ -97,6 +97,17 @@
     }, 16);
   };
 
+  // Now and then YouTube asks to open its app instead. It pauses the video until it is closed, covers Shorts, and
+  // sideways it is out of sight behind the player: closed with its own button, which also lets the video go on.
+  // Only the one that leads to the app; anything else YouTube says stays.
+  const closeAppOffer = () => {
+    for (const box of document.querySelectorAll('yt-enforcement-message-view-model')) {
+      const toApp = [...box.querySelectorAll('a[href]')].some(a => /^(intent|vnd\.youtube|youtube):/.test(a.getAttribute('href')));
+      const close = box.querySelector('button[aria-label]');
+      if (toApp && close && close.getClientRects().length) close.click();
+    }
+  };
+
   // The phone's volume. YouTube's own mobile page has none.
   let volume = -1;
   window.__metubeVolume = v => { volume = v; };
@@ -106,6 +117,7 @@
   let longId = '';
   setInterval(() => {
     keepStyle();
+    closeAppOffer();
     const watch = location.pathname === '/watch';
     const shorts = location.pathname.startsWith('/shorts/');
     const id = watch ? new URLSearchParams(location.search).get('v') || '' : shorts ? location.pathname.split('/')[2] : '';

@@ -19,6 +19,7 @@ public final class LocalHttp {
       "/comms.html", "text/html; charset=utf-8",
       "/comms.js", "text/javascript; charset=utf-8",
       "/remote.js", "text/javascript; charset=utf-8",
+      "/rooms.js", "text/javascript; charset=utf-8",
       "/peerjs.min.js", "text/javascript; charset=utf-8",
       "/tester.html", "text/html; charset=utf-8",
       "/translate.html", "text/html; charset=utf-8"

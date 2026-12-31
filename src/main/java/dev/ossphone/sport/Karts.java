@@ -62,6 +62,7 @@ public final class Karts extends Match {
 
          int i = this.place.ordinal();
          this.race = new Race(track, this.model, this.rival == Rival.NONE, this.rival == Rival.FRIEND ? 1 : this.level, GHOSTS[i], OssConfig.get().kartLap(i) / 100.0, this.theirs, this.first);
+         this.race.me().help = OssConfig.get().kartHelp();
       }
 
       this.race.advance(dt);

@@ -207,6 +207,11 @@ public final class Lens {
       take(part, done);
    }
 
+   /** At most as high as the frame is. */
+   public static int high(int wanted) {
+      return Math.max(1, Math.min(wanted, Mc.mainTarget().height));
+   }
+
    /** The frame is wide enough for {@link #middle} to cut a picture of this shape out of it. */
    public static boolean wideEnough(float aspect) {
       RenderTarget main = Mc.mainTarget();

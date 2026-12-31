@@ -1,13 +1,14 @@
 {
   "key.category.ossphone.main": "OSS Phone",
-  "key.ossphone.open": "หยิบ / เก็บมือถือ",
-  "key.ossphone.hold": "ถือมือถือเดิน / กลับมาใช้",
-  "key.ossphone.rotate": "หมุนมือถือแนวนอน",
-  "key.ossphone.zoom": "เอามือถือมาไว้กลางจอ",
-  "key.ossphone.back": "พลิกดูหลังเครื่อง",
-  "key.ossphone.show": "ยื่นจอให้คนอื่นดู",
+  "key.ossphone.open": "หยิบมือถือขึ้นมา / เก็บ",
+  "key.ossphone.hold": "สลับเมาส์: กดมือถือ / เล่นเกม",
+  "key.ossphone.rotate": "หมุนจอ แนวนอน / แนวตั้ง",
+  "key.ossphone.zoom": "ขยายมือถือ / ย่อกลับ",
+  "key.ossphone.back": "พลิกดูด้านหลังมือถือ",
+  "key.ossphone.show": "โชว์จอมือถือให้คนอื่นดู",
+  "key.ossphone.lock": "ปิดหน้าจอ (ล็อกเครื่อง)",
   "key.ossphone.answer": "รับสาย",
-  "key.ossphone.reply": "ตอบข้อความที่เพิ่งเข้า",
-  "key.ossphone.hangup": "วางสาย / ปฏิเสธสาย",
+  "key.ossphone.reply": "ตอบข้อความที่เพิ่งเด้งเข้ามา",
+  "key.ossphone.hangup": "วางสาย / ไม่รับสาย",
   "ossphone.screen": "มือถือ"
 }

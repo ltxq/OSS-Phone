@@ -357,6 +357,10 @@ public final class GameDevice implements Device {
                };
                if (zoom == 1.0F && Lens.wideEnough((float)to.width() / to.height())) {
                   Lens.middle(to.width(), to.height(), both);
+               } else if (Lens.wideEnough((float)to.width() / to.height())) {
+                  // Zoomed: of the same shape already, with all the pixels the frame has. The rest is cut away later.
+                  int high = Lens.high(Math.round(to.height() * zoom));
+                  Lens.middle(Math.max(1, Math.round((float)high * to.width() / to.height())), high, both);
                } else {
                   Lens.grab(Math.round(Math.max(to.height(), 960) * zoom), both);
                }
@@ -711,11 +715,18 @@ public final class GameDevice implements Device {
          case "answer" -> OssPhone.answerKey;
          case "reply" -> OssPhone.replyKey;
          case "show" -> OssPhone.showKey;
+         case "lock" -> OssPhone.lockKey;
          default -> OssPhone.hangUpKey;
       };
    }
 
    private volatile String asked;
+
+   @Override
+   public void showScreen() {
+      Minecraft mc = Minecraft.getInstance();
+      mc.execute(() -> dev.ossphone.render.Showing.toggle(mc));
+   }
 
    @Override
    public void decorate() {

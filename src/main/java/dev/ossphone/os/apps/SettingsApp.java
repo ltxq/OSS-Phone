@@ -29,7 +29,8 @@ public final class SettingsApp implements PhoneApp {
    private final HoldPage holdPage = new HoldPage(this.hits);
    private final AnglePage anglePage = new AnglePage(this.hits);
    private final SoundsPage soundsPage = new SoundsPage(this.hits);
-   private final RemotePage remotePage = new RemotePage(this.hits);
+   private final RemotePage remotePage = new RemotePage(this.hits, () -> this.page = "mirror");
+   private final MirrorPage mirror = new MirrorPage(this, this::unmirror);
    private String page = "main";
 
    private static OssConfig cfg() {
@@ -68,6 +69,12 @@ public final class SettingsApp implements PhoneApp {
             this.header(g, os, "Video Call Angle");
             this.anglePage.render(g, os);
          }
+         case "mirror" -> {
+            this.mirror.render(g, mx, my, os);
+            if (!this.mirror.shown() && !os.landscapeLayout()) {
+               this.header(g, os, "Real Phone");
+            }
+         }
          case "remote" -> {
             this.header(g, os, "Real Phone");
             this.remotePage.render(g, os);
@@ -84,6 +91,8 @@ public final class SettingsApp implements PhoneApp {
             this.hits.add(0.0F, 66.0F, 200.0F, 58.0F, () -> this.back(os));
             this.soundsPage.render(g, os);
          }
+         case "lock" -> this.lockPage(g, os);
+         case "reset" -> this.resetPage(g, os);
          case "about" -> this.aboutPage(g, os);
          default -> this.mainPage(g, os, mx, my);
       }
@@ -92,7 +101,7 @@ public final class SettingsApp implements PhoneApp {
    // ------------------------------------------------------------ first page and search
 
    /** The rows of the first page, card by card. */
-   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font", "language"}, {"hand", "position", "others"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"remote"}, {"about"}};
+   private static final String[][] CARDS = {{"case", "headphones", "look", "color", "wallpaper", "icons", "font", "language"}, {"hand", "position", "others", "lock"}, {"quiet", "alerts", "sounds"}, {"quality", "angle", "blur"}, {"remote"}, {"reset", "about"}};
    private static final String[] LOOK = {"Light", "Dark", "Automatic"};
    private static final String[] QUIET = {"Off", "On", "In Fights"};
    private float mainScroll;
@@ -144,6 +153,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Phone Position", "tilt lean size move sideways upright \u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07 \u0e40\u0e2d\u0e35\u0e22\u0e07 \u0e02\u0e19\u0e32\u0e14", "position", null),
       new Find("Do Not Disturb", "silence focus quiet dnd fight boss pvp \u0e2b\u0e49\u0e32\u0e21\u0e23\u0e1a\u0e01\u0e27\u0e19 \u0e40\u0e07\u0e35\u0e22\u0e1a", "quiet", null),
       new Find("People Who May Call", "allow contacts do not disturb \u0e2d\u0e19\u0e38\u0e0d\u0e32\u0e15 \u0e42\u0e17\u0e23", "quiet", null),
+      new Find("Red Numbers on Icons", "badges count unread missed notifications \u0e41\u0e08\u0e49\u0e07\u0e40\u0e15\u0e37\u0e2d\u0e19 \u0e15\u0e31\u0e27\u0e40\u0e25\u0e02 \u0e27\u0e07\u0e01\u0e25\u0e21\u0e41\u0e14\u0e07", "alerts", null),
       new Find("Notifications", "alerts banner messages on screen \u0e41\u0e08\u0e49\u0e07\u0e40\u0e15\u0e37\u0e2d\u0e19", "alerts", null),
       new Find("Reply Key", "message answer notification keyboard button \u0e1b\u0e38\u0e48\u0e21 \u0e15\u0e2d\u0e1a \u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21", "alerts", null),
       new Find("Answer Key", "call keyboard button accept \u0e1b\u0e38\u0e48\u0e21 \u0e23\u0e31\u0e1a\u0e2a\u0e32\u0e22", "alerts", null),
@@ -160,6 +170,8 @@ public final class SettingsApp implements PhoneApp {
       new Find("Others' Headphones", "hide players earphones see show \u0e2b\u0e39\u0e1f\u0e31\u0e07 \u0e04\u0e19\u0e2d\u0e37\u0e48\u0e19 \u0e0b\u0e48\u0e2d\u0e19", "others", null),
       new Find("Blur Selfie Background", "camera call \u0e40\u0e1a\u0e25\u0e2d \u0e1e\u0e37\u0e49\u0e19\u0e2b\u0e25\u0e31\u0e07", "blur", null),
       new Find("Real Phone", "remote control android app link pair qr code camera มือถือจริง รีโมต ควบคุม แอป กล้องจริง", "remote", null),
+      new Find("Screen Lock", "lock key button side power sleep off \u0e25\u0e47\u0e2d\u0e01 \u0e2b\u0e19\u0e49\u0e32\u0e08\u0e2d \u0e1b\u0e34\u0e14\u0e08\u0e2d", "lock", null),
+      new Find("Reset & Repair", "factory default bug broken fix clear toktok metube browser webview \u0e23\u0e35\u0e40\u0e0b\u0e47\u0e15 \u0e04\u0e48\u0e32\u0e42\u0e23\u0e07\u0e07\u0e32\u0e19 \u0e1a\u0e31\u0e01 \u0e0b\u0e48\u0e2d\u0e21", "reset", null),
       new Find("About", "version software owner name \u0e40\u0e01\u0e35\u0e48\u0e22\u0e27\u0e01\u0e31\u0e1a \u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e0a\u0e31\u0e19", "about", null)
    };
 
@@ -186,8 +198,8 @@ public final class SettingsApp implements PhoneApp {
          case "case" -> Ui.PINK;
          case "headphones", "others" -> Ui.GREEN;
          case "color" -> Ui.ORANGE;
-         case "hand", "angle", "remote" -> Ui.BLUE;
-         case "position", "alerts" -> Ui.RED;
+         case "hand", "angle", "remote", "lock" -> Ui.BLUE;
+         case "position", "alerts", "reset" -> Ui.RED;
          case "wallpaper", "blur" -> Ui.TEAL;
          case "look", "icons", "quiet" -> Ui.INDIGO;
          case "font" -> Ui.GREEN;
@@ -214,6 +226,8 @@ public final class SettingsApp implements PhoneApp {
          case "sounds" -> Icons.SPEAKER;
          case "quality" -> Icons.VIDEO;
          case "blur" -> Icons.PERSON;
+         case "reset" -> Icons.FLIP;
+         case "lock" -> Icons.LOCK;
          case "remote" -> RemotePage.PHONE;
          default -> Icons.INFO;
       };
@@ -316,6 +330,9 @@ public final class SettingsApp implements PhoneApp {
    }
 
    private void go(String page, String part) {
+      this.sure = "";
+      this.settingsReset = false;
+      dev.ossphone.web.Repair.seen();
       if (page.equals("case")) {
          Device.get().decorate();
          return;
@@ -390,11 +407,15 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public boolean wantsText() {
-      return this.typing();
+      return this.mirrors() ? this.mirror.wantsText() : this.typing();
    }
 
    @Override
    public boolean typed(String text, PhoneOS os) {
+      if (this.mirrors()) {
+         return this.mirror.typed(text, os);
+      }
+
       if (!this.typing()) {
          return false;
       }
@@ -409,6 +430,10 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public boolean key(int key, PhoneOS os) {
+      if (this.mirrors()) {
+         return this.mirror.key(key, os);
+      }
+
       if (!this.typing()) {
          return false;
       } else if (key == dev.ossphone.os.Keys.BACKSPACE) {
@@ -544,7 +569,11 @@ public final class SettingsApp implements PhoneApp {
       Ui.center(g, os.fonts.semibold(22.0F), Ui.LABEL, title, PhoneOS.W * 0.5F, 102.0F);
       this.hits.add(0.0F, 66.0F, 200.0F, 58.0F, () -> {
          Device.get().askCallKey(null);
-         this.page = "main";
+         if (this.mirrors()) {
+            this.unmirror();
+         } else {
+            this.page = "main";
+         }
       });
    }
 
@@ -661,6 +690,19 @@ public final class SettingsApp implements PhoneApp {
       this.keyRow(g, os, y, Ui.BLUE, Icons.HAND, "Show My Screen", "show", false);
    }
 
+   private void lockPage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "Screen Lock");
+      float y = 160.0F;
+      Ui.card(g, y, Ui.ROW * 2.0F, Ui.CARD);
+      Ui.row(g, os, y, Ui.BLUE, Icons.LOCK, "Lock When Put Away", null, false, true, false);
+      Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, cfg().locksAway());
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setLocksAway(!cfg().locksAway()));
+      this.keyRow(g, os, y + Ui.ROW, Ui.GRAY, Icons.LETTERS, "Lock Key", "lock", false);
+      y += Ui.ROW * 2.0F + 32.0F;
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "Click the button on the phone's right side:", Ui.INSET + 18.0F, y);
+      Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, "the screen goes off, and on again.", Ui.INSET + 18.0F, y + 24.0F);
+   }
+
    private static final String[] ALERTS = {"On Phone", "On Screen"};
 
    private void alertsPage(Graphics2D g, PhoneOS os) {
@@ -669,7 +711,12 @@ public final class SettingsApp implements PhoneApp {
       boolean screen = cfg().alerts() == 1;
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, screen ? "Calls and messages show at the edge of the" : "Calls and messages show on the phone. It comes", Ui.INSET + 18.0F, y);
       Ui.text(g, os.fonts.regular(17.0F), Ui.SECONDARY, screen ? "game while the phone is put away." : "up by itself when someone calls.", Ui.INSET + 18.0F, y + 24.0F);
-      y += 66.0F;
+      y += 50.0F;
+      Ui.card(g, y, Ui.ROW, Ui.CARD);
+      Ui.row(g, os, y, Ui.RED, Icons.GRID, "Red Numbers on Icons", null, false, false, false);
+      Ui.toggle(g, PhoneOS.W - Ui.INSET - 84.0F, y + (Ui.ROW - 40.0F) * 0.5F, cfg().badgesShown());
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> cfg().setBadgesShown(!cfg().badgesShown()));
+      y += Ui.ROW + 42.0F;
       Ui.caption(g, os, "Keys", y, false);
       y += 14.0F;
       Ui.card(g, y, Ui.ROW * 3.0F, Ui.CARD);
@@ -991,11 +1038,60 @@ public final class SettingsApp implements PhoneApp {
       }
    }
 
+   /** What the next tap does for sure: "apps" or "settings"; and until when. */
+   private String sure = "";
+   private long sureUntil;
+   private boolean settingsReset;
+
+   private void resetPage(Graphics2D g, PhoneOS os) {
+      this.header(g, os, "Reset & Repair");
+      dev.ossphone.web.Repair.State apps = dev.ossphone.web.Repair.state();
+      String said = switch (apps) {
+         case WORKING -> "Working…";
+         case DONE -> "Done. Open the app again.";
+         case IN_USE -> "Some files are in use. Restart the game, then try again.";
+         default -> "";
+      };
+      float y = this.resetRow(g, os, 160.0F, "apps", "Repair Apps", said, () -> dev.ossphone.web.Repair.start(),
+         "When TokTok, MeTube, Browser, Music or", "Translate don't work. You sign in there again.");
+      this.resetRow(g, os, y, "settings", "Reset All Settings", this.settingsReset ? "Done" : "", () -> {
+         cfg().reset();
+         this.settingsReset = true;
+      }, "Everything in Settings as it was at first.", "Messages, friends, photos and scores stay.");
+   }
+
+   private float resetRow(Graphics2D g, PhoneOS os, float y, String what, String title, String said, Runnable run, String line1, String line2) {
+      boolean ask = this.sure.equals(what) && System.currentTimeMillis() < this.sureUntil;
+      Ui.card(g, y, Ui.ROW, Ui.CARD);
+      String t = Lang.t(ask ? "Tap again to confirm" : title);
+      Ui.text(g, Ui.smaller(g, os.fonts.regular(22.0F), t, PhoneOS.W - Ui.INSET * 2.0F - 36.0F), Ui.RED, t, Ui.INSET + 18.0F, y + Ui.ROW * 0.5F + 8.0F);
+      this.hits.add(Ui.INSET, y, PhoneOS.W - Ui.INSET * 2.0F, Ui.ROW, () -> {
+         if (this.sure.equals(what) && System.currentTimeMillis() < this.sureUntil) {
+            this.sure = "";
+            run.run();
+         } else {
+            this.sure = what;
+            this.sureUntil = System.currentTimeMillis() + 5000L;
+         }
+      });
+      y += Ui.ROW + 32.0F;
+      for (String line : new String[]{line1, line2, said}) {
+         String l = Lang.t(line);
+         if (!l.isEmpty()) {
+            Ui.text(g, Ui.smaller(g, os.fonts.regular(17.0F), l, PhoneOS.W - Ui.INSET * 2.0F - 24.0F), line == said ? Ui.BLUE : Ui.SECONDARY, l, Ui.INSET + 18.0F, y);
+         }
+
+         y += 24.0F;
+      }
+
+      return y + 24.0F;
+   }
+
    private void aboutPage(Graphics2D g, PhoneOS os) {
       this.header(g, os, "About");
       String[][] rows = {
          {"Name", "OSS Phone"}, {"Software Version", version()}, {"Model", "OSS Phone 6.1\""}, {"Owner", Device.get().world().player()},
-         {"Apps", String.valueOf(os.optionalApps().stream().filter(e -> os.installed(e.id)).count() + 7)}
+         {"Apps", String.valueOf(os.appCount())}
       };
       float y = 160.0F;
       Ui.card(g, y, Ui.ROW * rows.length, Ui.CARD);
@@ -1012,6 +1108,10 @@ public final class SettingsApp implements PhoneApp {
       WallpaperCrop crop = this.crop;
       if (crop != null) {
          return crop.press(x, y);
+      }
+
+      if (this.mirrors()) {
+         return !(!this.mirror.shown() && this.hits.press(x, y)) && this.mirror.press(x, y, os);
       }
 
       if (this.page.equals("position") && this.holdPage.press(x, y)) {
@@ -1045,6 +1145,8 @@ public final class SettingsApp implements PhoneApp {
       WallpaperCrop crop = this.crop;
       if (crop != null) {
          crop.drag(x, y);
+      } else if (this.mirrors()) {
+         this.mirror.drag(x, y, os);
       } else if (this.pressed) {
          this.moved |= Math.hypot(x - this.pressX, y - this.pressY) > 9.0;
          if (this.moved) {
@@ -1067,6 +1169,8 @@ public final class SettingsApp implements PhoneApp {
       WallpaperCrop crop = this.crop;
       if (crop != null) {
          crop.scroll(x, y, amount);
+      } else if (this.mirrors()) {
+         this.mirror.scroll(x, y, amount, os);
       } else if (this.page.equals("sounds")) {
          this.soundsPage.scroll(amount);
       } else if (this.page.equals("main") && !this.searching) {
@@ -1085,6 +1189,10 @@ public final class SettingsApp implements PhoneApp {
          crop.release();
       }
 
+      if (this.mirrors()) {
+         this.mirror.release(x, y, os);
+      }
+
       if (this.pressed) {
          this.pressed = false;
          if (!this.moved) {
@@ -1101,6 +1209,8 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public void closed() {
+      this.mirror.hidden();
+      this.mirror.closed();
       this.crop = null;
       this.pressed = false;
       this.holdPage.release();
@@ -1122,6 +1232,11 @@ public final class SettingsApp implements PhoneApp {
          return true;
       }
 
+      if (this.mirrors()) {
+         this.unmirror();
+         return true;
+      }
+
       if (!this.page.equals("main")) {
          this.page = "main";
          this.hits.bump();
@@ -1135,6 +1250,43 @@ public final class SettingsApp implements PhoneApp {
       }
    }
 
+   /** From the real phone's screen back to the page it was opened from. */
+   private void unmirror() {
+      this.mirror.hidden();
+      this.mirror.closed();
+      this.page = "remote";
+      this.hits.bump();
+   }
+
+   private boolean mirrors() {
+      return this.page.equals("mirror");
+   }
+
+   @Override
+   public void hidden() {
+      this.mirror.hidden();
+   }
+
+   @Override
+   public boolean moving() {
+      return this.mirrors() && this.mirror.moving();
+   }
+
+   @Override
+   public boolean landscape() {
+      return this.mirrors() && this.mirror.landscape();
+   }
+
+   @Override
+   public boolean drawsOwnStatusBar() {
+      return this.mirrors() && this.mirror.drawsOwnStatusBar();
+   }
+
+   @Override
+   public boolean pasted(String text, PhoneOS os) {
+      return this.mirrors() ? this.mirror.pasted(text, os) : PhoneApp.super.pasted(text, os);
+   }
+
    @Override
    public void opened(PhoneOS os) {
       this.page = "main";
@@ -1144,12 +1296,13 @@ public final class SettingsApp implements PhoneApp {
 
    @Override
    public boolean darkStatusBar() {
-      return this.crop != null;
+      return this.crop != null || this.mirrors() && this.mirror.darkStatusBar();
    }
 
    @Override
    public int stateHash() {
       WallpaperCrop crop = this.crop;
-      return (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0) + (this.page.equals("angle") ? this.anglePage.stateHash() : 0) + (this.typing() ? (int)(System.currentTimeMillis() / 530L) : 0) + (this.page.equals("quiet") ? contacts().size() * 17 : 0);
+      return (this.mirrors() ? this.mirror.stateHash() * 127 : 0) + (crop == null ? 0 : crop.revision() * 509 + 1) + (this.hits.revision() * 31 + this.page.hashCode() + this.smallMade * 131) * 31 + (this.page.equals("icons") ? AppIcons.looks() : 0) + (this.page.equals("lock") ? java.util.Objects.hash(Device.get().callKey("lock"), Device.get().askedCallKey()) : 0) + (this.page.equals("alerts") ? java.util.Objects.hash(Device.get().callKey("answer"), Device.get().callKey("hangup"), Device.get().askedCallKey()) : 0) + (this.page.equals("sounds") ? this.soundsPage.stateHash() : 0) + (this.page.equals("position") ? this.holdPage.stateHash() : 0) + (this.page.equals("angle") ? this.anglePage.stateHash() : 0) + (this.typing() ? (int)(System.currentTimeMillis() / 530L) : 0) + (this.page.equals("quiet") ? contacts().size() * 17 : 0)
+         + (this.page.equals("reset") ? java.util.Objects.hash(dev.ossphone.web.Repair.state(), this.settingsReset, System.currentTimeMillis() < this.sureUntil ? this.sure : "") : 0);
    }
 }

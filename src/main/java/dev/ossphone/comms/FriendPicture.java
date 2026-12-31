@@ -23,6 +23,7 @@ public final class FriendPicture {
    /** The longest a picture waits, and how many do. */
    private static final double MOST_WAIT = 110.0;
    private static final int MOST_WAITING = 8;
+   private final double mostWait;
    private final FrameImage filmedImage = new FrameImage();
    private final ArrayDeque<Waiting> waiting = new ArrayDeque<>();
    private final ArrayDeque<BufferedImage> free = new ArrayDeque<>();
@@ -37,6 +38,15 @@ public final class FriendPicture {
    /** How much later than that the slow ones are. */
    private double late;
    private double lastTime = Double.NaN;
+
+   public FriendPicture() {
+      this(MOST_WAIT);
+   }
+
+   /** {@code mostWait}: in ms; short where somebody waits for the answer to a finger. */
+   public FriendPicture(double mostWait) {
+      this.mostWait = mostWait;
+   }
 
    private record Waiting(BufferedImage image, double time, int number) {
    }
@@ -132,7 +142,7 @@ public final class FriendPicture {
          // Two clocks never run quite alike: the quickest one is slowly forgotten.
          this.quickest = Math.min(way, this.quickest + 0.05);
          double by = way - this.quickest;
-         this.late = by > this.late ? Math.min(MOST_WAIT, by) : this.late - (this.late - by) * 0.006;
+         this.late = by > this.late ? Math.min(this.mostWait, by) : this.late - (this.late - by) * 0.006;
       }
 
       if (newer) {

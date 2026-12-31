@@ -51,6 +51,8 @@ public final class Pixels {
    private final float[] wide = new float[128];
    private final Map<Integer, BufferedImage[]> letters = new HashMap<>();
    private Function<Float, Font> plain;
+   /** How wide the next text may be at most, or 0. */
+   private float room;
 
    /** @param sheet the game's letters (16 x 16 of them), or null while they are not there; plain: used until then */
    public void use(BufferedImage sheet, Function<Float, Font> plain) {
@@ -99,16 +101,38 @@ public final class Pixels {
    /** @param k the size of one dot; capitals are 7 dots high */
    public float width(Graphics2D g, String text, float k) {
       String other = dev.ossphone.os.Lang.t(text);
-      if (other != text) {
+      if (smooth(text, other)) {
          return dev.ossphone.os.Ui.width(g, this.smooth(g, text, other, k), other);
       }
 
       return this.dots(g, text, k);
    }
 
-   /** The game's dots only know English letters: a text in another language is drawn with the phone's own, as wide at most. */
+   /** The sheet has only English letters. What {@link dev.ossphone.os.Lang#t} gives back may be equal and still another object. */
+   private static boolean smooth(String text, String other) {
+      return !other.equals(text) || !english(other);
+   }
+
+   private static boolean thai(String s) {
+      return s.chars().anyMatch(c -> c > 0xE00 && c < 0xE7F);
+   }
+
+   private static boolean english(String s) {
+      for (int i = 0; i < s.length(); i++) {
+         if (s.charAt(i) > 126) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /** A text in another language is written with the phone's letters: the game's are hard to tell apart when they are small. */
    private Font smooth(Graphics2D g, String english, String other, float k) {
-      return dev.ossphone.os.Ui.smaller(g, this.plain.apply(k * 7.6F), other, this.dots(g, english, k) * 1.15F + 10.0F);
+      // Thai has marks above and below: it needs more room to be read.
+      boolean thai = thai(other);
+      float most = this.room > 0.0F ? this.room : !english(english) ? 440.0F : this.dots(g, english, k) * (thai ? 1.3F : 1.15F) + (thai ? 24.0F : 10.0F);
+      return dev.ossphone.os.Ui.smaller(g, this.plain.apply(k * (thai ? 8.4F : 7.6F)), other, most);
    }
 
    private float dots(Graphics2D g, String text, float k) {
@@ -126,7 +150,7 @@ public final class Pixels {
 
    public void text(Graphics2D g, String text, float x, float y, float k, Color color) {
       String other = dev.ossphone.os.Lang.t(text);
-      if (other != text) {
+      if (smooth(text, other)) {
          dev.ossphone.os.Ui.text(g, this.smooth(g, text, other, k), color, other, x, y + k * 6.6F);
          return;
       }
@@ -165,6 +189,13 @@ public final class Pixels {
 
    public void right(Graphics2D g, String text, float x, float y, float k, Color color) {
       this.shade(g, text, x - this.width(g, text, k), y, k, color);
+   }
+
+   /** In the middle of a button that is so wide. */
+   public void center(Graphics2D g, String text, float x, float y, float k, Color color, float most) {
+      this.room = most;
+      this.center(g, text, x, y, k, color);
+      this.room = 0.0F;
    }
 
    /** Centred, with a dark line all around: readable on anything. */

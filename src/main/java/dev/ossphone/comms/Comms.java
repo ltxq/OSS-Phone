@@ -135,6 +135,7 @@ public final class Comms {
    private final Pool pool = new Pool(new GameLine("pool"));
    private final Chess chess = new Chess(new GameLine("chess"));
    private final dev.ossphone.sport.Sports sports = new dev.ossphone.sport.Sports(new GameLine("sports"));
+   private final dev.ossphone.beat.Rooms rooms = new dev.ossphone.beat.Rooms(new RoomLine());
    private boolean inWorld;
    private int airTicks;
    private long proofAt;
@@ -206,7 +207,7 @@ public final class Comms {
       }
 
       dev.ossphone.game.Quiet.tick(mc);
-      dev.ossphone.game.Quiet.due().forEach(n -> this.notifyPhone(n.app(), n.title(), n.body(), n.with()));
+      dev.ossphone.game.Quiet.due().forEach(n -> this.show(n.app(), n.title(), n.body(), n.with()));
       if (this.engine == null) {
          if (this.net == Net.OFF && mc.player != null && this.needed(mc)) {
             this.connect();
@@ -865,6 +866,7 @@ public final class Comms {
                this.pool.tick();
                this.chess.tick();
                this.sports.tick();
+               this.rooms.tick();
             } catch (RuntimeException | LinkageError e) {
                LOGGER.warn("OSS Phone: a game with a friend failed", e);
             } finally {
@@ -1855,11 +1857,14 @@ public final class Comms {
                this.endCall("hangup");
                this.js("pp.pipe", this.http.pipeUrl());
                this.remote.pageGone();
+               this.pageHere = true;
+               this.rooms.pageGone();
                this.sendStart();
                this.air.pageReady();
             }
             case "air" -> this.air.onPage(o);
             case "remote" -> this.remote.onPage(o);
+            case "rooms" -> this.rooms.onPage(o);
             case "status" -> this.onStatus(o.get("s").getAsString(), o.has("host") ? o.get("host").getAsString() : "");
             case "open" -> {
                if (peer != null) {
@@ -2661,6 +2666,43 @@ public final class Comms {
       return this.chess;
    }
 
+   /** NiaMania's rooms, open to everybody. */
+   public dev.ossphone.beat.Rooms rooms() {
+      return this.rooms;
+   }
+
+   private final class RoomLine implements dev.ossphone.beat.Rooms.Line {
+      @Override
+      public boolean ready() {
+         if (Comms.this.pageReady() && Comms.this.page != null && Comms.this.pageHere) {
+            return true;
+         }
+
+         Comms.this.wake();
+         return false;
+      }
+
+      @Override
+      public void page(String function, Object... args) {
+         Comms.this.js(function, args);
+      }
+
+      @Override
+      public JsonObject setup() {
+         JsonObject o = new JsonObject();
+         o.add("hosts", GSON.toJsonTree(Comms.this.config.hosts));
+         o.add("iceServers", Comms.this.iceServers());
+         return o;
+      }
+
+      @Override
+      public String name() {
+         return Comms.this.myName;
+      }
+   }
+
+   private volatile boolean pageHere;
+
    /** How a game reaches the friends' phones. */
    private final class GameLine implements Pool.Line {
       private final String app;
@@ -2821,6 +2863,12 @@ public final class Comms {
 
    /** {@code with}: whose message it is, who can be answered right there. */
    private void notifyPhone(String app, String title, String body, UUID with) {
+      // Counted once, also while Do Not Disturb puts it aside.
+      dev.ossphone.os.Badges.add(app, with);
+      this.show(app, title, body, with);
+   }
+
+   private void show(String app, String title, String body, UUID with) {
       try {
          if (dev.ossphone.game.Quiet.holds(app, title, body, with)) {
             return;

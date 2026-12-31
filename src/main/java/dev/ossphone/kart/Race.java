@@ -12,7 +12,9 @@ public final class Race {
    /** The time of who did not come in. */
    public static final double OUT = 9999.0;
    private static final double TICK = 1.0 / 120.0;
-   private static final double[] EASE = {0.9, 0.955, 1.0};
+   private static final double[] EASE = {0.87, 0.93, 1.0};
+   /** How much slower the bots get at most when they have left the players behind. */
+   private static final double[] WAIT = {0.4, 0.3, 0.0};
 
    /** Something to hear or see: whose, what (see {@link Kart#event}); 10 to 12 a light, 13 go, 14 a new lap, 15 the end. */
    public record Event(int who, int what) {
@@ -144,7 +146,9 @@ public final class Race {
             continue;
          }
 
+         boolean help = k.help;
          if (k.who > 0 || k.done > 0.0 || this.self) {
+            k.help = false;
             this.drive(k);
          }
 
@@ -156,6 +160,7 @@ public final class Race {
 
          k.step(TICK);
          k.gas = gas;
+         k.help = help;
          this.tow(k);
       }
 
@@ -243,6 +248,12 @@ public final class Race {
    // ------------------------------------------------------------ the bots
 
    private void drive(Kart k) {
+      if (k.who > 0) {
+         Kart friend = this.karts.get(1);
+         double lead = k.gone - Math.max(this.me().gone, friend.remote ? friend.gone : -1.0E9);
+         k.wait = WAIT[this.level] * Math.max(0.0, Math.min(1.0, (lead - 4.0) / 45.0));
+      }
+
       Track t = this.track;
       double v = Math.max(3.0, k.speed);
       int me = k.who;
@@ -280,7 +291,7 @@ public final class Race {
       double coming = ahead * v * v / k.model.grip;
       if (k.drift == 0) {
          k.steer = Math.max(-1.0, Math.min(1.0, lat / Kart.GRIP));
-         boolean go = v > 13.0 && Math.abs(coming) > (this.level == 0 ? 13.5 : 10.5) && Math.signum(coming) == Math.signum(lat) && Math.abs(lat) > 8.0;
+         boolean go = v > 13.0 && k.wait < 0.08 && Math.abs(coming) > (this.level == 0 ? 13.5 : 10.5) && Math.signum(coming) == Math.signum(lat) && Math.abs(lat) > 8.0;
          k.hop = go;
          if (go) {
             k.steer = Math.signum(lat);
@@ -291,7 +302,7 @@ public final class Race {
          k.hop = !(in < -1.12 || k.sparks() > 0 && coming * k.drift < 5.0);
       }
 
-      double grip = (this.level == 0 ? 19.0 : 22.5) * k.model.grip;
+      double grip = (this.level == 0 ? 17.0 : this.level == 1 ? 18.5 : 22.5) * k.model.grip * (1.0 - k.wait * 1.6);
       boolean slow = false;
       for (int i = 0; i < 44; i += 2) {
          double b = Math.abs(t.lineBend[t.i(k.at + i)]);

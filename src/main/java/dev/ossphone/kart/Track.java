@@ -449,7 +449,9 @@ public final class Track implements Land.Shape {
          }
          case CANYON -> {
             double band = Math.floorMod((int)Math.floor((y + patch * 0.7) / 1.7), 3);
-            yield far < VERGE + 0.8 ? Land.SAND << 24 | Land.mix(0xEBB277, 0xD9935A, 0.5 + patch * 0.8) : plain(Land.mix(band == 0 ? 0xC9603A : band == 1 ? 0xDB7F4A : 0xB4512F, 0xF0B47C, 0.18 + patch * 0.3 + grain * 0.05));
+            // The walls of the leap are rock, not sand.
+            double steep = Math.hypot(this.height(qx + 1.0, qz) - this.height(qx - 1.0, qz), this.height(qx, qz + 1.0) - this.height(qx, qz - 1.0)) * 0.5;
+            yield far < VERGE + 0.8 && steep < 1.1 ? Land.SAND << 24 | Land.mix(0xEBB277, 0xD9935A, 0.5 + patch * 0.8) : plain(Land.mix(band == 0 ? 0xC9603A : band == 1 ? 0xDB7F4A : 0xB4512F, 0xF0B47C, 0.18 + patch * 0.3 + grain * 0.05));
          }
          case RIDGE -> plain(Land.mix(far < 1.3 + patch * 0.5 ? 0xD3DCEC : 0xF4F8FF, 0xBFD0EE, 0.25 + patch * 0.5 + grain * 0.04));
       };

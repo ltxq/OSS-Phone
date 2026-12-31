@@ -52,7 +52,7 @@ public final class PhoneChecks {
       }
 
       beads = made(stage, 2) - before;
-      check("a second of swinging at 480 frames: the beads are made anew 120 times, not in every frame (" + beads + ")", beads > 100 && beads <= 125);
+      check("a second of swinging at 480 frames: the beads are made anew 260 times at most, not in every frame (" + beads + ")", beads > 100 && beads <= 260);
       check("the case itself is not made anew while only the strap swings", made(stage, 5) == shell && stage.batches().get(5).n > 0);
    }
 

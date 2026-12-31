@@ -54,6 +54,7 @@ public final class HeadRender {
       Matrix3f was;
       /** This player's own. */
       boolean mine;
+      boolean call;
       double x;
       double y;
       double z;
@@ -207,7 +208,7 @@ public final class HeadRender {
 
    /** The plug at the hole. far: 1 just before it, 0 in it; askew: 1 not yet straight. */
    private static Matrix4f before(Matrix4f phone, float size, float small, float far, float askew) {
-      return new Matrix4f(phone).translate(0.3F * small * askew, 0.0F, -2.55F * size - 1.4F * small * far).rotateY(0.14F * askew).rotateX(0.1F * askew);
+      return new Matrix4f(phone).translate(0.3F * small * askew, 0.0F, -2.505F * size + 0.04F * small - 1.4F * small * far).rotateY(0.14F * askew).rotateX(0.1F * askew);
    }
 
    /** Fills in where the parts of the body, the phone and the plug are. Returns the plug, or null. */
@@ -299,6 +300,7 @@ public final class HeadRender {
       int level = me && Headphones.fitting() && !picture ? 0 : far < 10.0 ? 1 : 2;
       View view = VIEWS.computeIfAbsent(who, w -> new View[]{new View(), new View(), new View()})[which];
       view.mine = me;
+      view.call = which == CALL;
       Cord.Room r = view.room;
       Matrix4f[] parts = new Matrix4f[7];
       float[] size = new float[1];
@@ -316,7 +318,7 @@ public final class HeadRender {
       if (plug != null && (me || far < CORDS && room(view))) {
          System.arraycopy(parts, 0, r.part, 0, 7);
          move(view, who, root, state, left, plug, picture);
-         cord(to, view.cord, look, level);
+         cord(to, view.cord, plug, look, level);
          plug(to, look, plug, 1.0F, level);
       } else {
          view.cord.forget();
@@ -343,6 +345,11 @@ public final class HeadRender {
       Matrix3f turn = root.get3x3(new Matrix3f());
       float k = 1.0F / (float)Math.cbrt(Math.abs(turn.determinant()));
       turn.scale(k);
+      if (view.call) {
+         // There up is down and the player always faces the lens: the cord would hang upwards.
+         turn = SelfieCam.angle().world(turn, SelfieCam.yaw());
+      }
+
       Matrix3f back = turn.transpose(new Matrix3f());
       r.down.set(0.0F, -1.0F, 0.0F);
       if (!picture) {
@@ -396,6 +403,11 @@ public final class HeadRender {
       r.ends[6] = e.x;
       r.ends[7] = e.y;
       r.ends[8] = e.z;
+      if (who.plugged() > Headphones.GRAB) {
+         r.out.set(out(plug));
+      } else {
+         r.out.zero();
+      }
       view.cord.swing(r, Math.min(0.1, dt));
    }
 
@@ -416,21 +428,26 @@ public final class HeadRender {
       return new Matrix4f(x.x, x.y, x.z, 0.0F, y.x, y.y, y.z, 0.0F, z.x, z.y, z.z, 0.0F, (a.x + b.x) * 0.5F, (a.y + b.y) * 0.5F, (a.z + b.z) * 0.5F, 1.0F);
    }
 
-   private static void cord(HeadPaint to, Cord cord, HeadLook look, int level) {
+   private static void cord(HeadPaint to, Cord cord, Matrix4f plug, HeadLook look, int level) {
       HeadLook.Set s = look.set();
       boolean clip = look.clip();
       int sub = 3 - level;
       int sides = 6 - level;
       to.cord(cord.pt, Cord.CHAIN[0], clip ? 0.1F : 0.07F, s.cord, clip, sub, sides);
       to.cord(cord.pt, Cord.CHAIN[1], clip ? 0.1F : 0.07F, s.cord, clip, sub, sides);
-      to.cord(cord.pt, Cord.CHAIN[2], clip ? 0.12F : 0.088F, s.cord, clip, sub, sides);
+      to.cord(cord.pt, Cord.CHAIN[2], clip ? 0.12F : 0.088F, 0.055F, 1.1F, out(plug), s.cord, clip, sub, sides);
       HeadShapes g = HeadShapes.get(level);
-      // Where both become one: right on that point, along the cord that goes on from it.
+      // Where both become one: three sleeves grow out of one body, each bends with its own cord.
       Vector3f j = point(cord.pt, Cord.CHAIN[2][0]);
-      Vector3f d = point(cord.pt, Cord.CHAIN[2][1]).sub(j);
-      d.normalize(d.length() < 1.0E-5F ? 0.0F : 1.0F);
-      float thick = clip ? 0.5F : 0.46F;
-      to.put(clip ? g.bead : g.pill, along(new Vector3f(j).fma(-0.22F, d), new Vector3f(j).fma(0.82F, d)).scale(1.3F, thick, thick), s.part, 0.8F, clip ? HeadPaint.METAL : HeadPaint.PLAIN);
+      int kind = clip ? HeadPaint.METAL : HeadPaint.PLAIN;
+      int rows = level == 0 ? 14 : level == 1 ? 8 : 4;
+      int round = level == 0 ? 16 : level == 1 ? 10 : 6;
+      float body = clip ? 0.23F : 0.2F;
+      to.put(g.pill, new Matrix4f().translation(j).scale(body * 2.0F), s.part, 0.8F, kind);
+      to.sleeve(cord.pt, Cord.CHAIN[0], null, 0.0F, true, 0.95F, body * 0.98F, clip ? 0.115F : 0.082F, 0, s.part, 0.8F, kind, rows, round);
+      to.sleeve(cord.pt, Cord.CHAIN[1], null, 0.0F, true, 0.95F, body * 0.98F, clip ? 0.115F : 0.082F, 0, s.part, 0.8F, kind, rows, round);
+      to.sleeve(cord.pt, Cord.CHAIN[2], null, 0.0F, false, 1.35F, body, clip ? 0.135F : 0.1F, 0, s.part, 0.8F, kind, rows, round);
+      boot(to, cord.pt, Cord.CHAIN[2], plug, 1.1F, look, 1.0F, level);
       if (!clip) {
          Matrix4f remote = along(point(cord.pt, Cord.CHAIN[1][4]), point(cord.pt, Cord.CHAIN[1][6]));
          to.put(g.pill, new Matrix4f(remote).scale(1.9F, 0.44F, 0.44F), s.part, 0.8F, HeadPaint.PLAIN);
@@ -440,6 +457,17 @@ public final class HeadRender {
             }
          }
       }
+   }
+
+   /** Which way the cord comes out of the plug. */
+   private static Vector3f out(Matrix4f plug) {
+      return plug.transformDirection(new Vector3f(0.0F, 0.0F, -1.0F)).normalize();
+   }
+
+   /** The soft piece on the cord right behind the plug. */
+   private static void boot(HeadPaint to, double[] points, int[] chain, Matrix4f plug, float over, HeadLook look, float size, int level) {
+      to.sleeve(points, chain, out(plug), over, true, 0.62F * size, 0.08F * size, (look.clip() ? 0.108F : 0.084F) * size, level == 0 ? 4 : 0, look.clip() ? look.set().cord : look.set().part, 0.35F, HeadPaint.PLAIN,
+         level == 0 ? 40 : level == 1 ? 6 : 3, level == 0 ? 14 : level == 1 ? 8 : 5);
    }
 
    private static void plug(HeadPaint to, HeadLook look, Matrix4f plug, float size, int level) {
@@ -784,8 +812,13 @@ public final class HeadRender {
 
       STRAND.swing(new Vector3f(-1.0F * side, -23.0F, -4.5F), at(plug, 0.0F, 0.0F, -0.6F * size), new Matrix4f(lies).scale(size), look.set().length, look.stiff, Math.min(0.1, dt));
       HeadPaint to = HeadPaint.begin(new Matrix4f(pose.last().pose()).scale(1.0F / 16.0F), false, light);
+      if (Headphones.plugged() > Headphones.THERE) {
+         to.put(HeadShapes.get(0).port, new Matrix4f(lies).scale(size), 0x15171A, 0.3F, HeadPaint.PLAIN);
+      }
+
       plug(to, look, plug, size, 0);
-      to.cord(STRAND.pt, LINE, 0.13F, look.set().cord, look.clip(), 3, 8);
+      to.cord(STRAND.pt, LINE, 0.13F, 0.055F * size, 1.3F * size, out(plug), look.set().cord, look.clip(), 3, 10);
+      boot(to, STRAND.pt, LINE, plug, 1.3F * size, look, size, 0);
       to.send(queue);
       float w = Headphones.me().gone();
       if (w < 1.0F && hand != null) {

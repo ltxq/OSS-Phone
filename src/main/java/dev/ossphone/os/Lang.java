@@ -145,7 +145,7 @@ public final class Lang {
 
       String is = t.exact.get(s);
       if (is != null) {
-         return is;
+         return WRITTEN.get() == Boolean.FALSE ? s : is;
       }
 
       if (s.length() > 200 || WRITTEN.get() != null) {
@@ -179,6 +179,21 @@ public final class Lang {
          draw.run();
       } finally {
          WRITTEN.remove();
+      }
+   }
+
+   /** Draws names that somebody gave, of songs for example: they stay as they are, also if a menu has the same word. */
+   public static void names(Runnable draw) {
+      Boolean was = WRITTEN.get();
+      WRITTEN.set(Boolean.FALSE);
+      try {
+         draw.run();
+      } finally {
+         if (was == null) {
+            WRITTEN.remove();
+         } else {
+            WRITTEN.set(was);
+         }
       }
    }
 

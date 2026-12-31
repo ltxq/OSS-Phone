@@ -49,6 +49,10 @@ public final class ScreenAlerts {
 
    /** Alarms, timers and events: on the phone if it is out, else on the game's screen. Loud ones do not care for Do Not Disturb. */
    public static void remind(String app, String title, String body, boolean loud) {
+      if (!app.equals("clock")) {
+         dev.ossphone.os.Badges.add(app, null);
+      }
+
       if (!loud && Quiet.holds(app, title, body, null)) {
          return;
       }

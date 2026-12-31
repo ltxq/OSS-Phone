@@ -247,6 +247,10 @@ public interface Device {
    default void decorate() {
    }
 
+   /** Holds the phone out, with its screen to the others. */
+   default void showScreen() {
+   }
+
    /** Opens the window in which headphones are put on and fitted. */
    default void fitHeadphones() {
    }

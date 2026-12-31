@@ -24,6 +24,7 @@
   let off = NaN;            // our clock minus that of the game
   let callNow = { s: 'idle' };
   let typing = false;
+  let mineTo = '';          // where the pictures of the real phone's own screen go; empty: nobody looks
   let lineBack = null;      // takes our place on the network back
   const asked = new Set();  // so that nobody can ask twice with the same words
 
@@ -157,6 +158,7 @@
     ch.binaryType = 'arraybuffer';
     ch.bufferedAmountLowThreshold = 8000;
     ch.onbufferedamountlow = () => { if (me.fast && me.fast.dirty) paint(me); };
+    pc.ondatachannel = (e) => { if (app === me && e.channel.label === 'mine') theirs(me, e.channel); };
     const screen = pc.addTransceiver(gen, { direction: 'sendonly' });
     me.voice = pc.addTransceiver('audio', { direction: 'sendrecv' });
     me.camera = pc.addTransceiver('video', { direction: 'recvonly' });
@@ -193,6 +195,9 @@
     rate = 60;
     conn.send({ t: 'call', ...callNow });
     conn.send({ t: 'typing', on: typing });
+    // An app that can show its phone's own screen answers with 'share'.
+    conn.send({ t: 'can', share: 1 });
+    if (mineTo) conn.send({ t: 'watch', on: true });
   }
 
   function drop(me) {
@@ -206,10 +211,79 @@
     clearInterval(me.repeat);
     clearInterval(me.watch);
     slow(me);
+    blind(me);
     try { me.gen.stop(); } catch (e) {}
     try { me.pc.close(); } catch (e) {}
     setTimeout(() => { try { me.conn.close(); } catch (e) {} }, 300);
     toGame({ s: 'off' });
+  }
+
+  // ------------------------------------------------------------ the real phone's own screen
+
+  /** It comes as ours goes: VP8 in parts, the first of each picture with its time in tenths of a millisecond. */
+  function theirs(me, ch) {
+    ch.binaryType = 'arraybuffer';
+    let parts = [];
+    let size = 0;
+    let time = 0;
+    ch.onmessage = (e) => {
+      if (app !== me || !(e.data instanceof ArrayBuffer) || e.data.byteLength < 2) return;
+      const m = new Uint8Array(e.data);
+      if (m[0] & 4) {
+        if (m.length < 5) return;
+        parts = [];
+        size = 0;
+        time = new DataView(e.data).getUint32(1, true) / 10;
+      }
+      const part = m.subarray(m[0] & 4 ? 5 : 1);
+      size += part.length;
+      if (size > 4000000) { parts = []; size = 0; return; }
+      parts.push(part);
+      if (!(m[0] & 2)) return;
+      const all = new Uint8Array(size);
+      let at = 0;
+      for (const x of parts) { all.set(x, at); at += x.length; }
+      parts = [];
+      size = 0;
+      if (mineTo) decode(me, all, !!(m[0] & 1), time);
+    };
+  }
+
+  function whole(me) {
+    const t = performance.now();
+    if (t - (me.askedAt || -1e9) < 500) return;
+    me.askedAt = t;
+    me.conn.send({ t: 'whole' });
+  }
+
+  function decode(me, data, key, time) {
+    let d = me.eyes;
+    if (d && d.dec.decodeQueueSize > 10) { blind(me); d = null; }
+    if (!d) {
+      // Each picture builds on the one before: it begins with a whole one.
+      if (!key) { whole(me); return; }
+      d = me.eyes = { under: 0 };
+      const mine = d;
+      const over = (e) => { if (me.eyes !== mine) return; log('its screen: ' + e); blind(me); whole(me); };
+      d.dec = new VideoDecoder({
+        output: (f) => {
+          // The game is behind: a newer one comes soon.
+          if (me.eyes !== mine || !mineTo || mine.under >= 2) { f.close(); return; }
+          mine.under++;
+          window.ppFrame(f, mineTo).catch(() => {}).finally(() => { mine.under--; });
+        },
+        error: over,
+      });
+      try { d.dec.configure({ codec: 'vp8', optimizeForLatency: true }); } catch (e) { over(e); return; }
+    }
+    try { d.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: Math.round(time * 1000), data })); } catch (e) { log('its screen: ' + e); blind(me); whole(me); }
+  }
+
+  function blind(me) {
+    const d = me.eyes;
+    if (!d) return;
+    me.eyes = null;
+    try { d.dec.close(); } catch (e) {}
   }
 
   // The screen without what a video call does to its pictures: there they wait, so that they come evenly. Here each one is
@@ -330,6 +404,9 @@
       case 'key': toGame({ s: 'key', k: String(d.k) }); break;
       case 'dial': if (callNow.s === 'idle') toGame({ s: 'dial', id: String(d.id), video: !!d.video }); break;
       case 'hangup': toGame({ s: 'hangup' }); break;
+      case 'share': if (!d.on) blind(me); toGame({ s: 'share', on: !!d.on, hand: !!d.hand }); break;
+      case 'write': toGame({ s: 'write', on: !!d.on }); break;
+      case 'see': me.away = !d.on; toGame({ s: 'see', on: !!d.on }); break;
       case 'friends': toGame({ s: 'friends' }); break;
       case 'line':
         if (d.on) me.conn.send({ t: 'line', on: callNow.s === 'idle' && window.pp.handOver(true) });
@@ -415,6 +492,7 @@
   }
 
   function repeat() {
+    if (app && app.away) return;
     if (app && last) app.sent = performance.now();
     if (app && last) app.out.write(new VideoFrame(last, { timestamp: Math.round(performance.now() * 1000) })).catch(() => {});
   }
@@ -468,6 +546,14 @@
     /** Which friends are online: { their name on the network: true or false }. */
     there(o) { if (app) app.conn.send({ t: 'there', c: o }); },
     mirror(to) { mirror(to); },
+    /** The pictures of the real phone's own screen go there; empty: nobody looks at it. */
+    mine(to) {
+      if (!!to !== !!mineTo && app) app.conn.send({ t: 'watch', on: !!to });
+      mineTo = to;
+      if (!to && app) blind(app);
+    },
+    /** What the player does on it. */
+    hand(o) { if (app) app.conn.send({ ...o, t: 'hand' }); },
     /** Back was pressed where there is nothing to go back from. */
     home() { if (app) app.conn.send({ t: 'home' }); },
     typing(on) { typing = on; if (app) app.conn.send({ t: 'typing', on }); },

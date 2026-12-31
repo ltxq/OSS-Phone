@@ -1,0 +1,282 @@
+# From the Unicode CLDR through ICU (UNICODE-LICENSE.txt)
+Kilometers|キロメートル
+Meters|メートル
+Centimeters|センチメートル
+Millimeters|ミリメートル
+Miles|マイル
+Yards|ヤード
+Feet|フィート
+Inches|インチ
+Nautical miles|海里
+Micrometers|マイクロメートル
+Nanometers|ナノメートル
+Picometers|ピコメートル
+Femtometers|フェムトメートル
+Fathoms|ファゾム
+Chains|chain
+Furlongs|ハロン
+Astronomical units|天文単位
+Light years|光年
+Parsecs|パーセク
+Kilograms|キログラム
+Grams|グラム
+Milligrams|ミリグラム
+Pounds|ポンド
+Ounces|オンス
+Metric tons|トン
+Micrograms|マイクログラム
+Stones|ストーン
+US tons|米トン
+Carats|カラット
+Grains|グレーン
+Troy ounces|トロイオンス
+Slugs|slug
+Daltons|ダルトン
+Solar masses|太陽質量
+Degrees Celsius|摂氏度
+Degrees Fahrenheit|華氏度
+Kelvins|ケルビン
+Square meters|平方メートル
+Square kilometers|平方キロメートル
+Hectares|ヘクタール
+Acres|エーカー
+Square feet|平方フィート
+Square inches|平方インチ
+Square miles|平方マイル
+Square yards|平方ヤード
+Square centimeters|平方センチメートル
+Square millimeters|平方ミリメートル
+Liters|リットル
+Milliliters|ミリリットル
+Cubic meters|立方メートル
+Cubic centimeters|立方センチメートル
+US gallons|ガロン
+Quarts|クォート
+Pints|パイント
+Cups|カップ-米国
+Metric cups|メトリックカップ
+Tablespoons|テーブルスプーン
+Teaspoons|ティースプーン
+Fluid ounces|液量オンス
+UK gallons|英ガロン
+UK fluid ounces|英液量オンス
+Cubic feet|立方フィート
+Cubic inches|立方インチ
+Cubic yards|立方ヤード
+Oil barrels|バレル
+Kilometers per hour|時速キロメートル
+Meters per second|秒速メートル
+Miles per hour|時速マイル
+Knots|ノット
+Feet per second|フィート/秒
+Seconds|秒
+Minutes|分
+Hours|時間
+Days|日
+Weeks|週間
+Months (average)|か月
+Years (average)|年
+Decades|十年
+Centuries|世紀
+Milliseconds|ミリ秒
+Microseconds|マイクロ秒
+Nanoseconds|ナノ秒
+Picoseconds|ピコ秒
+Femtoseconds|フェムト秒
+Liters per 100 kilometers|リットル毎100キロメートル
+Kilometers per liter|キロメートル/リットル
+Miles per gallon|マイル毎ガロン
+Miles per UK gallon|マイル毎英ガロン
+Degrees|度
+Radians|ラジアン
+Turns|回転
+Arcminutes|分
+Arcseconds|秒
+Milliradians|ミリラジアン
+Percent|パーセント
+Permille|パーミル
+Parts per million|Ppm
+Parts per billion|Ppb
+Items|項目
+Amperes|アンペア
+Milliamperes|ミリアンペア
+Microamperes|マイクロアンペア
+Nanoamperes|ナノアンペア
+Kiloamperes|キロアンペア
+Volts|ボルト
+Millivolts|ミリボルト
+Microvolts|マイクロボルト
+Kilovolts|キロボルト
+Megavolts|メガボルト
+Watts|ワット
+Kilowatts|キロワット
+Megawatts|メガワット
+Gigawatts|ギガワット
+Milliwatts|ミリワット
+Horsepower|馬力
+Kilocalories per hour|キロカロリー/時間
+Solar luminosities|太陽光度
+Kilowatt-hours|キロワット時
+Watt-hours|ワット時
+Joules|ジュール
+Kilojoules|キロジュール
+Megajoules|メガジュール
+Kilocalories|キロカロリー
+Calories (small)|カロリー
+British thermal units|英熱量
+Foot-pounds|ポンドフィート
+Electronvolts|電子ボルト
+Mega-electronvolts|メガ電子ボルト
+Ohms|オーム
+Kiloohms|キロオーム
+Megaohms|メガオーム
+Milliohms|ミリオーム
+Microohms|マイクロオーム
+Siemens (its inverse)|ジーメンス
+Coulombs|クーロン
+Milliampere-hours|ミリアンペア時
+Ampere-hours|アンペア時
+Farads|ファラド
+Millifarads|ミリファラド
+Microfarads|マイクロファラド
+Nanofarads|ナノファラド
+Picofarads|ピコファラド
+Henries|ヘンリー
+Teslas|テスラ
+Milliteslas|ミリテスラ
+Microteslas|マイクロテスラ
+Webers|ウェーバ
+Volts per meter|ボルト/メートル
+Kilovolts per millimeter|キロボルト毎ミリメートル
+Volts per inch|ボルト/インチ
+Bytes|バイト
+Kilobytes|キロバイト
+Megabytes|メガバイト
+Gigabytes|ギガバイト
+Terabytes|テラバイト
+Petabytes|ペタバイト
+Exabytes|エクサバイト
+Zettabytes|ゼタバイト
+Bits|ビット
+Kilobits|キロビット
+Megabits|メガビット
+Gigabits|ギガビット
+Kibibytes|キビバイト
+Mebibytes|メビバイト
+Gibibytes|ギビバイト
+Tebibytes|テビバイト
+Pebibytes|ペビバイト
+Megabits per second|メガビット/秒
+Gigabits per second|ギガビット/秒
+Kilobits per second|キロビット/秒
+Bits per second|ビット/秒
+Megabytes per second|メガバイト/秒
+Gigabytes per second|ギガバイト/秒
+Kilobytes per second|キロバイト/秒
+Mebibytes per second|メビバイト/秒
+Gigabytes per day|ギガバイト/日
+Terabytes per month|テラバイト/月
+Pixels (96 per inch)|ピクセル
+Points|ポイント
+Print inches|インチ
+Print centimeters|センチメートル
+Print millimeters|ミリメートル
+Dots per inch|ドット/インチ
+Dots per centimeter|ドット/cm
+Millimeters per dot|ミリメートル毎ドット
+Micrometers per dot|マイクロメートル毎ドット
+Newtons|ニュートン
+Kilonewtons|キロニュートン
+Kilogram-force|重量キログラム
+Pound-force|重量ポンド
+Bar|バール
+Pounds per square inch|重量ポンド毎平方インチ
+Pascals|パスカル
+Hectopascals|ヘクトパスカル
+Kilopascals|キロパスカル
+Megapascals|メガパスカル
+Gigapascals|ギガパスカル
+Atmospheres|気圧
+Millibars|ミリバール
+Millimeters of mercury|水銀柱ミリメートル
+Inches of mercury|水銀柱インチ
+Newton-meters|ニュートンメートル
+Pound-force-feet|ポンドフィート
+Pound-force-inches|重量ポンド⋅インチ
+Kilogram-force-meters|重量キログラム⋅メートル
+Kilogram-force-centimeters|重量キログラム⋅センチメートル
+Newton-centimeters|ニュートン⋅センチメートル
+Meters per second squared|メートル毎秒毎秒
+G-force|G
+Kilometers per hour per second|キロメートル毎時間⋅秒
+Kilograms per cubic meter|キログラム/立方メートル
+Grams per cubic centimeter|グラム/立方センチメートル
+Kilograms per liter|キログラム/リットル
+Grams per liter|グラム/リットル
+Pounds per cubic foot|ポンド毎立方フィート
+Pounds per cubic inch|ポンド毎立方インチ
+Liters per minute|リットル/分
+Liters per second|リットル/秒
+Liters per hour|リットル/時間
+Cubic meters per hour|立方メートル/時間
+Cubic meters per second|立方メートル/秒
+Gallons per minute|ガロン/分
+Cubic feet per minute|立方フィート/分
+Milliliters per minute|ミリリットル/分
+Kilograms per second|キログラム/秒
+Kilograms per hour|キログラム/時間
+Grams per second|グラム/秒
+Pounds per hour|ポンド/時間
+Tons per hour|トン/時間
+Turns per minute|回転/分
+Turns per second|回転/秒
+Radians per second|ラジアン/秒
+Degrees per second|度/秒
+Hertz|ヘルツ
+Kilohertz|キロヘルツ
+Megahertz|メガヘルツ
+Gigahertz|ギガヘルツ
+Terahertz|テラヘルツ
+Pascal-seconds|パスカル⋅秒
+Millipascal-seconds|ミリパスカル⋅秒
+Pound-force-seconds per square foot|重量ポンド⋅秒毎平方フィート
+Square meters per second|平方メートル/秒
+Square feet per second|平方フィート/秒
+Newtons per meter|ニュートン/メートル
+Millinewtons per meter|ミリニュートン/メートル
+Pound-force per inch|重量ポンド/インチ
+Watts per meter-kelvin|ワット毎メートル⋅ケルビン
+Joules per kilogram-kelvin|ジュール毎キログラム⋅ケルビン
+Kilojoules per kilogram-kelvin|キロジュール毎キログラム⋅ケルビン
+Lux|ルクス
+Candelas per square meter|カンデラ/平方メートル
+Electronvolts of a photon|電子ボルト
+Joules of a photon|ジュール
+Kilojoules per mole|キロジュール毎モル
+Becquerels|ベクレル
+Kilobecquerels|キロベクレル
+Megabecquerels|メガベクレル
+Gigabecquerels|ギガベクレル
+Grays|グレイ
+Milligrays|ミリグレイ
+Sieverts|シーベルト
+Millisieverts|ミリシーベルト
+Microsieverts|マイクロシーベルト
+Moles|モル
+Millimoles|ミリモル
+Micromoles|マイクロモル
+Kilomoles|キロモル
+Moles per liter|モル/リットル
+Millimoles per liter|ミリモル毎リットル
+Micromoles per liter|マイクロモル/リットル
+Nanomoles per liter|ナノモル/リットル
+Moles per cubic meter|モル/立方メートル
+Milligrams per deciliter|ミリグラム毎デシリットル
+Katals|カタール
+Nanokatals|ナノカタール
+Pascals of sound|パスカル
+Micropascals|マイクロパスカル
+Plain meters|メートル
+Plain kilograms|キログラム
+Plain hours|時間
+Plain kilometers per hour|時速キロメートル

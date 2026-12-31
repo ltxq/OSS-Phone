@@ -22,7 +22,7 @@ import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Calculator that shows the whole expression and respects × ÷ before + −; also counts stacks of items and finds the other end of a Nether portal. */
+/** Calculator that shows the whole expression and respects × ÷ before + −; also counts stacks of items and finds the other end of a Nether portal. The scientific page is {@link Scientific}. */
 public final class CalculatorApp implements PhoneApp {
    private static final String BACKSPACE = "⌫";
    private static final String MODE = "mode";
@@ -45,13 +45,14 @@ public final class CalculatorApp implements PhoneApp {
    private static final int KEPT = 60;
 
    private enum Mode {
-      BASIC, STACKS, PORTAL
+      BASIC, SCIENCE, STACKS, PORTAL
    }
 
    private record Sum(String text, String result) {
    }
 
    private final Hits hits = new Hits();
+   private final Scientific science = new Scientific(this::keep);
    private Mode mode = Mode.BASIC;
    /** The newest first. */
    private List<Sum> sums;
@@ -86,6 +87,12 @@ public final class CalculatorApp implements PhoneApp {
       }
 
       return this.sums;
+   }
+
+   private void keep(String text, double v) {
+      List<Sum> next = new ArrayList<>(this.sums());
+      next.add(0, new Sum(text, format(new BigDecimal(v))));
+      this.keep(next.size() > KEPT ? new ArrayList<>(next.subList(0, KEPT)) : next);
    }
 
    private void keep(List<Sum> next) {
@@ -133,13 +140,15 @@ public final class CalculatorApp implements PhoneApp {
    }
 
    private void modes(PhoneOS os) {
-      os.show(new Menu().add(this.mode != Mode.BASIC, "Calculator", Icons.GRID, () -> this.mode(Mode.BASIC)).add(this.mode != Mode.STACKS, "Stacks of Items", Icons.LAYERS, () -> this.mode(Mode.STACKS))
-         .add(this.mode != Mode.PORTAL, "Nether Portal", Icons.GLOBE, () -> this.mode(Mode.PORTAL)), LEFT + 20.0F, 900.0F);
+      os.show(new Menu().add(this.mode != Mode.BASIC, "Calculator", Icons.GRID, () -> this.mode(Mode.BASIC)).add(this.mode != Mode.SCIENCE, "Scientific", Icons.COMPOSE, () -> this.mode(Mode.SCIENCE)).add(this.mode != Mode.STACKS, "Stacks of Items", Icons.LAYERS, () -> this.mode(Mode.STACKS))
+         .add(this.mode != Mode.PORTAL, "Nether Portal", Icons.GLOBE, () -> this.mode(Mode.PORTAL)), this.mode == Mode.SCIENCE ? PhoneOS.W - 60.0F : LEFT + 20.0F, this.mode == Mode.SCIENCE ? 640.0F : 900.0F);
    }
 
    private void mode(Mode to) {
       this.mode = to;
       this.fresh = true;
+      this.pressedKey = "";
+      this.science.typing(false);
       this.revision++;
    }
 
@@ -176,8 +185,8 @@ public final class CalculatorApp implements PhoneApp {
       long left = slots % 27L;
       Font s = os.fonts.regular(19.0F);
       Ui.text(g, s, Color.WHITE, count(slots, "slot") + " in all", Ui.INSET + 18.0F, y + 120.0F);
-      Ui.text(g, s, GRAY, "Shulker boxes or chests: " + (boxes == 0L ? "less than 1" : boxes + (left > 0L ? " and " + count(left, "slot") : "")), Ui.INSET + 18.0F, y + 146.0F);
-      Ui.text(g, s, GRAY, "Double chests: " + (slots <= 54L ? "1 is enough" : String.valueOf((slots + 53L) / 54L)), Ui.INSET + 18.0F, y + 172.0F);
+      Ui.text(g, s, GRAY, boxes == 0L ? "Shulker boxes or chests: less than 1" : "Shulker boxes or chests: " + boxes + (left > 0L ? " and " + count(left, "slot") : ""), Ui.INSET + 18.0F, y + 146.0F);
+      Ui.text(g, s, GRAY, slots <= 54L ? "Double chests: 1 is enough" : "Double chests: " + (slots + 53L) / 54L, Ui.INSET + 18.0F, y + 172.0F);
    }
 
    private static String count(long n, String what) {
@@ -285,6 +294,12 @@ public final class CalculatorApp implements PhoneApp {
             g.setColor(new Color(56, 56, 58));
             g.fillRect((int)Ui.MARGIN, (int)(y + rowH) - 1, PhoneOS.W, 1);
             this.hits.add(0.0F, y, PhoneOS.W, rowH, () -> {
+               if (this.mode == Mode.SCIENCE) {
+                  this.listing = false;
+                  this.science.load(s.text);
+                  return;
+               }
+
                this.tokens.clear();
                this.history = s.text;
                this.result = s.result;
@@ -340,11 +355,36 @@ public final class CalculatorApp implements PhoneApp {
       if (this.listing) {
          this.scrollY -= (float)amount * 88.0F;
          this.revision++;
+      } else if (this.mode == Mode.SCIENCE && this.science.scroll(x, y, amount)) {
+         this.revision++;
       }
    }
 
    @Override
+   public void drag(float x, float y, PhoneOS os) {
+      if (this.mode == Mode.SCIENCE && !this.listing && this.science.drag(x, y)) {
+         this.revision++;
+      }
+   }
+
+   @Override
+   public boolean wantsText() {
+      return this.mode == Mode.SCIENCE && !this.listing && this.science.typing();
+   }
+
+   @Override
+   public void closed() {
+      this.science.typing(false);
+   }
+
+   @Override
    public boolean back(PhoneOS os) {
+      if (this.wantsText()) {
+         this.science.typing(false);
+         this.revision++;
+         return true;
+      }
+
       boolean was = this.listing;
       this.listing = false;
       this.revision++;
@@ -353,6 +393,11 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public boolean pasted(String text, PhoneOS os) {
+      if (this.mode == Mode.SCIENCE) {
+         this.revision++;
+         return !this.listing && this.science.pasted(text);
+      }
+
       // "1,234" and "x = 12" are numbers, too.
       java.util.regex.Matcher m = java.util.regex.Pattern.compile("-?\\d{1,9}(\\.\\d{1,9})?").matcher(text.replaceAll("(?<=\\d),(?=\\d{3})", ""));
       if (this.listing || !m.find()) {
@@ -405,7 +450,12 @@ public final class CalculatorApp implements PhoneApp {
          this.scrollY = 0.0F;
       });
       if (this.mode != Mode.BASIC) {
-         Ui.center(g, os.fonts.semibold(21.0F), Color.WHITE, this.mode == Mode.STACKS ? "Stacks of Items" : "Nether Portal", PhoneOS.W * 0.5F, 107.0F);
+         Ui.center(g, os.fonts.semibold(21.0F), Color.WHITE, this.mode == Mode.SCIENCE ? "Scientific" : this.mode == Mode.STACKS ? "Stacks of Items" : "Nether Portal", PhoneOS.W * 0.5F, 107.0F);
+      }
+
+      if (this.mode == Mode.SCIENCE) {
+         this.science.render(g, os, this.hits);
+         return;
       }
 
       String big = this.result != null ? this.result : (this.tokens.isEmpty() ? "0" : this.expression());
@@ -460,7 +510,7 @@ public final class CalculatorApp implements PhoneApp {
       Ui.right(g, f, c, text, PhoneOS.W - 30.0F, baseline);
    }
 
-   private static void backspace(Graphics2D g, float cx, float cy) {
+   static void backspace(Graphics2D g, float cx, float cy) {
       g.setColor(Color.WHITE);
       g.setStroke(new BasicStroke(3.2F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       Path2D.Float p = new Path2D.Float();
@@ -475,7 +525,7 @@ public final class CalculatorApp implements PhoneApp {
       g.draw(new Line2D.Float(cx + 11.0F, cy - 6.0F, cx - 1.0F, cy + 6.0F));
    }
 
-   private static void calcGlyph(Graphics2D g, float cx, float cy) {
+   static void calcGlyph(Graphics2D g, float cx, float cy) {
       g.setColor(Color.WHITE);
       g.setStroke(new BasicStroke(3.0F));
       g.draw(Ui.round(cx - 15.0F, cy - 21.0F, 30.0F, 42.0F, 5.0F));
@@ -488,7 +538,7 @@ public final class CalculatorApp implements PhoneApp {
       }
    }
 
-   private static void opGlyph(Graphics2D g, String op, float cx, float cy) {
+   static void opGlyph(Graphics2D g, String op, float cx, float cy) {
       g.setColor(Color.WHITE);
       g.setStroke(new BasicStroke(4.4F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       float s = 17.0F;
@@ -541,8 +591,17 @@ public final class CalculatorApp implements PhoneApp {
 
    @Override
    public boolean press(float x, float y, PhoneOS os) {
-      this.pressedKey = this.listing ? "" : this.keyAt(x, y);
+      boolean science = this.mode == Mode.SCIENCE && !this.listing;
+      this.pressedKey = this.listing || science ? "" : this.keyAt(x, y);
+      if (science) {
+         this.science.press(x, y);
+      }
+
       this.hits.press(x, y);
+      if (science) {
+         this.science.pressed(x, y);
+      }
+
       this.revision++;
       return true;
    }
@@ -551,6 +610,10 @@ public final class CalculatorApp implements PhoneApp {
    public void release(float x, float y, PhoneOS os) {
       String key = this.pressedKey;
       this.pressedKey = "";
+      if (this.mode == Mode.SCIENCE && !this.listing && this.science.release(x, y)) {
+         this.modes(os);
+      }
+
       if (!key.isEmpty() && key.equals(this.keyAt(x, y))) {
          if (key.equals(MODE)) {
             this.modes(os);
@@ -566,6 +629,9 @@ public final class CalculatorApp implements PhoneApp {
    public boolean typed(String text, PhoneOS os) {
       if (this.listing) {
          return false;
+      } else if (this.mode == Mode.SCIENCE) {
+         this.revision++;
+         return this.science.typed(text);
       }
 
       String key = switch (text) {
@@ -588,6 +654,9 @@ public final class CalculatorApp implements PhoneApp {
    public boolean key(int key, PhoneOS os) {
       if (this.listing) {
          return false;
+      } else if (this.mode == Mode.SCIENCE) {
+         this.revision++;
+         return this.science.key(key, os);
       } else if (key == Keys.COPY) {
          this.copy(os);
       } else if (key == Keys.BACKSPACE) {

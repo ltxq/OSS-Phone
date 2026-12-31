@@ -56,6 +56,10 @@ final class NeonIcons {
             this.light(keys, 0xFFC46B, 0xFF7A2F);
             this.next(disc(63.5, 65.5, 3.9), 0xFFFFFF, 0xFFFFFF);
          }
+         case "convert" -> {
+            this.light(thick(PEN, line(20.0, 37.0, 78.0, 37.0), open(64.0, 23.0, 79.0, 37.0, 64.0, 51.0)), 0xFFE08A, 0xFF9A2F);
+            this.next(thick(PEN, line(22.0, 65.0, 80.0, 65.0), open(36.0, 51.0, 21.0, 65.0, 36.0, 79.0)), 0x9CFFE3, 0x1FD6B4);
+         }
          case "translate" -> {
             Area front = bubble(16.0, 20.0, 46.0, 36.0, false);
             Area back = bubble(38.0, 43.0, 46.0, 36.0, true);
@@ -97,6 +101,10 @@ final class NeonIcons {
             Area pin = union(disc(41.0, 26.0, 8.0), soft(2.0, 36.0, 28.0, 46.0, 28.0, 52.0, 56.0, 30.0, 56.0), oval(41.0, 62.0, 13.5, 19.0));
             this.light(minus(union(ring(pin), inside(thick(PEN * 0.7F, line(20.0, 40.0, 62.0, 40.0)), pin)), disc(66.0, 66.0, 18.5)), 0xFFC07A, 0xFF5A2E);
             this.next(union(ring(ball), inside(thick(PEN * 0.6F, oval(52.5, 66.0, 8.5, 12.0)), ball)), 0xF0FF7A, 0xB8E02E);
+         }
+         case "niamania" -> {
+            this.light(ring(box(16.0, 16.0, 68.0, 68.0, 13.0)), 0xBDEBFF, 0x58B9FF);
+            this.next(GlassIcons.nia(PEN), 0xFFFFFF, 0xA6E4FF);
          }
          case "store" -> this.light(union(ring(union(soft(4.0, 27.0, 39.0, 73.0, 39.0, 76.5, 74.0, 23.5, 74.0))), thick(PEN, arc(50.0, 35.0, 11.5, 0.0, 180.0), line(50.0, 47.0, 50.0, 65.0), open(42.0, 58.0, 50.0, 66.0, 58.0, 58.0))), 0x6FDBFF, 0x2A74FF);
          case "camera" -> this.light(union(ring(union(box(18.0, 32.0, 64.0, 46.0, 11.0), soft(3.0, 39.0, 24.0, 61.0, 24.0, 66.0, 34.0, 34.0, 34.0))), ring(disc(50.0, 55.0, 12.5)), disc(71.5, 42.5, 2.8)), 0xF4F6FF, 0x9FB0D8);

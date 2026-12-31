@@ -18,7 +18,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * The sound of a video. What comes out of the loudspeakers cannot be recorded on every computer, so this notes which
  * sounds the game plays, where and how loud, and mixes the same sounds again when the video is done. Nothing else on
- * the computer (or the microphone) gets into it.
+ * the computer gets into it; the player's own voice is added by the page, and only if they switched that on.
  */
 final class GameSound implements SoundEventListener {
    static final int RATE = 44100;

@@ -1,0 +1,283 @@
+# From the Unicode CLDR through ICU (UNICODE-LICENSE.txt)
+Kilometers|Километр
+Meters|Метр
+Centimeters|Сантиметр
+Millimeters|Миллиметр
+Miles|Миля
+Yards|Ярд
+Feet|Фут
+Inches|Дюйм
+Nautical miles|Морская миля
+Micrometers|Микрометр
+Nanometers|Нанометр
+Picometers|Пикометр
+Femtometers|Фемтометр
+Fathoms|Морская сажень
+Chains|chain
+Furlongs|Фурлонг
+Astronomical units|Астрономическая единица
+Light years|Световой год
+Parsecs|Парсек
+Kilograms|Килограмм
+Grams|Грамм
+Milligrams|Миллиграмм
+Pounds|Фунт
+Ounces|Унция
+Metric tons|Тонна
+Micrograms|Микрограмм
+Stones|Стоун
+US tons|Американская тонна
+Carats|Карат
+Grains|Гран
+Troy ounces|Тройская унция
+Slugs|slug
+Daltons|Дальтон
+Solar masses|Солнечная масса
+Degrees Celsius|Градус Цельсия
+Degrees Fahrenheit|Градус Фаренгейта
+Kelvins|Кельвин
+Square meters|Квадратный метр
+Square kilometers|Квадратный километр
+Hectares|Гектар
+Acres|Акр
+Square feet|Квадратный фут
+Square inches|Квадратный дюйм
+Square miles|Квадратная миля
+Square yards|Квадратный ярд
+Square centimeters|Квадратный сантиметр
+Square millimeters|Квадратный миллиметр
+Liters|Литр
+Milliliters|Миллилитр
+Cubic meters|Кубический метр
+Cubic centimeters|Кубический сантиметр
+US gallons|Амер. галлон
+Quarts|Амер. кварта
+Pints|Амер. пинта
+Cups|Амер. чашка
+Metric cups|Метрическая чашка
+Tablespoons|Столовая ложка
+Teaspoons|Чайная ложка
+Fluid ounces|Амер. жидкая унция
+UK gallons|Имп. галлон
+UK fluid ounces|Имп. жидкая унция
+Cubic feet|Кубический фут
+Cubic inches|Кубический дюйм
+Cubic yards|Кубический ярд
+Oil barrels|Баррель
+Kilometers per hour|Километр в час
+Meters per second|Метр в секунду
+Miles per hour|Миля в час
+Knots|Узел
+Feet per second|Фут в секунду
+Seconds|Секунда
+Minutes|Минута
+Hours|Час
+Days|День
+Weeks|Неделя
+Months (average)|Месяц
+Years (average)|Год
+Decades|Десятилетие
+Centuries|Век
+Milliseconds|Миллисекунда
+Microseconds|Микросекунда
+Nanoseconds|Наносекунда
+Picoseconds|Пикосекунда
+Femtoseconds|Фемтосекунда
+Liters per 100 kilometers|Литр на 100 километров
+Kilometers per liter|Километр на литр
+Miles per gallon|Миля на амер. галлон
+Miles per UK gallon|Миля на имп. галлон
+Degrees|Градус
+Radians|Радиан
+Turns|Оборот
+Arcminutes|Минута
+Arcseconds|Секунда
+Milliradians|Миллирадиан
+Percent|Процент
+Permille|Промилле
+Parts per million|Миллионная доля
+Parts per billion|Миллиардная доля
+Items|Объект
+Amperes|Ампер
+Milliamperes|Миллиампер
+Microamperes|Микроампер
+Nanoamperes|Наноампер
+Kiloamperes|Килоампер
+Volts|Вольт
+Millivolts|Милливольт
+Microvolts|Микровольт
+Kilovolts|Киловольт
+Megavolts|Мегавольт
+Watts|Ватт
+Kilowatts|Киловатт
+Megawatts|Мегаватт
+Gigawatts|Гигаватт
+Milliwatts|Милливатт
+Horsepower|Лошадиная сила
+Kilocalories per hour|Килокалория в час
+Solar luminosities|Солнечная светимость
+Kilowatt-hours|Киловатт-час
+Watt-hours|Ватт-час
+Joules|Джоуль
+Kilojoules|Килоджоуль
+Megajoules|Мегаджоуль
+Kilocalories|Килокалория
+Calories (small)|Калория
+British thermal units|Британская тепловая единица
+Foot-pounds|Фунт-фут
+Electronvolts|Электронвольт
+Mega-electronvolts|Мегаэлектронвольт
+Ohms|Ом
+Kiloohms|Килоом
+Megaohms|Мегаом
+Milliohms|Миллиом
+Microohms|Микроом
+Siemens (its inverse)|Сименс
+Coulombs|Кулон
+Milliampere-hours|Миллиампер-час
+Ampere-hours|Ампер-час
+Farads|Фарад
+Millifarads|Миллифарад
+Microfarads|Микрофарад
+Nanofarads|Нанофарад
+Picofarads|Пикофарад
+Henries|Генри
+Teslas|Тесла
+Milliteslas|миллитесла
+Microteslas|микротесла
+Webers|Вебер
+Volts per meter|Вольт на метр
+Kilovolts per millimeter|Киловольт/миллиметр
+Volts per inch|Вольт на дюйм
+Bytes|Байт
+Kilobytes|Килобайт
+Megabytes|Мегабайт
+Gigabytes|Гигабайт
+Terabytes|Терабайт
+Petabytes|Петабайт
+Exabytes|Эксабайт
+Zettabytes|Зеттабайт
+Bits|Бит
+Kilobits|Килобит
+Megabits|Мегабит
+Gigabits|Гигабит
+Kibibytes|Кибибайт
+Mebibytes|Мебибайт
+Gibibytes|Гибибайт
+Tebibytes|Тебибайт
+Pebibytes|Пебибайт
+Megabits per second|Мегабит в секунду
+Gigabits per second|Гигабит в секунду
+Kilobits per second|Килобит в секунду
+Bits per second|Бит в секунду
+Megabytes per second|Мегабайт в секунду
+Gigabytes per second|Гигабайт в секунду
+Kilobytes per second|Килобайт в секунду
+Mebibytes per second|Мебибайт в секунду
+Gigabytes per day|Гигабайт в день
+Terabytes per month|Терабайт в месяц
+Pixels (96 per inch)|Пиксель
+Points|Пункт
+Print inches|Дюйм
+Print centimeters|Сантиметр
+Print millimeters|Миллиметр
+Em (16 px)|Эм
+Dots per inch|Точка на дюйм
+Dots per centimeter|Точка на сантиметр
+Millimeters per dot|Миллиметр/точка
+Micrometers per dot|Микрометр/точка
+Newtons|Ньютон
+Kilonewtons|Килоньютон
+Kilogram-force|Килограмм-сила
+Pound-force|Фунт-сила
+Bar|Бар
+Pounds per square inch|Фунт на квадратный дюйм
+Pascals|Паскаль
+Hectopascals|Гектопаскаль
+Kilopascals|Килопаскаль
+Megapascals|Мегапаскаль
+Gigapascals|Гигапаскаль
+Atmospheres|Атмосфера
+Millibars|Миллибар
+Millimeters of mercury|Миллиметр ртутного столба
+Inches of mercury|Дюйм ртутного столба
+Newton-meters|Ньютон-метр
+Pound-force-feet|Фунт-фут
+Pound-force-inches|Фунт-сила⋅дюйм
+Kilogram-force-meters|Килограмм-сила⋅метр
+Kilogram-force-centimeters|Килограмм-сила⋅сантиметр
+Newton-centimeters|Ньютон⋅сантиметр
+Meters per second squared|Метр на секунду в квадрате
+G-force|G
+Kilometers per hour per second|Километр/час⋅секунда
+Kilograms per cubic meter|Килограмм на кубический метр
+Grams per cubic centimeter|Грамм на кубический сантиметр
+Kilograms per liter|Килограмм на литр
+Grams per liter|Грамм на литр
+Pounds per cubic foot|Фунт/кубический фут
+Pounds per cubic inch|Фунт/кубический дюйм
+Liters per minute|Литр в минуту
+Liters per second|Литр в секунду
+Liters per hour|Литр в час
+Cubic meters per hour|Кубический метр в час
+Cubic meters per second|Кубический метр в секунду
+Gallons per minute|Амер. галлон в минуту
+Cubic feet per minute|Кубический фут в минуту
+Milliliters per minute|Миллилитр в минуту
+Kilograms per second|Килограмм в секунду
+Kilograms per hour|Килограмм в час
+Grams per second|Грамм в секунду
+Pounds per hour|Фунт в час
+Tons per hour|Тонна в час
+Turns per minute|Оборот в минуту
+Turns per second|Оборот в секунду
+Radians per second|Радиан в секунду
+Degrees per second|Градус в секунду
+Hertz|Герц
+Kilohertz|Килогерц
+Megahertz|Мегагерц
+Gigahertz|Гигагерц
+Terahertz|Терагерц
+Pascal-seconds|Паскаль⋅секунда
+Millipascal-seconds|Миллипаскаль⋅секунда
+Pound-force-seconds per square foot|Фунт-сила⋅секунда/квадратный фут
+Square meters per second|Квадратный метр в секунду
+Square feet per second|Квадратный фут в секунду
+Newtons per meter|Ньютон на метр
+Millinewtons per meter|Миллиньютон на метр
+Pound-force per inch|Фунт-сила на дюйм
+Watts per meter-kelvin|Ватт/метр⋅кельвин
+Joules per kilogram-kelvin|Джоуль/килограмм⋅кельвин
+Kilojoules per kilogram-kelvin|Килоджоуль/килограмм⋅кельвин
+Lux|Люкс
+Candelas per square meter|Кандела на квадратный метр
+Electronvolts of a photon|Электронвольт
+Joules of a photon|Джоуль
+Kilojoules per mole|Килоджоуль/моль
+Becquerels|Беккерель
+Kilobecquerels|Килобеккерель
+Megabecquerels|Мегабеккерель
+Gigabecquerels|Гигабеккерель
+Grays|Грей
+Milligrays|Миллигрей
+Sieverts|Зиверт
+Millisieverts|Миллизиверт
+Microsieverts|Микрозиверт
+Moles|Моль
+Millimoles|Миллимоль
+Micromoles|Микромоль
+Kilomoles|Киломоль
+Moles per liter|Моль на литр
+Millimoles per liter|Миллимоль на литр
+Micromoles per liter|Микромоль на литр
+Nanomoles per liter|Наномоль на литр
+Moles per cubic meter|Моль на кубический метр
+Milligrams per deciliter|Миллиграмм на децилитр
+Katals|Катал
+Nanokatals|Нанокатал
+Pascals of sound|Паскаль
+Micropascals|Микропаскаль
+Plain meters|Метр
+Plain kilograms|Килограмм
+Plain hours|Час
+Plain kilometers per hour|Километр в час

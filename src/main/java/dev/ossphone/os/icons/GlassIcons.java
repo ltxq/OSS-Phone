@@ -41,6 +41,7 @@ final class GlassIcons {
          case "calendar" -> this.calendar();
          case "notes" -> this.notes();
          case "calculator" -> this.calculator();
+         case "convert" -> this.convert();
          case "translate" -> this.translate();
          case "phone" -> {
             this.tile(0x6BE585, 0x0FA544);
@@ -60,6 +61,7 @@ final class GlassIcons {
          case "pool" -> this.pool();
          case "chess" -> this.chess();
          case "sports" -> this.sports();
+         case "niamania" -> this.niamania();
          case "store" -> this.store();
          case "camera" -> this.camera();
          case "photos" -> this.photos();
@@ -254,6 +256,30 @@ final class GlassIcons {
       }
    }
 
+   /** One arrow there, one back. */
+   private void convert() {
+      this.tile(0xFFC15A, 0xF0571E);
+      this.lift(arrow(false), SNOW, c(0xFFF0DE), 0, 80);
+      this.lift(arrow(true), c(0x8A2F10), c(0x641D08), 60, 60);
+   }
+
+   private static Shape arrow(boolean back) {
+      Path2D p = new Path2D.Double();
+      double[][] at = {{18.0, 29.0}, {58.0, 29.0}, {58.0, 18.0}, {82.0, 35.5}, {58.0, 53.0}, {58.0, 42.0}, {18.0, 42.0}};
+      for (int i = 0; i < at.length; i++) {
+         double x = back ? 100.0 - at[i][0] : at[i][0];
+         double y = at[i][1] + (back ? 29.0 : 0.0);
+         if (i == 0) {
+            p.moveTo(x, y);
+         } else {
+            p.lineTo(x, y);
+         }
+      }
+
+      p.closePath();
+      return p;
+   }
+
    /** Two bubbles: an A, and the first letter of Thai. */
    private void translate() {
       this.tile(0x4FE0C4, 0x0A7FA6);
@@ -397,6 +423,27 @@ final class GlassIcons {
       Area ball = new Area(disc(64.0, 66.0, 15.5));
       this.lift(ball, c(0xF0FF6A), c(0xB4D42A), 90, 100);
       this.fill(inside(union(thick(2.6, oval(48.5, 66.0, 9.5, 14.0)), thick(2.6, oval(79.5, 66.0, 9.5, 14.0))), ball), 0xFFFFFF);
+   }
+
+   /** A square one, where the others are round. */
+   private void niamania() {
+      this.tile(0xA6E4FF, 0x5CBDF5);
+      this.deep = c(0x1C6EA8);
+      this.fill(turn(box(8.0, 60.0, 30.0, 30.0, 3.0), 14.0, 23.0, 75.0), 0xFFFFFF, 34);
+      this.fill(turn(box(62.0, 6.0, 26.0, 26.0, 3.0), -16.0, 75.0, 19.0), 0xFFFFFF, 40);
+      this.fill(turn(box(66.0, 66.0, 18.0, 18.0, 2.0), 24.0, 75.0, 75.0), 0x2F8FD0, 40);
+      this.fill(turn(box(17.0, 14.0, 15.0, 15.0, 2.0), 30.0, 24.5, 21.5), 0x2F8FD0, 34);
+      this.white(union(thick(6.0, box(15.0, 15.0, 70.0, 70.0, 13.0)), nia(5.8)), 0xE9F7FF);
+   }
+
+   /** "nia!", with a pen so wide. */
+   static Area nia(double pen) {
+      return union(
+         thick(pen, line(26.0, 45.0, 26.0, 62.0), arc(31.5, 50.5, 5.5, 0.0, 180.0), line(37.0, 50.5, 37.0, 62.0)),
+         thick(pen, line(46.5, 47.0, 46.5, 62.0)), disc(46.5, 37.0, pen * 0.6),
+         thick(pen, oval(59.0, 54.0, 5.5, 8.0), line(64.5, 46.0, 64.5, 62.0)),
+         thick(pen, line(74.0, 38.0, 74.0, 51.0)), disc(74.0, 61.5, pen * 0.6)
+      );
    }
 
    private void store() {

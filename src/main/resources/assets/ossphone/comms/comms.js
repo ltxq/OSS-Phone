@@ -648,12 +648,13 @@
 
   let film = null;          // { w, h, fps, enc, chunks, config, queue, waiting, error }
 
-  async function filmStart(w, h, fps, bitrate) {
+  async function filmStart(w, h, fps, bitrate, mic) {
     filmDrop();
-    const f = film = { w, h, fps, chunks: [], config: null, waiting: 0, error: null, count: 0, got: 0, queue: null };
+    const f = film = { w, h, fps, chunks: [], config: null, waiting: 0, error: null, count: 0, got: 0, queue: null, from: performance.now(), voices: [], voice: null };
+    if (mic) filmMic(true);
     f.queue = (async () => {
       let config = null;
-      for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) {
+      for (const codec of ['avc1.64002a', 'avc1.4d002a', 'avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) {
         const c = { codec, width: w, height: h, bitrate, framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } };
         if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) { config = c; break; }
       }
@@ -730,14 +731,73 @@
     else if (vtrack && camOn) show(b, w, h, at);
   }
 
+  /** The player's voice, from here on or no longer. The microphone is only open while it is on. */
+  async function filmMic(on) {
+    const f = film;
+    if (!f) return;
+    if (f.voice) { f.voice.end(); f.voice = null; }
+    if (!on) return;
+    const v = f.voice = { at: 0, parts: [], done: null, rec: null, ended: false, end() { v.ended = true; if (v.rec && v.rec.state !== 'inactive') v.rec.stop(); } };
+    let tracks = [];
+    try {
+      // In a call its own microphone, whether they hear it or not.
+      const stream = local ? new MediaStream(local.getAudioTracks().map((t) => t.clone())) : cfg.testTone && !farMic ? toneMic() : await openMic();
+      tracks = stream.getTracks();
+      tracks.forEach((t) => { t.enabled = true; });
+      if (v.ended) { tracks.forEach((t) => t.stop()); return; }
+      const rec = v.rec = new MediaRecorder(stream, { audioBitsPerSecond: 128000 });
+      v.done = new Promise((ok) => { rec.onstop = () => { tracks.forEach((t) => t.stop()); ok(); }; });
+      rec.ondataavailable = (e) => { if (e.data.size) v.parts.push(e.data); };
+      rec.onstart = () => { v.at = (performance.now() - f.from) / 1000; };
+      rec.start();
+      f.voices.push(v);
+    } catch (e) {
+      tracks.forEach((t) => t.stop());
+      log('no voice in the video: ' + e);
+      if (f.voice === v) { f.voice = null; toGame({ t: 'film', s: 'nomic' }); }
+    }
+  }
+
+  /** The game's sound with the voice in it: 16 bit, left and right. */
+  async function filmMix(pcm, rate, secs, voices) {
+    const n = Math.round(secs * rate);
+    const all = new Float32Array(n * 2);
+    // While somebody speaks the game is a little softer.
+    const soft = voices.length ? 0.75 : 1;
+    for (let i = Math.min(pcm.length, all.length) - 1; i >= 0; i--) all[i] = pcm[i] / 32768 * soft;
+    for (const v of voices) {
+      await v.done;
+      if (!v.parts.length) continue;
+      const b = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await new Blob(v.parts).arrayBuffer());
+      const d = b.getChannelData(0);
+      const at = Math.max(0, Math.round(v.at * rate));
+      for (let i = 0; i < d.length && at + i < n; i++) {
+        // No click at either end.
+        const x = d[i] * 1.2 * Math.min(1, i / 400, (d.length - i) / 400);
+        all[(at + i) * 2] += x;
+        all[(at + i) * 2 + 1] += x;
+      }
+    }
+    const out = new Int16Array(all.length);
+    for (let i = 0; i < all.length; i++) {
+      const a = Math.abs(all[i]);
+      out[i] = Math.sign(all[i]) * (a > 0.8 ? 0.8 + 0.2 * (1 - Math.exp((0.8 - a) / 0.2)) : a) * 32767;
+    }
+    return out;
+  }
+
   function filmDrop() {
     const f = film;
     film = null;
+    if (f && f.voice) f.voice.end();
     if (f && f.enc && f.enc.state !== 'closed') f.enc.close();
   }
 
-  async function filmSound(url, rate) {
-    const pcm = new Int16Array(await (await fetch(url)).arrayBuffer());
+  async function filmSound(url, rate, secs, voices) {
+    let pcm = url ? new Int16Array(await (await fetch(url)).arrayBuffer()) : new Int16Array(0);
+    if (voices.length) {
+      try { pcm = await filmMix(pcm, rate, secs, voices); } catch (e) { log('video without the voice: ' + e); if (!url) throw e; }
+    }
     const n = pcm.length / 2;
     let opus = false;
     let config = { codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: 2, bitrate: 128000 };
@@ -788,6 +848,7 @@
     const f = film;
     try {
       if (!f) throw new Error('nothing was recorded');
+      if (f.voice) { f.voice.end(); f.voice = null; }
       // The last ones come by another way than this word, and may still be on it.
       for (let i = 0; i < 200 && f.got < pictures && film === f; i++) await new Promise((ok) => setTimeout(ok, 10));
       if (film === f) film = null;
@@ -801,10 +862,10 @@
       const at = f.chunks.map((c, i) => i ? Math.round(c.at * scale / 1e6) : 0);
       const samples = f.chunks.map((c, i) => ({ data: c.data, key: c.key, dur: i + 1 < at.length ? Math.max(1, at[i + 1] - at[i]) : Math.round(scale / f.fps) }));
       const tracks = [{ kind: 'vide', scale, samples, w: f.w, h: f.h, entry: videoEntry(f.w, f.h, f.config) }];
-      if (soundUrl) {
-        try { tracks.push(await filmSound(soundUrl, rate)); } catch (e) { log('video without sound: ' + e); }
-      }
       const secs = samples.reduce((n, x) => n + x.dur, 0) / scale;
+      if (soundUrl || f.voices.length) {
+        try { tracks.push(await filmSound(soundUrl, rate, secs, f.voices)); } catch (e) { log('video without sound: ' + e); }
+      }
       const r = await fetch(to, { method: 'POST', body: mp4(tracks) });
       if (!r.ok) throw new Error('not taken: ' + r.status);
       toGame({ t: 'film', s: 'done', secs });
@@ -884,6 +945,8 @@
     return pc && pc.getSenders().find((x) => x.track && x.track.kind === kind);
   }
 
+  /** Hands one decoded picture to the game, in the way FriendPicture.java reads; also for remote.js. */
+  window.ppFrame = (frame, to) => giveFrame(frame, to);
   window.ppCall = {
     mic(track, ear) {
       farMic = track;
@@ -1955,7 +2018,7 @@
       changeMic().catch((e) => log('microphone: ' + e));
     },
     noteRecord, noteFinish, noteDrop, notePlay, noteStop,
-    filmStart, filmDrop, filmEnd, clipPlay, clipStop,
+    filmStart, filmMic, filmDrop, filmEnd, clipPlay, clipStop,
     clipPause(on) { if (clip) { if (on) clip.v.pause(); else { if (clip.v.ended) clip.v.currentTime = 0; clip.v.play().catch(() => {}); } } },
     clipSeek(at) { if (clip) clip.v.currentTime = at; },
     notePause(on) { if (heard) { if (on) heard.a.pause(); else heard.a.play().catch(noteStop); } },

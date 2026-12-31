@@ -20,13 +20,7 @@ final class HomeLibrary {
    private record Group(String name, List<String> apps) {
    }
 
-   private static final List<Group> GROUPS = List.of(
-      new Group("Stay in Touch", List.of("phone", "contacts", "messages", "air")),
-      new Group("Watch and Listen", List.of("tiktok", "metube", "music", "browser")),
-      new Group("Games", List.of("rush", "pool", "chess", "sports")),
-      new Group("Every Day", List.of("camera", "photos", "notes", "calculator", "translate", "clock", "calendar", "weather", "maps")),
-      new Group("The Phone", List.of("store", "settings"))
-   );
+   private static final List<Group> GROUPS = java.util.Arrays.stream(Apps.Group.values()).map(g -> new Group(g.title, Apps.in(g))).toList();
 
    /** An icon, or the title over a group ({@code app} is null). */
    private record Cell(String app, String title, float x, float y) {

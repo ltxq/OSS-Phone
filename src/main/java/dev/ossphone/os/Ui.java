@@ -114,7 +114,7 @@ public final class Ui {
       return wide(g, f, Lang.t(s));
    }
 
-   private static float wide(Graphics2D g, Font f, String s) {
+   static float wide(Graphics2D g, Font f, String s) {
       if (Emoji.on() && Emoji.maybe(s)) {
          float w = 0.0F;
          for (Emoji.Part p : Emoji.parts(s)) {

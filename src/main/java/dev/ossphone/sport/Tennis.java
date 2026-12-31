@@ -58,6 +58,8 @@ public final class Tennis extends Match {
 
    public final Man[] men = {new Man(), new Man()};
    public Phase phase = Phase.SERVE;
+   /** Who made the last point, or -1 after a fault. */
+   public int winner = -1;
    public double t;
    public double x;
    public double y = 1.0;
@@ -511,7 +513,9 @@ public final class Tennis extends Match {
 
       m.x = clamp(m.x + m.vx * STEP, -7.5, 7.5);
       m.z = s * clamp((m.z + m.vz * STEP) * s, -17.5, -0.7);
-      m.stride += Math.hypot(m.vx, m.vz) * STEP * 2.1;
+      // As far as the feet take them; backwards when they step back.
+      double fast = Math.hypot(m.vx, m.vz);
+      m.stride += fast * STEP * Math.PI * 2.0 / Poses.cycle(0.5 + 0.5 * Math.min(1.0, fast / 5.5)) * (m.vz * s < -Math.abs(m.vx) ? -1.0 : 1.0);
    }
 
    private void air() {
@@ -634,6 +638,7 @@ public final class Tennis extends Match {
    private void fault(boolean tell) {
       this.faults = 1;
       this.said = "Fault";
+      this.winner = -1;
       this.happen("fault", this.x, 0.5, this.z, 0.5);
       this.phase = Phase.POINT;
       this.t = 0.6;
@@ -656,6 +661,7 @@ public final class Tennis extends Match {
       this.faults = 0;
       this.phase = Phase.POINT;
       this.t = 0.0;
+      this.winner = who;
       this.said = why;
       if (this.practice) {
          this.happen("point", who, 0.0, 0.0, 0.5);

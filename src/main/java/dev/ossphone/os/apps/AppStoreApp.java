@@ -1,5 +1,6 @@
 package dev.ossphone.os.apps;
 
+import dev.ossphone.os.Apps;
 import dev.ossphone.os.Lang;
 import dev.ossphone.os.Keys;
 
@@ -28,22 +29,13 @@ public final class AppStoreApp implements PhoneApp {
    private static final Lang.Dates TODAY = new Lang.Dates("EEEE d MMMM");
    private static final String[] TABS = {"Today", "Games", "Apps", "Search"};
    private static final Icons.Glyph[] TAB_ICONS = {Icons.TODAY, Icons.ROCKET, Icons.LAYERS, Icons.MAGNIFIER};
-   private static final Map<String, String[]> INFO = Map.ofEntries(
-      Map.entry("tiktok", new String[]{"Short videos, made for you", "Entertainment"}),
-      Map.entry("metube", new String[]{"Search and watch videos", "Entertainment"}),
-      Map.entry("browser", new String[]{"The web, right in your hand", "Utilities"}),
-      Map.entry("music", new String[]{"Your songs, and a remote", "Music"}),
-      Map.entry("weather", new String[]{"The sky above your world", "Weather"}),
-      Map.entry("air", new String[]{"Friends within 100 blocks", "Social"}),
-      Map.entry("sports", new String[]{"Bowling, archery, golf, tennis", "Games"}),
-      Map.entry("rush", new String[]{"Run the rails as yourself", "Games"}),
-      Map.entry("pool", new String[]{"Pool, snooker and billiards", "Games"}),
-      Map.entry("chess", new String[]{"Your move, or a friend's", "Games"}),
-      Map.entry("maps", new String[]{"Remembers where you go", "Navigation"}),
-      Map.entry("notes", new String[]{"Write it down, keep it safe", "Productivity"}),
-      Map.entry("translate", new String[]{"39 languages, on your computer", "Utilities"}),
-      Map.entry("calculator", new String[]{"Quick sums, done right", "Utilities"})
-   );
+
+   /** What is said about an app, and its kind. */
+   private static String[] info(String id) {
+      Apps.Info i = Apps.of(id);
+      return i == null || !i.optional() ? new String[]{"", ""} : new String[]{i.about(), i.kind()};
+   }
+
    /** Where the tab bar starts. */
    private static final float LIST_END = 958.0F;
    private static final float ROW = 100.0F;
@@ -136,7 +128,7 @@ public final class AppStoreApp implements PhoneApp {
       if (tiktok != null) {
          this.appIcon(g, tiktok, x + 18.0F, y + 386.0F, 66.0F);
          Ui.text(g, os.fonts.semibold(20.0F), Color.WHITE, tiktok.name(), x + 100.0F, y + 414.0F);
-         Ui.text(g, os.fonts.regular(16.0F), new Color(255, 255, 255, 190), INFO.get("tiktok")[0], x + 100.0F, y + 438.0F);
+         Ui.text(g, os.fonts.regular(16.0F), new Color(255, 255, 255, 190), info("tiktok")[0], x + 100.0F, y + 438.0F);
          this.button(g, os, tiktok, x + w - 96.0F, y + 402.0F, true, true);
       }
 
@@ -146,7 +138,7 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    private static boolean game(PhoneOS.AppEntry e) {
-      return e.id.equals("rush") || e.id.equals("pool") || e.id.equals("chess") || e.id.equals("sports");
+      return Apps.game(e.id);
    }
 
    private void apps(Graphics2D g, PhoneOS os, String title, List<PhoneOS.AppEntry> apps, float top) {
@@ -165,7 +157,7 @@ public final class AppStoreApp implements PhoneApp {
       }
 
       String q = this.query.toLowerCase(Locale.ROOT);
-      List<PhoneOS.AppEntry> found = os.optionalApps().stream().filter(e -> Lang.search(e.name()).contains(q) || INFO.getOrDefault(e.id, new String[]{"", ""})[1].toLowerCase(Locale.ROOT).contains(q)).toList();
+      List<PhoneOS.AppEntry> found = os.optionalApps().stream().filter(e -> Lang.search(e.name()).contains(q) || info(e.id)[1].toLowerCase(Locale.ROOT).contains(q)).toList();
       if (found.isEmpty()) {
          Ui.center(g, os.fonts.regular(20.0F), Ui.SECONDARY, "No results", PhoneOS.W * 0.5F, 320.0F);
       } else {
@@ -188,7 +180,7 @@ public final class AppStoreApp implements PhoneApp {
          }
 
          PhoneOS.AppEntry e = apps.get(i);
-         String[] info = INFO.getOrDefault(e.id, new String[]{"", ""});
+         String[] info = info(e.id);
          this.appIcon(g, e, Ui.MARGIN, y + 14.0F, 72.0F);
          Ui.text(g, os.fonts.semibold(20.0F), Ui.LABEL, e.name(), Ui.MARGIN + 88.0F, y + 46.0F);
          Ui.text(g, os.fonts.regular(16.0F), Ui.SECONDARY, Ui.fit(g, os.fonts.regular(16.0F), info[0], 230.0F), Ui.MARGIN + 88.0F, y + 70.0F);

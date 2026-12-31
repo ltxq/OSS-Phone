@@ -107,6 +107,7 @@ public final class BrowserApp implements PhoneApp {
       // Also with another app open: a download goes on.
       PhoneBrowser.News news = PhoneBrowser.get().takeNews();
       if (news != null) {
+         dev.ossphone.os.Badges.add("browser", null);
          os.notify("browser", news.about().isEmpty() ? "Browser" : news.about(), news.text());
       }
    }

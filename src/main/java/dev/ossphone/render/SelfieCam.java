@@ -68,6 +68,8 @@ public final class SelfieCam {
    /** Where the lens is for the picture being drawn. */
    private static SelfieAngle angle = SelfieAngle.USUAL;
    private static boolean drawing;
+   /** Where the player's body really faces; in the picture it faces the lens. */
+   private static float yaw;
    private static boolean errorLogged;
 
    private SelfieCam() {
@@ -110,6 +112,10 @@ public final class SelfieCam {
    /** Where the lens is for that picture. */
    public static SelfieAngle angle() {
       return angle;
+   }
+
+   static float yaw() {
+      return yaw;
    }
 
    /** The picture for a call is being drawn now: the arm holds the lens, and no phone is to be seen. Render thread. */
@@ -293,6 +299,7 @@ public final class SelfieCam {
       float part = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
       try {
          float face = 180.0F;
+         yaw = net.minecraft.util.Mth.rotLerp(part, bodyO, body);
          // A little of the real head turn (relative to the body) so the picture feels alive.
          float turn = Math.max(-30.0F, Math.min(30.0F, net.minecraft.util.Mth.wrapDegrees(net.minecraft.util.Mth.rotLerp(part, headO, head) - net.minecraft.util.Mth.rotLerp(part, bodyO, body)))) * 0.5F + angle.side();
          p.yBodyRot = face;

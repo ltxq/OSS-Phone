@@ -3,6 +3,7 @@ package dev.ossphone.os.apps;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.ossphone.SafeFile;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Keys;
@@ -20,7 +21,6 @@ import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Minecart Rush: run down three lanes of rails as yourself, past trains, over fences and under beams. */
@@ -532,7 +532,7 @@ public final class RushApp implements PhoneApp {
 
    private void button(Graphics2D g, Pixels.Style style, String label, float x, float y, float w, float h, float k, Runnable run) {
       Pixels.button(g, style, x, y, w, h, this.over(x, y, w, h));
-      this.px.center(g, label, x + w * 0.5F, y + (h - 6.0F - k * 7.0F) * 0.5F, k, Pixels.WHITE);
+      this.px.center(g, label, x + w * 0.5F, y + (h - 6.0F - k * 7.0F) * 0.5F, k, Pixels.WHITE, w - 28.0F);
       this.tap(x, y, w, h, run);
    }
 
@@ -1051,8 +1051,9 @@ public final class RushApp implements PhoneApp {
 
    private void load() {
       this.best = 0;
-      try {
-         JsonObject o = JsonParser.parseString(Files.readString(file())).getAsJsonObject();
+      // None yet: the first run.
+      SafeFile.read(file(), t -> {
+         JsonObject o = JsonParser.parseString(t).getAsJsonObject();
          this.best = number(o, "best");
          this.gold = number(o, "gold");
          this.totems = number(o, "totems");
@@ -1070,9 +1071,8 @@ public final class RushApp implements PhoneApp {
                this.levels[i] = Math.max(0, Math.min(Power.LEVELS, l.get(i).getAsInt()));
             }
          }
-      } catch (IOException | RuntimeException e) {
-         // The first run.
-      }
+         return o;
+      });
    }
 
    private static int number(JsonObject o, String name) {
@@ -1101,10 +1101,7 @@ public final class RushApp implements PhoneApp {
       String text = o.toString();
       SAVER.execute(() -> {
          try {
-            Files.createDirectories(file.getParent());
-            Path part = file.resolveSibling("rush.json.part");
-            Files.writeString(part, text);
-            Files.move(part, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.write(file, text);
          } catch (IOException e) {
             // Tried again with the next change.
          }
