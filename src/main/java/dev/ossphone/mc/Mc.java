@@ -47,7 +47,7 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 
 /**
  * The few game calls that differ between Minecraft versions: shared code calls only these. Add a version's own way with a
- * Stonecutter condition (see README, "More Minecraft versions").
+ * Stonecutter condition (see docs/DEVELOPING.md, "More Minecraft versions").
  */
 public final class Mc {
    /** The picture a flat item is made of, or null. */

@@ -3,7 +3,7 @@
 #   sh build.sh          Minecraft 26.3
 #   sh build.sh 26.2     another one of those in settings.gradle
 #   sh build.sh all      all of them
-# One code base for every version: src/, with Stonecutter's conditions where they differ (see README).
+# One code base for every version: src/, with Stonecutter's conditions where they differ (see docs/DEVELOPING.md).
 set -e
 cd "$(dirname "$0")"
 . tools/jdk.sh
