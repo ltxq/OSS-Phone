@@ -6,14 +6,18 @@ import dev.ossphone.os.Keys;
 import dev.ossphone.air.AirInbox;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.CommsStore;
+import dev.ossphone.comms.Groups;
 import dev.ossphone.comms.Presence;
 import dev.ossphone.comms.Pictures;
 import dev.ossphone.os.Device;
 import dev.ossphone.os.Emoji;
 import dev.ossphone.os.EmojiPanel;
+import dev.ossphone.os.Fx;
 import dev.ossphone.os.Hits;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Menu;
+import dev.ossphone.os.Motion;
+import dev.ossphone.os.Spring;
 import dev.ossphone.os.TextEdit;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
@@ -135,11 +139,74 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public void closed() {
+      if (this.thread != null) {
+         comms().typing(this.thread, false);
+      }
+
       comms().dropNote();
       comms().stopNote();
    }
 
+   /** What the next message answers, and how far its strip above the bar has come up. */
+   private CommsStore.Quote answers;
+   private CommsStore.Quote strip;
+   private final Spring stripUp = new Spring(0.32F, 0.8F, 0.002F);
+   private long stripAt;
+   private static final float STRIP = 58.0F;
+   /** New messages come in with a move of their own. */
+   private final Motion.Came came = new Motion.Came(Motion.COME);
+   /** The message that is looked for, and the one that was found, which lights up. */
+   private String seek;
+   private String found;
+   private long foundAt;
+   private static final double GLOW = 1.1;
+   private boolean dots;
+   private long lookedAt;
+
+   /** Where the messages end. */
+   private float floor() {
+      return this.bar - STRIP * Math.max(0.0F, Math.min(1.1F, this.stripUp.x));
+   }
+
+   private void answer(CommsStore.Quote to) {
+      this.answers = to;
+      if (to != null) {
+         this.strip = to;
+      }
+
+      this.stripUp.target = to == null ? 0.0F : 1.0F;
+      this.stripAt = System.nanoTime();
+      this.hits.bump();
+   }
+
+   /** Something was written or taken away. */
+   private void wrote() {
+      if (this.thread != null) {
+         comms().typing(this.thread, !this.draft.text().isBlank());
+      }
+   }
+
+   private void leaveChat() {
+      if (this.thread != null) {
+         comms().typing(this.thread, false);
+      }
+
+      comms().dropNote();
+      comms().stopNote();
+      this.thread = null;
+   }
+
    private void enter(UUID id) {
+      if (this.thread != null) {
+         comms().typing(this.thread, false);
+      }
+
+      this.answers = null;
+      this.strip = null;
+      this.stripUp.snap(0.0F);
+      this.came.clear();
+      this.seek = null;
+      this.found = null;
       this.thread = id;
       this.picking = false;
       this.scrollY = 0;
@@ -150,7 +217,7 @@ public final class MessagesApp implements PhoneApp {
       this.emojiOpen = false;
       this.pictures.clear();
       this.asked.clear();
-      comms().reach(id);
+      this.lookedAt = 0L;
    }
 
    @Override
@@ -158,6 +225,7 @@ public final class MessagesApp implements PhoneApp {
       this.hits.clear();
       this.marks.clear();
       this.panelShown = false;
+      this.dots = false;
       this.mouseX = mx;
       this.mouseY = my;
       reading = this.thread;
@@ -196,7 +264,8 @@ public final class MessagesApp implements PhoneApp {
       }
    }
 
-   private static String when(long millis) {
+   /** The time of today, or the day. */
+   static String when(long millis) {
       var t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
       return t.toLocalDate().equals(LocalDate.now()) ? t.format(TIME) : DAY.format(t);
    }
@@ -213,9 +282,41 @@ public final class MessagesApp implements PhoneApp {
 
    private void list(Graphics2D g, PhoneOS os, CommsStore store) {
       List<UUID> threads = store.threads();
+      Groups groups = comms().groups();
+      if (groups != null && !this.inbox) {
+         // A group that nobody has written in yet is there, too.
+         List<UUID> silent = new ArrayList<>();
+         for (Groups.Group one : groups.all()) {
+            if (one.joined) {
+               UUID room = comms().groupRoom(one);
+               if (!threads.contains(room)) {
+                  silent.add(room);
+               }
+            }
+         }
+
+         threads = new ArrayList<>(threads);
+         threads.addAll(silent);
+      }
+
       dev.ossphone.os.Badges.keep("messages", threads);
-      comms().showing(threads);
+      comms().showing(threads.stream().filter(t -> store.group(t) == null).toList());
       float y = 220.0F - this.scrollY;
+      int asked = this.inbox ? 0 : comms().groupInvitations();
+      if (asked > 0) {
+         if (y + ROW > 220) {
+            g.setColor(Ui.SOFT_BLUE);
+            g.fill(Ui.round(Ui.MARGIN - 6, y + 8, PhoneOS.W - Ui.MARGIN * 2 + 12, ROW - 16, 18));
+            Icons.PERSON.draw(g, Ui.MARGIN + 26, y + ROW / 2, 28, this.accent);
+            Font af = os.fonts.semibold(19.0F);
+            Ui.text(g, af, Ui.LABEL, Ui.fit(g, af, asked == 1 ? Lang.t("You are asked into a group") : Lang.f("You are asked into {} groups", asked), PhoneOS.W - 160), Ui.MARGIN + 60, y + ROW / 2 + 7);
+            Icons.CHEVRON_RIGHT.draw(g, PhoneOS.W - Ui.MARGIN - 10, y + ROW / 2, 18, Ui.SECONDARY);
+            this.hits.add(0, Math.max(y, 220), PhoneOS.W, ROW, () -> PhoneCallApp.openGroup(os, null, false));
+         }
+
+         y += ROW;
+      }
+
       for (UUID id : threads) {
          if (y > 960) {
             break;
@@ -223,9 +324,15 @@ public final class MessagesApp implements PhoneApp {
 
          if (y + ROW > 220) {
             List<CommsStore.Message> msgs = store.messages(id);
-            CommsStore.Message last = msgs.getLast();
+            CommsStore.Message last = msgs.isEmpty() ? null : msgs.get(msgs.size() - 1);
             String name = store.name(id);
-            PhoneCallApp.avatar(g, os, name, Ui.MARGIN + 30, y + ROW / 2, 28, id);
+            String group = store.group(id);
+            if (group != null) {
+               GroupsPage.face(g, Ui.MARGIN + 30, y + ROW / 2, 28, group);
+            } else {
+               PhoneCallApp.avatar(g, os, name, Ui.MARGIN + 30, y + ROW / 2, 28, id);
+            }
+
             if (dev.ossphone.os.Badges.of("messages", id) > 0) {
                g.setColor(this.accent);
                g.fill(new java.awt.geom.Ellipse2D.Float(5.0F, y + ROW / 2 - 6.0F, 12.0F, 12.0F));
@@ -233,20 +340,26 @@ public final class MessagesApp implements PhoneApp {
 
             Font nf = os.fonts.thaiBold(21.0F);
             Ui.text(g, nf, Ui.LABEL, Ui.fit(g, nf, name, PhoneOS.W - 220), Ui.MARGIN + 72, y + 36);
-            Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, when(last.at), PhoneOS.W - Ui.MARGIN, y + 36);
+            if (last != null) {
+               Ui.right(g, os.fonts.regular(17.0F), Ui.SECONDARY, when(last.at), PhoneOS.W - Ui.MARGIN, y + 36);
+            }
+
             Font pf = os.fonts.thai(18.0F);
-            String preview = (last.mine ? Lang.f("You: {}", "") : "") + (ClipCard.only(last) != null ? Lang.t("Sent a clip") : last.text).replace('\n', ' ');
-            Ui.text(g, pf, Ui.SECONDARY, Ui.fit(g, pf, preview, PhoneOS.W - Ui.MARGIN * 2 - 80), Ui.MARGIN + 72, y + 64);
+            boolean writes = !comms().writing(id).isEmpty();
+            this.dots |= writes;
+            String preview = writes ? Lang.t("Writing\u2026") : last == null ? Lang.t("No messages yet") : (last.mine ? Lang.f("You: {}", "") : last.from != null ? comms().groups().name(UUID.fromString(last.from)) + ": " : "")
+               + (ClipCard.only(last) != null ? Lang.t("Sent a clip") : last.text).replace('\n', ' ');
+            Ui.text(g, pf, writes ? this.accent : Ui.SECONDARY, Ui.fit(g, pf, preview, PhoneOS.W - Ui.MARGIN * 2 - 80), Ui.MARGIN + 72, y + 64);
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)Ui.MARGIN + 72, (int)(y + ROW - 1), PhoneOS.W, 1);
             this.hits.add(0, Math.max(y, 220), PhoneOS.W, ROW, () -> this.enter(id));
-            this.hits.hold(0, Math.max(y, 220), PhoneOS.W, ROW, () -> this.chatMenu(os, store, id));
+            this.hits.hold(0, Math.max(y, 220), PhoneOS.W, ROW, () -> this.anyMenu(os, store, id));
          }
 
          y += ROW;
       }
 
-      if (threads.isEmpty()) {
+      if (threads.isEmpty() && asked == 0) {
          Ui.center(g, os.fonts.semibold(24.0F), Ui.LABEL, "No Messages", PhoneOS.W * 0.5F, 470.0F);
          Ui.center(g, os.fonts.regular(18.0F), Ui.SECONDARY, "Click the pencil to start a chat.", PhoneOS.W * 0.5F, 502.0F);
       }
@@ -280,6 +393,18 @@ public final class MessagesApp implements PhoneApp {
       Ui.largeTitle(g, os, "New Message", 170.0F, Ui.LABEL);
       float y = 200;
       List<CommsStore.Contact> all = store.friends();
+      if (!this.inbox) {
+         g.setColor(Ui.BUTTON);
+         g.fill(new Ellipse2D.Float(Ui.MARGIN + 2, y + 10, 44, 44));
+         Icons.BUBBLE.draw(g, Ui.MARGIN + 24, y + 32, 22.0F, this.accent);
+         Ui.text(g, os.fonts.regular(22.0F), this.accent, "New Group", Ui.MARGIN + 60, y + 40);
+         this.hits.add(0, y, PhoneOS.W, 64, () -> {
+            this.picking = false;
+            PhoneCallApp.openGroup(os, null, true);
+         });
+         y += 64;
+      }
+
       comms().showing(all.stream().map(c -> UUID.fromString(c.uuid)).toList());
       for (CommsStore.Contact c : all) {
          UUID id = UUID.fromString(c.uuid);
@@ -304,31 +429,6 @@ public final class MessagesApp implements PhoneApp {
    }
 
    // ------------------------------------------------------------ one chat
-
-   private static List<String> wrap(Graphics2D g, Font f, String text, float max) {
-      List<String> out = new ArrayList<>();
-      for (String para : text.split("\n", -1)) {
-         StringBuilder line = new StringBuilder();
-         for (String letter : Emoji.letters(para)) {
-            line.append(letter);
-            if (Ui.width(g, f, line.toString()) > max) {
-               int cut = line.lastIndexOf(" ");
-               if (cut <= 0) {
-                  cut = line.length() - letter.length();
-               }
-
-               if (cut > 0) {
-                  out.add(line.substring(0, cut));
-                  line = new StringBuilder(line.substring(cut).stripLeading());
-               }
-            }
-         }
-
-         out.add(line.toString());
-      }
-
-      return out;
-   }
 
    /** The end of a text, as much as fits. */
    public static String tail(Graphics2D g, Font f, String text, float max) {
@@ -356,7 +456,8 @@ public final class MessagesApp implements PhoneApp {
          return text;
       }
 
-      String last = Emoji.letters(text).getLast();
+      List<String> letters = Emoji.letters(text);
+      String last = letters.get(letters.size() - 1);
       return text.substring(0, Emoji.is(last) ? text.length() - last.length() : text.offsetByCodePoints(text.length(), -1));
    }
 
@@ -447,7 +548,7 @@ public final class MessagesApp implements PhoneApp {
       wave(g, m.photo.wave == null ? "" : m.photo.wave, x + 64, cy, w - 64 - 58, played / m.photo.secs, ink, played > 0 ? rest : (m.mine ? new Color(255, 255, 255, 220) : new Color(0, 0, 0, 110)));
       Ui.right(g, os.fonts.regular(15.0F), m.mine ? Color.WHITE : Ui.SECONDARY, time(played > 0 ? played : m.photo.secs), x + w - 14, cy + 5);
       float top = Math.max(y, 151);
-      float end = Math.min(y + h, this.bar);
+      float end = Math.min(y + h, this.floor());
       if (m.photo.here && end > top) {
          UUID with = this.thread;
          this.hits.add(x, top, w, end - top, () -> comms().playNote(with, m));
@@ -484,7 +585,7 @@ public final class MessagesApp implements PhoneApp {
       }
 
       float top = Math.max(y, 151);
-      float end = Math.min(y + h, this.bar);
+      float end = Math.min(y + h, this.floor());
       if (img != null && end > top) {
          this.hits.add(x, top, w, end - top, () -> {
             this.note = null;
@@ -527,7 +628,7 @@ public final class MessagesApp implements PhoneApp {
 
    /** What both put on a message, over its lower corner. */
    private void marked(Graphics2D g, PhoneOS os, CommsStore.Message m, float bx, float by, float bw, float bh) {
-      String both = (m.theirMark == null ? "" : m.theirMark) + (m.myMark == null || m.myMark.equals(m.theirMark) ? "" : m.myMark);
+      String both = m.marks != null ? together(m.marks) : (m.theirMark == null ? "" : m.theirMark) + (m.myMark == null || m.myMark.equals(m.theirMark) ? "" : m.myMark);
       if (both.isEmpty()) {
          return;
       }
@@ -543,18 +644,49 @@ public final class MessagesApp implements PhoneApp {
       Ui.text(g, f, Ui.LABEL, both, x + 8, y + 21);
    }
 
+   /** The emoji of a whole group: each once, and how many there are if somebody put the same. */
+   private static String together(Map<String, CommsStore.Mark> marks) {
+      List<String> all = marks.values().stream().map(k -> k.e).filter(e -> !e.isEmpty()).toList();
+      List<String> once = all.stream().distinct().toList();
+      return String.join("", once) + (once.size() < all.size() ? " " + all.size() : "");
+   }
+
    /** What can be done with a message. */
    private Menu messageMenu(PhoneOS os, CommsStore.Message m) {
       UUID with = this.thread;
       Menu menu = new Menu().faces(MARKS, m.myMark, e -> comms().mark(with, m, e));
       menu.add(m.photo == null, "Copy", Icons.COPY, () -> Device.get().copy(m.text));
+      menu.add(comms().canWrite(with), "Reply", Icons.REPLY, () -> this.answer(CommsStore.Quote.to(m)));
       if (m.photo != null && m.photo.secs == 0 && m.photo.here) {
          menu.add("Save to Photos", Icons.PHOTO, () -> this.keep(comms().store().photoFile(with, m.id)));
       }
 
       return menu.red(m.mine && m.status == CommsStore.PENDING ? "Don't Send" : "Delete for Me", Icons.TRASH, () -> {
          comms().stopNote();
+         if (m.status == CommsStore.PENDING) {
+            comms().dropFromGroup(m);
+         }
+
          os.undo("Message deleted", comms().store().delete(with, m));
+      });
+   }
+
+   private Menu anyMenu(PhoneOS os, CommsStore store, UUID id) {
+      return store.group(id) != null ? this.groupMenu(os, store, id) : this.chatMenu(os, store, id);
+   }
+
+   private Menu groupMenu(PhoneOS os, CommsStore store, UUID id) {
+      Groups.Group one = comms().groupIn(id);
+      Menu menu = new Menu();
+      if (one != null) {
+         menu.add("Call Group", Icons.HANDSET, () -> comms().callGroup(one.id));
+         menu.add("People", Icons.PERSON, () -> PhoneCallApp.openGroup(os, one.id, false));
+      }
+
+      String name = store.name(id);
+      return menu.red("Delete Chat", Icons.TRASH, () -> {
+         this.leaveChat();
+         os.undo(Lang.f("Chat with {} deleted", name), store.delete(id, null));
       });
    }
 
@@ -608,7 +740,7 @@ public final class MessagesApp implements PhoneApp {
 
    /** A small face beside the message under the mouse. */
    private void offerMark(Graphics2D g, PhoneOS os, CommsStore.Message m, float bx, float by, float bw, float bh) {
-      float end = Math.min(by + bh, this.bar);
+      float end = Math.min(by + bh, this.floor());
       float menuTop = Math.max(by, 151);
       if (end > menuTop) {
          this.hits.hold(bx, menuTop, bw, end - menuTop, () -> this.messageMenu(os, m));
@@ -619,18 +751,24 @@ public final class MessagesApp implements PhoneApp {
       }
 
       float cx = m.mine ? bx - 24 : bx + bw + 24;
-      this.marks.add(new float[]{Math.min(bx, cx - 20), Math.max(by, 151), Math.max(bx + bw, cx + 20), end});
+      boolean may = comms().canWrite(this.thread);
+      float rx = may ? m.mine ? cx - 36 : cx + 36 : cx;
+      this.marks.add(new float[]{Math.min(bx, Math.min(cx, rx) - 20), Math.max(by, 151), Math.max(bx + bw, Math.max(cx, rx) + 20), end});
       if (this.mouseY < Math.max(by, 151) || this.mouseY > end) {
          return;
       }
 
-      if (this.mouseX < Math.min(bx, cx - 20) || this.mouseX > Math.max(bx + bw, cx + 20)) {
+      if (this.mouseX < Math.min(bx, Math.min(cx, rx) - 20) || this.mouseX > Math.max(bx + bw, Math.max(cx, rx) + 20)) {
          return;
       }
 
-      float cy = Math.max(170, Math.min(this.bar - 20, by + bh / 2));
+      float cy = Math.max(170, Math.min(this.floor() - 20, by + bh / 2));
       face(g, cx, cy, 13.0F, Ui.GRAY);
       this.hits.add(cx - 20, cy - 20, 40, 40, () -> os.show(this.messageMenu(os, m), cx, cy - 40));
+      if (may && rx > 14.0F && rx < PhoneOS.W - 14.0F) {
+         Icons.REPLY.draw(g, rx, cy, 25.0F, Ui.GRAY);
+         this.hits.add(rx - 17, cy - 20, 34, 40, () -> this.answer(CommsStore.Quote.to(m)));
+      }
    }
 
    private static void face(Graphics2D g, float cx, float cy, float r, Color c) {
@@ -718,20 +856,131 @@ public final class MessagesApp implements PhoneApp {
 
    private void watch(PhoneOS os, String link, float x, float y, float w, float h) {
       float top = Math.max(y, 151);
-      float end = Math.min(y + h, this.bar);
+      float end = Math.min(y + h, this.floor());
       if (end > top) {
          this.hits.add(x, top, w, end - top, () -> this.note = TikTokPhoneApp.watch(os, link) ? null : "Get TokTok in the Store to watch it");
       }
    }
 
+   private static final float QUOTED = 50.0F;
+   private static final float NAMED = 20.0F;
+
+   /** Everybody in a group has a color of their own. */
+   private static Color colorOf(String uuid) {
+      return Color.getHSBColor(Math.floorMod(uuid.hashCode() * 47, 360) / 360.0F, 0.62F, Ui.dark() ? 0.92F : 0.66F);
+   }
+
+   private static String nameIn(CommsStore store, UUID chat, CommsStore.Quote q) {
+      return q.mine ? Lang.t("You") : q.by == null ? store.name(chat) : comms().groups().name(UUID.fromString(q.by));
+   }
+
+   /** What a message answers, at the top of its bubble. */
+   private void quoted(Graphics2D g, PhoneOS os, CommsStore store, CommsStore.Message m, float x, float y, float w) {
+      Color ink = m.mine ? Color.WHITE : this.accent;
+      g.setColor(m.mine ? new Color(255, 255, 255, 46) : Ui.FILL);
+      g.fill(Ui.round(x, y, w, QUOTED - 6, 10));
+      g.setColor(ink);
+      g.fill(Ui.round(x + 6, y + 7, 3, QUOTED - 20, 1.5F));
+      Font nf = os.fonts.thaiBold(14.0F);
+      Font tf = os.fonts.thai(15.0F);
+      Ui.text(g, nf, ink, Ui.fit(g, nf, nameIn(store, this.thread, m.re), w - 24), x + 16, y + 18);
+      Ui.text(g, tf, m.mine ? new Color(255, 255, 255, 215) : Ui.SECONDARY, Ui.fit(g, tf, m.re.text, w - 24), x + 16, y + 37);
+      float top = Math.max(y, 151);
+      float end = Math.min(y + QUOTED, this.floor());
+      if (end > top) {
+         String to = m.re.id;
+         this.hits.add(x, top, w, end - top, () -> this.seek = to);
+      }
+   }
+
+   /** Three dots that rise one after the other: somebody writes. */
+   private void writing(Graphics2D g, PhoneOS os, List<UUID> who, boolean group, float y) {
+      this.dots = true;
+      float x = Ui.MARGIN;
+      if (group) {
+         PhoneCallApp.avatar(g, os, comms().groups().name(who.get(0)), x + 15, y - 21, 15, who.get(0));
+         x += 38;
+      }
+
+      float w = 74.0F;
+      g.setColor(THEIRS);
+      g.fill(Ui.round(x, y - 42, w, 42, 20));
+      double t = System.nanoTime() / 1.0E9;
+      for (int i = 0; i < 3; i++) {
+         // Each follows the one before; a dot is stretched as it rises and flat as it comes down.
+         double p = (t * 1.05 - i * 0.16) % 1.0;
+         double up = p < 0.5 ? Math.sin(p * 2.0 * Math.PI) : 0.0;
+         double lift = Math.max(0.0, up) * 8.0;
+         float tall = (float)(1.0 + (up > 0.0 ? 0.16 * Math.cos(p * 4.0 * Math.PI) : 0.0));
+         float r = 4.8F;
+         g.setColor(Ui.alpha(Ui.GRAY, (int)(150 + 100 * Math.max(0.0, up))));
+         g.fill(new Ellipse2D.Float(x + 20 + i * 17 - r / tall, (float)(y - 21 - lift - r * tall), r * 2 / tall, r * 2 * tall));
+      }
+
+      if (who.size() > 1) {
+         Ui.text(g, os.fonts.regular(14.0F), Ui.SECONDARY, "+" + (who.size() - 1), x + w + 8, y - 15);
+      }
+   }
+
+   /** What is being answered, above the bar to write in. */
+   private void strip(Graphics2D g, PhoneOS os, CommsStore store) {
+      long now = System.nanoTime();
+      if (!this.stripUp.settled()) {
+         this.stripUp.step(Math.min(0.05F, (now - this.stripAt) / 1.0E9F));
+      }
+
+      this.stripAt = now;
+      if (this.strip == null || this.stripUp.x <= 0.001F) {
+         return;
+      }
+
+      float top = this.floor();
+      java.awt.Shape clip = g.getClip();
+      g.clip(new java.awt.geom.Rectangle2D.Float(0, top, PhoneOS.W, this.bar - top + 1));
+      g.setColor(Ui.BAR);
+      g.fill(new java.awt.geom.Rectangle2D.Float(0, top, PhoneOS.W, STRIP + 10));
+      g.setColor(Ui.SEPARATOR);
+      g.fill(new java.awt.geom.Rectangle2D.Float(0, top, PhoneOS.W, 1));
+      Icons.REPLY.draw(g, Ui.MARGIN + 14, top + 30, 26, this.accent);
+      g.setColor(this.accent);
+      g.fill(Ui.round(Ui.MARGIN + 40, top + 11, 3, 38, 1.5F));
+      Font nf = os.fonts.thaiBold(16.0F);
+      Font tf = os.fonts.thai(16.0F);
+      float w = PhoneOS.W - Ui.MARGIN * 2 - 100;
+      Ui.text(g, nf, this.accent, Ui.fit(g, nf, Lang.f("Reply to {}", nameIn(store, this.thread, this.strip)), w), Ui.MARGIN + 52, top + 26);
+      Ui.text(g, tf, Ui.SECONDARY, Ui.fit(g, tf, this.strip.text, w), Ui.MARGIN + 52, top + 47);
+      float cx = PhoneOS.W - Ui.MARGIN - 16;
+      g.setColor(Ui.BUTTON);
+      g.fill(new Ellipse2D.Float(cx - 14, top + 16, 28, 28));
+      g.setColor(Ui.GRAY);
+      g.setStroke(new java.awt.BasicStroke(2.6F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+      g.draw(new java.awt.geom.Line2D.Float(cx - 5, top + 25, cx + 5, top + 35));
+      g.draw(new java.awt.geom.Line2D.Float(cx - 5, top + 35, cx + 5, top + 25));
+      g.setClip(clip);
+      if (this.answers != null) {
+         this.hits.add(cx - 30, top, 60, STRIP, () -> this.answer(null));
+      }
+   }
+
    private void chat(Graphics2D g, PhoneOS os, CommsStore store) {
       UUID id = this.thread;
+      boolean grouped = store.group(id) != null;
+      Groups.Group one = comms().groupIn(id);
+      if (one != null) {
+         comms().groupRoom(one);
+      }
+
+      if (System.currentTimeMillis() - this.lookedAt > 20_000L) {
+         this.lookedAt = System.currentTimeMillis();
+         comms().lookAt(id);
+      }
+
       List<CommsStore.Message> msgs = store.messages(id);
       Font f = os.fonts.thai(20.0F);
       Font large = os.fonts.regular(58.0F);
       float lineH = 27.0F;
       // Lay out from the bottom up.
-      float y = this.bar - 14 + this.scrollY;
+      float y = this.floor() - 14 + this.scrollY;
       int lastMine = -1;
       for (int i = msgs.size() - 1; i >= 0; i--) {
          if (msgs.get(i).mine) {
@@ -740,12 +989,31 @@ public final class MessagesApp implements PhoneApp {
          }
       }
 
-      for (int i = msgs.size() - 1; i >= 0 && y > 120; i--) {
+      List<UUID> writers = comms().writing(id);
+      if (!writers.isEmpty()) {
+         this.writing(g, os, writers, grouped, y);
+         y -= 54;
+      }
+
+      if (this.seek != null && msgs.stream().noneMatch(k -> k.id.equals(this.seek))) {
+         this.note = "That message is not here any more";
+         this.seek = null;
+      }
+
+      for (int i = msgs.size() - 1; i >= 0 && (y > 120 || this.seek != null); i--) {
          CommsStore.Message m = msgs.get(i);
+         // What is new makes room for itself first and is there a moment later, from the side of whoever wrote it.
+         double come = this.came.of(m.id);
+         float foot = y;
          if (i == lastMine) {
-            Ui.right(g, os.fonts.regular(14.0F), m.status == CommsStore.PENDING ? Ui.ORANGE : Ui.SECONDARY, status(m.status), PhoneOS.W - Ui.MARGIN - 4, y);
+            String how = m.people > 1 && m.gotBy() > 0 && m.gotBy() < m.people ? Lang.f("Delivered to {} of {}", m.gotBy(), m.people) : status(m.status);
+            Ui.right(g, os.fonts.regular(14.0F), m.status == CommsStore.PENDING ? Ui.ORANGE : Ui.SECONDARY, how, PhoneOS.W - Ui.MARGIN - 4, y);
             y -= 20;
          }
+
+         boolean first = m.from != null && (i == 0 || !m.from.equals(msgs.get(i - 1).from) || m.at - msgs.get(i - 1).at > 3_600_000L);
+         boolean lastOf = m.from != null && (i == msgs.size() - 1 || !m.from.equals(msgs.get(i + 1).from));
+         float left = Ui.MARGIN + (grouped ? 38 : 0);
 
          float[] size = m.photo == null ? null : photoSize(m.photo);
          String link = m.photo == null ? TikTokApp.findLink(m.text) : null;
@@ -766,7 +1034,7 @@ public final class MessagesApp implements PhoneApp {
             y -= 18;
          }
 
-         List<String> lines = size != null ? List.of() : wrap(g, f, m.text, BUBBLE_MAX - 32);
+         List<String> lines = size != null ? List.of() : Ui.wrap(g, f, m.text, BUBBLE_MAX - 32);
          if (link != null && clip == null) {
             lines.add("▶ Watch in TokTok");
          }
@@ -776,12 +1044,45 @@ public final class MessagesApp implements PhoneApp {
             w = Math.max(w, Ui.width(g, f, l));
          }
 
+         float quote = m.re != null && size == null ? QUOTED : 0;
+         if (quote > 0) {
+            w = Math.max(w, Math.min(BUBBLE_MAX - 32, 60 + Math.max(Ui.width(g, os.fonts.thai(15.0F), m.re.text), Ui.width(g, os.fonts.thaiBold(14.0F), nameIn(store, id, m.re)))));
+         }
+
          float bw = size != null ? size[0] : w + 32;
-         float bh = size != null ? size[1] : lines.size() * lineH + 20;
-         float bx = m.mine ? PhoneOS.W - Ui.MARGIN - bw : Ui.MARGIN;
+         float bh = size != null ? size[1] : lines.size() * lineH + 20 + quote;
+         float bx = m.mine ? PhoneOS.W - Ui.MARGIN - bw : left;
          float by = y - bh;
+         if (m.id.equals(this.seek)) {
+            this.seek = null;
+            this.found = m.id;
+            this.foundAt = System.nanoTime();
+            this.scrollY = Math.max(0, this.scrollY + 420 - by);
+            this.hits.bump();
+         }
+
+         if (m.id.equals(this.found)) {
+            double lit = Fx.since(this.foundAt) / GLOW;
+            if (lit < 1.0) {
+               g.setColor(Ui.alpha(this.accent, (int)(70 * (1.0F - Motion.ease(lit)))));
+               g.fill(new java.awt.geom.Rectangle2D.Float(0, by - 6, PhoneOS.W, bh + 12));
+            } else {
+               this.found = null;
+            }
+         }
+
+         if (lastOf) {
+            PhoneCallApp.avatar(g, os, comms().groups().name(UUID.fromString(m.from)), Ui.MARGIN + 15, y - 15, 15, UUID.fromString(m.from));
+         }
+
+         Object[] still = null;
+         if (come < 1.0) {
+            float k = Motion.over(Math.min(1.0, come * 1.15));
+            float[] shape = Motion.land(Math.max(0.0, come * 1.6 - 0.6), 0.10);
+            still = Motion.scale(g, m.mine ? bx + bw : bx, y, k * shape[0], k * shape[1], Motion.out(come * 3.0));
+         }
          if (size != null) {
-            if (by < this.bar) {
+            if (by < this.floor()) {
                if (clip != null) {
                   ClipCard.draw(g, os, m, clip, bx, by);
                   this.watch(os, clip, bx, by, bw, bh);
@@ -795,7 +1096,11 @@ public final class MessagesApp implements PhoneApp {
                this.offerMark(g, os, m, bx, by, bw, bh);
             }
 
-            y = by - 10;
+            if (still != null) {
+               Motion.back(g, still);
+            }
+
+            y = this.above(g, os, m, first, left, by, foot, come);
             if (i > 0 && m.at - msgs.get(i - 1).at > 3_600_000L || i == 0) {
                Ui.center(g, os.fonts.regular(14.0F), Ui.SECONDARY, when(m.at), PhoneOS.W / 2.0F, y - 6);
                y -= 30;
@@ -807,18 +1112,25 @@ public final class MessagesApp implements PhoneApp {
          Color fill = m.mine ? (m.status == CommsStore.PENDING ? Ui.alpha(this.accent, 140) : this.accent) : THEIRS;
          g.setColor(fill);
          g.fill(Ui.round(bx, by, bw, bh, 20));
+         if (quote > 0) {
+            this.quoted(g, os, store, m, bx + 8, by + 8, bw - 16);
+         }
+
          for (int k = 0; k < lines.size(); k++) {
-            Ui.text(g, f, m.mine ? Color.WHITE : Ui.LABEL, lines.get(k), bx + 16, by + 34 + k * lineH);
+            Ui.text(g, f, m.mine ? Color.WHITE : Ui.LABEL, lines.get(k), bx + 16, by + quote + 34 + k * lineH);
          }
 
          if (link != null) {
-            this.watch(os, link, bx, by, bw, bh);
+            this.watch(os, link, bx, by + quote, bw, bh - quote);
          }
 
          this.marked(g, os, m, bx, by, bw, bh);
          this.offerMark(g, os, m, bx, by, bw, bh);
+         if (still != null) {
+            Motion.back(g, still);
+         }
 
-         y = by - 10;
+         y = this.above(g, os, m, first, left, by, foot, come);
          // Day/time label when there is a gap of over an hour.
          if (i > 0 && m.at - msgs.get(i - 1).at > 3_600_000L || i == 0) {
             Ui.center(g, os.fonts.regular(14.0F), Ui.SECONDARY, when(m.at), PhoneOS.W / 2.0F, y - 6);
@@ -826,36 +1138,61 @@ public final class MessagesApp implements PhoneApp {
          }
       }
 
+      // From now on what comes is new.
+      this.came.begin();
+
       // Header.
       g.setColor(Ui.BAR);
       g.fillRect(0, 0, PhoneOS.W, 150);
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, 150, PhoneOS.W, 1);
       Ui.back(g, os, "", this.accent);
-      this.hits.add(0, 66, 120, 70, () -> {
-         comms().dropNote();
-         comms().stopNote();
-         this.thread = null;
-      });
+      this.hits.add(0, 66, 120, 70, this::leaveChat);
       String name = store.name(id);
-      PhoneCallApp.avatar(g, os, name, PhoneOS.W / 2.0F, 82, 22);
+      if (grouped) {
+         GroupsPage.face(g, PhoneOS.W / 2.0F, 82, 22, store.group(id));
+      } else {
+         PhoneCallApp.avatar(g, os, name, PhoneOS.W / 2.0F, 82, 22);
+      }
+
       boolean live = comms().verified(id);
       Ui.center(g, os.fonts.thaiBold(17.0F), Ui.LABEL, Ui.fit(g, os.fonts.thaiBold(17.0F), name, 260), PhoneOS.W / 2.0F, 124);
-      comms().showing(List.of(id));
-      Presence.State there = comms().presence(id);
-      Ui.center(g, os.fonts.semibold(14.0F), color(there), says(there), PhoneOS.W / 2.0F, 143);
-      Icons.HANDSET.draw(g, PhoneOS.W - 46, 92, 28, this.accent);
-      this.hits.add(PhoneOS.W - 96, 60, 96, 70, () -> comms().call(id));
-      this.hits.add(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> os.show(this.chatMenu(os, store, id), PhoneOS.W / 2.0F - 100, 130));
-      this.hits.hold(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> this.chatMenu(os, store, id));
+      if (!grouped) {
+         comms().showing(List.of(id));
+      }
+
+      Presence.State there = grouped ? Presence.State.UNKNOWN : comms().presence(id);
+      Font sub = os.fonts.semibold(14.0F);
+      if (!writers.isEmpty()) {
+         String who = grouped ? Lang.f("{} is writing\u2026", String.join(", ", writers.stream().map(comms().groups()::name).toList())) : Lang.t("Writing\u2026");
+         Ui.center(g, sub, this.accent, Ui.fit(g, sub, who, 280), PhoneOS.W / 2.0F, 143);
+      } else if (grouped) {
+         Ui.center(g, sub, Ui.SECONDARY, one == null ? "" : Lang.f("{} people", one.members.size()), PhoneOS.W / 2.0F, 143);
+      } else {
+         Ui.center(g, sub, color(there), says(there), PhoneOS.W / 2.0F, 143);
+      }
+
+      if (!grouped || one != null) {
+         Icons.HANDSET.draw(g, PhoneOS.W - 46, 92, 28, this.accent);
+         this.hits.add(PhoneOS.W - 96, 60, 96, 70, () -> {
+            if (one != null) {
+               comms().callGroup(one.id);
+            } else {
+               comms().call(id);
+            }
+         });
+      }
+
+      this.hits.add(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> os.show(this.anyMenu(os, store, id), PhoneOS.W / 2.0F - 100, 130));
+      this.hits.hold(PhoneOS.W / 2.0F - 120, 56, 240, 90, () -> this.anyMenu(os, store, id));
       if (store.blocked(id)) {
          Ui.center(g, os.fonts.semibold(15.0F), Ui.RED, "Blocked. Click to unblock.", PhoneOS.W / 2.0F, 176);
          this.hits.add(0, 152, PhoneOS.W, 36, () -> comms().block(id, false));
       }
 
-      boolean friend = store.friend(id);
+      boolean friend = comms().canWrite(id);
       if (msgs.isEmpty() && friend) {
-         Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, live ? "Connected. Say hi!" : Lang.f("Messages wait here until {} is online.", name), PhoneOS.W / 2.0F, 470);
+         Ui.center(g, os.fonts.regular(17.0F), Ui.SECONDARY, grouped ? Lang.t("Say hi to everybody!") : live ? "Connected. Say hi!" : Lang.f("Messages wait here until {} is online.", name), PhoneOS.W / 2.0F, 470);
       }
 
       if (this.note == null && comms().noteProblem() != null) {
@@ -864,12 +1201,13 @@ public final class MessagesApp implements PhoneApp {
          Ui.center(g, os.fonts.semibold(15.0F), Ui.RED, this.note, PhoneOS.W / 2.0F, 176);
       }
 
+      this.strip(g, os, store);
       g.setColor(Ui.BAR);
       g.fillRect(0, (int)this.bar, PhoneOS.W, (int)(PhoneOS.HOME_BAR_ZONE - this.bar));
       if (!friend) {
          // Nothing would get there before they say yes.
          Font hint = os.fonts.regular(17.0F);
-         Ui.center(g, hint, Ui.SECONDARY, Ui.fit(g, hint, Lang.f("Waiting for {} to accept your request", name), PhoneOS.W - 40), PhoneOS.W / 2.0F, this.bar + 42);
+         Ui.center(g, hint, Ui.SECONDARY, Ui.fit(g, hint, grouped ? Lang.t(one == null ? "You are not in this group any more" : "Nobody has joined this group yet") : Lang.f("Waiting for {} to accept your request", name), PhoneOS.W - 40), PhoneOS.W / 2.0F, this.bar + 42);
       } else if (comms().recordingNote()) {
          this.recording(g, os);
       } else {
@@ -880,8 +1218,24 @@ public final class MessagesApp implements PhoneApp {
          this.panelShown = true;
          this.emoji.render(g, os, this.hits, this.mouseX, this.mouseY, this.bar + 72, e -> {
             this.draft.insert(e);
+            this.wrote();
          });
       }
+   }
+
+   /** The name over what somebody in a group wrote; returns where the message above it ends. */
+   private float above(Graphics2D g, PhoneOS os, CommsStore.Message m, boolean first, float left, float by, float foot, double come) {
+      float y = by - 10;
+      if (first) {
+         if (by - 6 < this.floor()) {
+            Font nf = os.fonts.thaiBold(14.0F);
+            Ui.text(g, nf, Ui.alpha(colorOf(m.from), (int)(255 * Motion.out(come * 2.0))), Ui.fit(g, nf, comms().groups().name(UUID.fromString(m.from)), 280), left + 12, by - 6);
+         }
+
+         y -= NAMED;
+      }
+
+      return come < 1.0 ? foot + (y - foot) * Motion.ease(come * 1.7) : y;
    }
 
    /** Instead of the bar while the microphone is on: throw away, how long it is, send. */
@@ -978,7 +1332,8 @@ public final class MessagesApp implements PhoneApp {
 
    private void send() {
       if (this.thread != null && !this.draft.text().isBlank()) {
-         comms().send(this.thread, this.draft.text());
+         comms().send(this.thread, this.draft.text(), this.answers);
+         this.answer(null);
          this.draft.set("");
          this.scrollY = 0;
       }
@@ -1027,7 +1382,7 @@ public final class MessagesApp implements PhoneApp {
 
    private boolean writing() {
       return this.thread != null && this.choosing == null && this.viewing == null && !comms().recordingNote()
-         && comms().store() != null && comms().store().friend(this.thread);
+         && comms().store() != null && comms().canWrite(this.thread);
    }
 
    @Override
@@ -1037,7 +1392,7 @@ public final class MessagesApp implements PhoneApp {
       }
 
       this.draft.insert(text);
-
+      this.wrote();
       this.hits.bump();
       return true;
    }
@@ -1052,6 +1407,8 @@ public final class MessagesApp implements PhoneApp {
          this.send();
       } else if (!this.draft.key(key)) {
          return false;
+      } else {
+         this.wrote();
       }
 
       this.hits.bump();
@@ -1075,9 +1432,13 @@ public final class MessagesApp implements PhoneApp {
          return true;
       }
 
+      if (this.answers != null) {
+         this.answer(null);
+         return true;
+      }
+
       if (this.thread != null) {
-         comms().stopNote();
-         this.thread = null;
+         this.leaveChat();
       } else if (this.picking) {
          this.picking = false;
       } else {
@@ -1096,7 +1457,8 @@ public final class MessagesApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      int h = this.hits.revision() * 31 + this.draft.hashCode() + comms().revision() * 17 + this.loaded * 131;
+      boolean moves = this.dots || this.came.moving() || !this.stripUp.settled() || this.found != null;
+      int h = Motion.beat(moves) * 7919 + this.hits.revision() * 31 + this.draft.hashCode() + comms().revision() * 17 + this.loaded * 131;
       return this.thread != null ? h * 31 + (int)(System.currentTimeMillis() / 530L) : h;
    }
 }

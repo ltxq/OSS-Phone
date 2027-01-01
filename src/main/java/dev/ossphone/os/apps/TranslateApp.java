@@ -201,9 +201,9 @@ public final class TranslateApp implements PhoneApp {
       e.text = this.text();
       e.result = s.result();
       this.saved.past.removeIf(e::same);
-      this.saved.past.addFirst(e);
+      this.saved.past.add(0, e);
       while (this.saved.past.size() > KEPT) {
-         this.saved.past.removeLast();
+         this.saved.past.remove(this.saved.past.size() - 1);
       }
 
       this.save();
@@ -447,7 +447,7 @@ public final class TranslateApp implements PhoneApp {
    }
 
    private static String names(List<Language> all) {
-      return all.size() == 1 ? all.getFirst().label : all.getFirst().label + " + " + all.getLast().label;
+      return all.size() == 1 ? all.get(0).label : all.get(0).label + " + " + all.get(all.size() - 1).label;
    }
 
    private static String title(Translator.Trouble why) {

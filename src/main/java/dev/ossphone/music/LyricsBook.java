@@ -376,7 +376,7 @@ public final class LyricsBook {
    }
 
    private static String ask(String what) throws IOException, InterruptedException {
-      try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8L)).followRedirects(HttpClient.Redirect.NEVER).build()) {
+      try (dev.ossphone.web.Once http = new dev.ossphone.web.Once(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8L)).followRedirects(HttpClient.Redirect.NEVER))) {
          HttpResponse<InputStream> r = http.send(HttpRequest.newBuilder(URI.create(HOST + what)).timeout(Duration.ofSeconds(15L)).header("User-Agent", "minecraft-phone-mod").build(),
             HttpResponse.BodyHandlers.ofInputStream());
          try (InputStream in = r.body()) {

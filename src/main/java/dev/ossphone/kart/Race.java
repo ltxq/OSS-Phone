@@ -76,7 +76,7 @@ public final class Race {
    }
 
    public Kart me() {
-      return this.karts.getFirst();
+      return this.karts.get(0);
    }
 
    public boolean over() {

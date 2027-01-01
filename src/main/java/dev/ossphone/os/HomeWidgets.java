@@ -591,7 +591,7 @@ final class HomeWidgets {
             continue;
          }
 
-         BreakIterator words = BreakIterator.getLineInstance(Locale.of("th"));
+         BreakIterator words = BreakIterator.getLineInstance(Locale.forLanguageTag("th"));
          words.setText(part);
          String line = "";
          int from = words.first();

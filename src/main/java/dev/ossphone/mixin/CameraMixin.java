@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
+   //? if >=1.21 {
    @Shadow
    protected abstract void move(float zoom, float dy, float dx);
 
@@ -24,6 +25,15 @@ public abstract class CameraMixin {
    private float getMaxZoom(float distance) {
       return distance;
    }
+   //?} else {
+   /*@Shadow
+   protected abstract void move(double zoom, double dy, double dx);
+
+   @Shadow
+   private double getMaxZoom(double distance) {
+      return distance;
+   }
+   *///?}
 
    @Shadow
    protected abstract void setRotation(float yaw, float pitch);
@@ -46,7 +56,7 @@ public abstract class CameraMixin {
 
          @Override
          public float room(float distance) {
-            return CameraMixin.this.getMaxZoom(distance);
+            return (float)CameraMixin.this.getMaxZoom(distance);
          }
 
          @Override
@@ -57,7 +67,11 @@ public abstract class CameraMixin {
    }
 
    @ModifyVariable(method = "getMaxZoom", at = @At("HEAD"), argsOnly = true)
+   //? if >=1.21 {
    private float ossphone$armLength(float distance) {
+   //?} else {
+   /*private double ossphone$armLength(double distance) {
+   *///?}
       return PhoneRenderer.selfieView() ? Math.min(distance, Tune.get("sd", 1.15F)) : distance;
    }
 

@@ -35,6 +35,7 @@ final class CraftIcons {
       look("notes", 0xB98A4B, "item/writable_book");
       look("calculator", 0xC46A2B, null);
       look("convert", 0x3C8D5A, null);
+      look("brain", 0x5B3FC4, null);
       look("translate", 0x1F9A8E, "item/knowledge_book");
       look("phone", 0x3E9E4A, null);
       look("contacts", 0x9C7350, null);
@@ -336,6 +337,18 @@ final class CraftIcons {
                }
 
                this.around(0x33201F);
+            }
+            case "brain" -> {
+               // Three pieces lie, the fourth is on its way down.
+               this.box(3, 8, 5, 5, 0x3FB4F0);
+               this.box(3, 8, 5, 1, 0x8FDCFF);
+               this.box(8, 8, 5, 5, 0xFFC23A);
+               this.box(8, 8, 5, 1, 0xFFE58C);
+               this.box(3, 3, 5, 5, 0xEF5A86);
+               this.box(3, 3, 5, 1, 0xFF9DB8);
+               this.box(9, 1, 5, 5, 0xF2F0FF);
+               this.box(9, 5, 5, 1, 0xC4BCEB);
+               this.around(0x241650);
             }
             case "convert" -> {
                // One arrow there, one back, over a ruler.

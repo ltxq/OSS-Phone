@@ -98,6 +98,73 @@ public final class RoomNetChecks {
       return false;
    }
 
+   /** One plays, another comes in the middle of the song and sees all of it, from the beginning on. */
+   private static void watch(End a, End b, End c, Rooms.Card card) throws Exception {
+      a.rooms.has(true);
+      b.rooms.has(true);
+      check("both have the song", until(5, () -> a.rooms.people().stream().allMatch(p -> p.has), a, b, c));
+      a.rooms.begin();
+      check("it is loaded", until(5, () -> b.rooms.now() != null, a, b, c));
+      a.rooms.set();
+      b.rooms.set();
+      check("and begins", until(5, () -> b.rooms.goes(), a, b, c));
+      Acts acts = new Acts();
+      java.util.Random r = new java.util.Random(4);
+      java.util.List<Acts.Act> did = new java.util.ArrayList<>();
+      double[] at = {0.0};
+      // Far more than one message holds.
+      for (int i = 0; i < 9000; i++) {
+         press(acts, did, at, r);
+      }
+
+      b.rooms.live(1000, 0.9, 5, false, acts, at[0]);
+      until(1, () -> false, a, b, c);
+      c.rooms.join(card, "word");
+      check("somebody comes in while they play", until(20, () -> c.rooms.state() == Rooms.State.IN && c.rooms.goes(), a, b, c));
+      Rooms.Seat seat = c.rooms.watch(b.rooms.me());
+      check("and may look on", seat != null);
+      if (seat == null) {
+         return;
+      }
+
+      java.util.List<Acts.Act> seen = new java.util.ArrayList<>();
+      long[] last = {System.nanoTime(), 0L};
+      until(6, () -> {
+         for (int i = 0; i < 3; i++) {
+            press(acts, did, at, r);
+         }
+
+         b.rooms.live(2000, 0.9, 5, false, acts, at[0]);
+         java.util.List<Acts.Act> more = seat.fresh();
+         seen.addAll(more);
+         long now = System.nanoTime();
+         if (!more.isEmpty()) {
+            last[1] = seen.size() > 9000 ? Math.max(last[1], now - last[0]) : 0L;
+            last[0] = now;
+         }
+
+         return false;
+      }, a, b, c);
+      b.rooms.live(3000, 0.95, 7, true, acts, at[0]);
+      check("they see it to its end", until(5, () -> {
+         seen.addAll(seat.fresh());
+         return seat.over();
+      }, a, b, c));
+      check("every press of " + did.size() + " came, in " + acts.size() + " bytes", seen.equals(did));
+      System.out.println("longest wait for more: " + last[1] / 1_000_000L + " ms");
+      a.rooms.live(1, 0.5, 1, true, new Acts(), 1.0);
+      check("the song is over", until(5, () -> c.rooms.now() == null, a, b, c));
+      c.rooms.leave();
+      check("who looked on is gone", until(8, () -> a.rooms.people().size() == 2, a, b, c));
+   }
+
+   private static void press(Acts acts, java.util.List<Acts.Act> did, double[] at, java.util.Random r) {
+      at[0] = Acts.exact(at[0] + r.nextInt(200) / 10.0);
+      int what = r.nextInt(8);
+      acts.add(what, at[0]);
+      did.add(new Acts.Act(at[0], what));
+   }
+
    public static void main(String[] args) throws Exception {
       Path home = Files.createTempDirectory("ossphone-roomnet");
       LocalHttp http = new LocalHttp();
@@ -115,10 +182,11 @@ public final class RoomNetChecks {
          Rooms.Card card = b.rooms.cards().get(0);
          b.rooms.join(card, "word");
          check("and is in, straight from computer to computer", until(20, () -> b.rooms.state() == Rooms.State.IN && b.rooms.people().size() == 2, a, b, c));
-         b.rooms.add(new Rooms.Song("a".repeat(32), "One", "", "", 4, 0, 5, ""));
+         b.rooms.add(new Rooms.Song("a".repeat(32), "One", "", "", 4, 0, 60, "", ""));
          check("a song goes there and back", until(5, () -> b.rooms.songs().size() == 1 && a.rooms.songs().size() == 1, a, b, c));
          c.rooms.join(card, "no");
          check("a wrong password stays out", until(20, () -> c.rooms.problem().equals("Wrong password"), a, b, c));
+         watch(a, b, c, card);
       }
 
       b.rooms.leave();

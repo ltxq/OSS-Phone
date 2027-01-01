@@ -1,12 +1,10 @@
 package dev.ossphone.comms;
 
+import dev.ossphone.air.Air;
 import com.google.gson.JsonObject;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -31,6 +29,8 @@ final class PhotoPost {
 
    private static final class Coming {
       final UUID from;
+      /** The chat it is in: that of {@link #from}, or of a group they are in. */
+      final UUID chat;
       final String id;
       final CommsStore.Photo photo;
       byte[] data;
@@ -38,8 +38,9 @@ final class PhotoPost {
       int asked;
       long at;
 
-      Coming(UUID from, String id, CommsStore.Photo photo) {
+      Coming(UUID from, UUID chat, String id, CommsStore.Photo photo) {
          this.from = from;
+         this.chat = chat;
          this.id = id;
          this.photo = photo;
       }
@@ -47,26 +48,26 @@ final class PhotoPost {
 
    private final CommsStore store;
    private final BiConsumer<UUID, JsonObject> send;
-   private final BiConsumer<UUID, CommsStore.Photo> arrived;
+   private final Rooms rooms;
    private final Map<String, Coming> coming = new LinkedHashMap<>();
    /** How much of my photos the others have asked for. */
    private final Map<String, Float> going = new java.util.concurrent.ConcurrentHashMap<>();
    private String readId;
    private byte[] readData;
 
-   /** {@code arrived}: a new photo of this contact is there. */
-   PhotoPost(CommsStore store, BiConsumer<UUID, JsonObject> send, BiConsumer<UUID, CommsStore.Photo> arrived) {
-      this.store = store;
-      this.send = send;
-      this.arrived = arrived;
+   /** What the phone does about them. */
+   interface Rooms {
+      /** Is this player in the group whose chat this is? */
+      boolean mayHave(UUID who, UUID room);
+
+      /** The photo of this message is here now, or it came broken and never will be. */
+      void came(UUID from, UUID chat, String id, CommsStore.Photo photo, boolean kept);
    }
 
-   private static String sha256(byte[] data) {
-      try {
-         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-      } catch (java.security.NoSuchAlgorithmException e) {
-         throw new IllegalStateException(e);
-      }
+   PhotoPost(CommsStore store, BiConsumer<UUID, JsonObject> send, Rooms rooms) {
+      this.store = store;
+      this.send = send;
+      this.rooms = rooms;
    }
 
    // ------------------------------------------------------------ out
@@ -90,7 +91,7 @@ final class PhotoPost {
 
       CommsStore.Photo p = new CommsStore.Photo();
       p.size = data.length;
-      p.sha = sha256(data);
+      p.sha = Air.sha256(data);
       p.w = fit.getWidth();
       p.h = fit.getHeight();
       return this.save(to, "Photo", p, data);
@@ -104,7 +105,7 @@ final class PhotoPost {
 
       CommsStore.Photo p = new CommsStore.Photo();
       p.size = data.length;
-      p.sha = sha256(data);
+      p.sha = Air.sha256(data);
       p.secs = Math.max(1, Math.min(MAX_SECS, secs));
       p.wave = wave;
       return this.save(to, "Voice message", p, data);
@@ -139,20 +140,28 @@ final class PhotoPost {
       return o;
    }
 
-   /** The other side asks for a piece of one of my photos. */
+   private static UUID room(JsonObject d) {
+      return d.has("room") ? UUID.fromString(d.get("room").getAsString()) : null;
+   }
+
+   /** The other side asks for a piece of one of my photos, or of one in a group. */
    synchronized void onAsk(UUID peer, JsonObject d) {
       String id = d.get("id").getAsString();
       int at = d.get("at").getAsInt();
-      if (!id.equals(this.readId)) {
-         byte[] data = this.store.myPhoto(peer, id);
+      UUID room = room(d);
+      if (room != null ? !this.rooms.mayHave(peer, room) : !this.store.isMine(peer, id)) {
+         return;
+      }
+
+      String what = (room == null ? peer : room) + id;
+      if (!what.equals(this.readId)) {
+         byte[] data = room == null ? this.store.myPhoto(peer, id) : this.store.roomPhoto(room, id);
          if (data == null) {
             return;
          }
 
-         this.readId = id;
+         this.readId = what;
          this.readData = data;
-      } else if (!this.store.isMine(peer, id)) {
-         return;
       }
 
       if (at < 0 || at >= this.readData.length) {
@@ -164,9 +173,13 @@ final class PhotoPost {
       o.addProperty("k", "piece");
       o.addProperty("id", id);
       o.addProperty("at", at);
+      if (room != null) {
+         o.addProperty("room", room.toString());
+      }
+
       o.addProperty("b", Base64.getEncoder().encodeToString(java.util.Arrays.copyOfRange(this.readData, at, to)));
       this.send.accept(peer, o);
-      this.going.put(id, (float)at / this.readData.length);
+      this.going.put(what, (float)at / this.readData.length);
    }
 
    // ------------------------------------------------------------ in
@@ -195,16 +208,30 @@ final class PhotoPost {
    }
 
    /** A message with a photo came, for the first time or again after a break. */
-   synchronized void expect(UUID from, String id, CommsStore.Photo photo) {
-      Coming c = this.coming.get(from + id);
+   synchronized void expect(UUID from, UUID chat, String id, CommsStore.Photo photo) {
+      Coming c = this.coming.get(chat + id);
+      if (c != null && !c.from.equals(from)) {
+         if (System.currentTimeMillis() - c.at < QUIET_MS) {
+            return;
+         }
+
+         // Somebody else in the group has it, too, and those we asked say nothing any more.
+         Coming on = new Coming(from, chat, id, c.photo);
+         on.data = c.data;
+         on.got = c.got;
+         this.coming.put(chat + id, on);
+         c = on;
+      }
+
       if (c == null) {
          if (this.coming.size() >= MAX_WAITING) {
             // The rest is announced again the next time the two phones meet.
             return;
          }
 
-         c = new Coming(from, id, photo);
-         this.coming.put(from + id, c);
+         c = new Coming(from, chat, id, photo);
+         c.at = System.currentTimeMillis();
+         this.coming.put(chat + id, c);
       }
 
       c.asked = c.got;
@@ -228,6 +255,10 @@ final class PhotoPost {
          o.addProperty("k", "want");
          o.addProperty("id", c.id);
          o.addProperty("at", c.asked);
+         if (!c.chat.equals(c.from)) {
+            o.addProperty("room", c.chat.toString());
+         }
+
          this.send.accept(from, o);
          c.asked = Math.min(c.photo.size, c.asked + PIECE);
       }
@@ -238,8 +269,9 @@ final class PhotoPost {
    }
 
    synchronized void onPiece(UUID from, JsonObject d) {
-      Coming c = this.coming.get(from + d.get("id").getAsString());
-      if (c == null || c.data == null || d.get("at").getAsInt() != c.got) {
+      UUID room = room(d);
+      Coming c = this.coming.get((room == null ? from : room) + d.get("id").getAsString());
+      if (c == null || !c.from.equals(from) || c.data == null || d.get("at").getAsInt() != c.got) {
          return;
       }
 
@@ -255,21 +287,14 @@ final class PhotoPost {
          return;
       }
 
-      this.coming.remove(from + c.id);
+      this.coming.remove(c.chat + c.id);
       this.ask(from);
       Thread.ofVirtual().start(() -> {
-         boolean good = sha256(c.data).equals(c.photo.sha) && (c.photo.secs > 0 ? voice(c.data) : Pictures.read(c.data) != null);
-         boolean kept = this.store.photoCame(from, c.id, good ? c.data : null);
+         boolean good = Air.sha256(c.data).equals(c.photo.sha) && (c.photo.secs > 0 ? voice(c.data) : Pictures.read(c.data) != null);
+         boolean kept = this.store.photoCame(c.chat, c.id, good ? c.data : null);
          // One that is broken would be so again: do not ask for it for ever.
          if (kept || !good) {
-            JsonObject ack = new JsonObject();
-            ack.addProperty("k", "ack");
-            ack.addProperty("id", c.id);
-            this.send.accept(from, ack);
-         }
-
-         if (kept) {
-            this.arrived.accept(from, c.photo);
+            this.rooms.came(from, c.chat, c.id, c.photo, kept);
          }
       });
    }
@@ -282,8 +307,8 @@ final class PhotoPost {
          if (now - c.at > QUIET_MS && linked.test(from)) {
             c.asked = c.got;
             // To the end of the line: one that they no longer have must not hold up the others.
-            this.coming.remove(from + c.id);
-            this.coming.put(from + c.id, c);
+            this.coming.remove(c.chat + c.id);
+            this.coming.put(c.chat + c.id, c);
             this.ask(from);
          }
       }
@@ -292,7 +317,7 @@ final class PhotoPost {
    /** From 0 to 1, or -1 if nothing is known about it. */
    synchronized float part(UUID with, String id, boolean mine) {
       if (mine) {
-         return this.going.getOrDefault(id, -1.0F);
+         return this.going.getOrDefault(with + id, -1.0F);
       }
 
       Coming c = this.coming.get(with + id);

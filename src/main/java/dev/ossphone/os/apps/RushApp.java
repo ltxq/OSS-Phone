@@ -10,6 +10,7 @@ import dev.ossphone.os.Keys;
 import dev.ossphone.os.Loading;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
+import dev.ossphone.os.Ui;
 import dev.ossphone.rush.Hunter;
 import dev.ossphone.rush.Pixels;
 import dev.ossphone.rush.Place;
@@ -17,7 +18,6 @@ import dev.ossphone.rush.Power;
 import dev.ossphone.rush.Run;
 import dev.ossphone.rush.Track;
 import java.awt.Color;
-import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.io.IOException;
@@ -626,10 +626,12 @@ public final class RushApp implements PhoneApp {
    }
 
    private void ready(Graphics2D g) {
-      g.setPaint(new GradientPaint(0.0F, 60.0F, new Color(0, 0, 0, 90), 0.0F, 380.0F, new Color(0, 0, 0, 0)));
-      g.fillRect(0, 0, PhoneOS.W, 380);
-      g.setPaint(new GradientPaint(0.0F, 740.0F, new Color(0, 0, 0, 0), 0.0F, 900.0F, new Color(0, 0, 0, 160)));
-      g.fillRect(0, 740, PhoneOS.W, PhoneOS.H - 740);
+      g.setColor(new Color(0, 0, 0, 90));
+      g.fillRect(0, 0, PhoneOS.W, 60);
+      Ui.fade(g, 60, 320, new Color(0, 0, 0, 90), new Color(0, 0, 0, 0));
+      Ui.fade(g, 740, 160, new Color(0, 0, 0, 0), new Color(0, 0, 0, 160));
+      g.setColor(new Color(0, 0, 0, 160));
+      g.fillRect(0, 900, PhoneOS.W, PhoneOS.H - 900);
       float bob = (float)Math.sin(System.nanoTime() / 1.0E9 % 1000.0 * 1.9) * 5.0F;
       this.px.title(g, "MINECART", MIDDLE, 94.0F + bob * 0.6F, 7.5F, new Color(238, 242, 250), new Color(176, 186, 208), new Color(84, 92, 116));
       this.px.title(g, "RUSH", MIDDLE, 172.0F + bob, 15.0F, new Color(255, 222, 88), new Color(246, 168, 32), new Color(140, 74, 14));

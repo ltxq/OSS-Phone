@@ -300,71 +300,107 @@ public final class Formula {
    // ------------------------------------------------------------------ working out
 
    public static boolean hasX(Part p) {
-      return switch (p) {
-         case Num n -> false;
-         case Sign s -> s == X;
-         case Sum s -> s.of.stream().anyMatch(Formula::hasX);
-         case Prod s -> s.of.stream().anyMatch(Formula::hasX);
-         case Pow w -> hasX(w.base) || hasX(w.exp);
-         case Fn f -> hasX(f.of);
-      };
+      if (p instanceof Num) {
+         return false;
+      }
+
+      if (p instanceof Sign s) {
+         return s == X;
+      }
+
+      if (p instanceof Sum s) {
+         return s.of.stream().anyMatch(Formula::hasX);
+      }
+
+      if (p instanceof Prod s) {
+         return s.of.stream().anyMatch(Formula::hasX);
+      }
+
+      if (p instanceof Pow w) {
+         return hasX(w.base) || hasX(w.exp);
+      }
+
+      Fn f = (Fn)p;
+      return hasX(f.of);
    }
 
    /** Angles matter in it. */
    public static boolean turns(Part p) {
-      return switch (p) {
-         case Num n -> false;
-         case Sign s -> false;
-         case Sum s -> s.of.stream().anyMatch(Formula::turns);
-         case Prod s -> s.of.stream().anyMatch(Formula::turns);
-         case Pow w -> turns(w.base) || turns(w.exp);
-         case Fn f -> f.name.matches("a?(sin|cos|tan)") || turns(f.of);
-      };
+      if (p instanceof Num) {
+         return false;
+      }
+
+      if (p instanceof Sign) {
+         return false;
+      }
+
+      if (p instanceof Sum s) {
+         return s.of.stream().anyMatch(Formula::turns);
+      }
+
+      if (p instanceof Prod s) {
+         return s.of.stream().anyMatch(Formula::turns);
+      }
+
+      if (p instanceof Pow w) {
+         return turns(w.base) || turns(w.exp);
+      }
+
+      Fn f = (Fn)p;
+      return f.name.matches("a?(sin|cos|tan)") || turns(f.of);
    }
 
    /** The value at this x; NaN where there is none. With degrees, sin and its like take and give them. */
    public static double at(Part p, double x, boolean degrees) {
-      return switch (p) {
-         case Num n -> n.v;
-         case Sign s -> s == X ? x : s.v;
-         case Sum s -> {
-            double sum = 0.0;
-            for (Part q : s.of) {
-               sum += at(q, x, degrees);
-            }
+      if (p instanceof Num n) {
+         return n.v;
+      }
 
-            yield sum;
-         }
-         case Prod s -> {
-            // Divided once, at the end: 49 × 1/49 is 1 then.
-            double up = 1.0;
-            double down = 1.0;
-            for (Part q : s.of) {
-               if (q instanceof Pow w && is(w.exp, -1L)) {
-                  down *= at(w.base, x, degrees);
-               } else if (q instanceof Num n && n.q > 1L) {
-                  up *= n.p;
-                  down *= n.q;
-               } else {
-                  up *= at(q, x, degrees);
-               }
-            }
+      if (p instanceof Sign s) {
+         return s == X ? x : s.v;
+      }
 
-            yield up / down;
+      if (p instanceof Sum s) {
+         double sum = 0.0;
+         for (Part q : s.of) {
+            sum += at(q, x, degrees);
          }
-         case Pow w -> {
-            double base = at(w.base, x, degrees);
-            if (w.exp instanceof Num n && n.q == 2L && Math.abs(n.p) == 1L) {
-               yield n.p > 0L ? Math.sqrt(base) : 1.0 / Math.sqrt(base);
-            } else if (base == Math.E && w.base == E) {
-               yield Math.exp(at(w.exp, x, degrees));
-            }
 
-            double exp = at(w.exp, x, degrees);
-            yield base == 0.0 && exp == 0.0 ? Double.NaN : Math.pow(base, exp);
+         return sum;
+      }
+
+      if (p instanceof Prod s) {
+         // Divided once, at the end: 49 × 1/49 is 1 then.
+         double up = 1.0;
+         double down = 1.0;
+         for (Part q : s.of) {
+            if (q instanceof Pow w && is(w.exp, -1L)) {
+               down *= at(w.base, x, degrees);
+            } else if (q instanceof Num n && n.q > 1L) {
+               up *= n.p;
+               down *= n.q;
+            } else {
+               up *= at(q, x, degrees);
+            }
          }
-         case Fn f -> call(f.name, at(f.of, x, degrees), degrees);
-      };
+
+         return up / down;
+      }
+
+      if (p instanceof Pow w) {
+         double base = at(w.base, x, degrees);
+         if (w.exp instanceof Num n && n.q == 2L && Math.abs(n.p) == 1L) {
+            return n.p > 0L ? Math.sqrt(base) : 1.0 / Math.sqrt(base);
+         } else if (base == Math.E && w.base == E) {
+            return Math.exp(at(w.exp, x, degrees));
+         }
+
+         double exp = at(w.exp, x, degrees);
+         return base == 0.0 && exp == 0.0 ? Double.NaN : Math.pow(base, exp);
+      }
+
+      Fn f = (Fn)p;
+      return call(f.name, at(f.of, x, degrees), degrees);
    }
 
    private static double call(String name, double v, boolean degrees) {
@@ -407,14 +443,28 @@ public final class Formula {
 
    /** Puts together what belongs together: x + x is 2x, x × x is x^2. */
    public static Part tidy(Part p) {
-      return switch (p) {
-         case Num n -> n;
-         case Sign s -> s;
-         case Sum s -> sum(s.of.stream().map(Formula::tidy).toList());
-         case Prod s -> prod(s.of.stream().map(Formula::tidy).toList());
-         case Pow w -> pow(tidy(w.base), tidy(w.exp));
-         case Fn f -> fn(f.name, tidy(f.of));
-      };
+      if (p instanceof Num n) {
+         return n;
+      }
+
+      if (p instanceof Sign s) {
+         return s;
+      }
+
+      if (p instanceof Sum s) {
+         return sum(s.of.stream().map(Formula::tidy).toList());
+      }
+
+      if (p instanceof Prod s) {
+         return prod(s.of.stream().map(Formula::tidy).toList());
+      }
+
+      if (p instanceof Pow w) {
+         return pow(tidy(w.base), tidy(w.exp));
+      }
+
+      Fn f = (Fn)p;
+      return fn(f.name, tidy(f.of));
    }
 
    private static Part sum(List<Part> of) {
@@ -600,77 +650,71 @@ public final class Formula {
          return ZERO;
       }
 
-      switch (p) {
-         case Sum s -> {
-            List<Part> all = new ArrayList<>();
-            for (Part q : s.of) {
-               Part d = d(q);
-               if (d == null) {
-                  return null;
-               }
-
-               all.add(d);
-            }
-
-            return sum(all);
-         }
-         case Prod s -> {
-            List<Part> all = new ArrayList<>();
-            for (int i = 0; i < s.of.size(); i++) {
-               Part d = d(s.of.get(i));
-               if (d == null) {
-                  return null;
-               }
-
-               List<Part> one = new ArrayList<>(s.of);
-               one.set(i, d);
-               all.add(prod(one));
-            }
-
-            return sum(all);
-         }
-         case Pow w -> {
-            Part u = d(w.base);
-            Part v = d(w.exp);
-            if (u == null || v == null) {
-               return null;
-            } else if (!hasX(w.exp)) {
-               return prod(List.of(w.exp, pow(w.base, sum(List.of(w.exp, MINUS))), u));
-            } else if (!hasX(w.base)) {
-               return prod(List.of(p, fn("ln", w.base), v));
-            }
-
-            return prod(List.of(p, sum(List.of(prod(List.of(v, fn("ln", w.base))), prod(List.of(w.exp, u, pow(w.base, MINUS)))))));
-         }
-         case Fn f -> {
-            Part u = f.of;
-            Part du = d(u);
-            if (du == null) {
+      if (p instanceof Sum s) {
+         List<Part> all = new ArrayList<>();
+         for (Part q : s.of) {
+            Part d = d(q);
+            if (d == null) {
                return null;
             }
 
-            Part square = pow(u, whole(2L));
-            Part out = switch (f.name) {
-               case "sin" -> fn("cos", u);
-               case "cos" -> prod(List.of(MINUS, fn("sin", u)));
-               case "tan" -> pow(fn("cos", u), whole(-2L));
-               case "asin" -> pow(sum(List.of(ONE, prod(List.of(MINUS, square)))), new Num(-0.5, -1L, 2L));
-               case "acos" -> prod(List.of(MINUS, pow(sum(List.of(ONE, prod(List.of(MINUS, square)))), new Num(-0.5, -1L, 2L))));
-               case "atan" -> pow(sum(List.of(square, ONE)), MINUS);
-               case "sinh" -> fn("cosh", u);
-               case "cosh" -> fn("sinh", u);
-               case "tanh" -> pow(fn("cosh", u), whole(-2L));
-               case "ln" -> pow(u, MINUS);
-               case "log" -> prod(List.of(pow(u, MINUS), pow(fn("ln", whole(10L)), MINUS)));
-               case "abs" -> prod(List.of(u, pow(p, MINUS)));
-               case "∛" -> prod(List.of(fraction(1L, 3L), pow(p, whole(-2L))));
-               default -> null;
-            };
-            return out == null ? null : prod(List.of(out, du));
+            all.add(d);
          }
-         default -> {
-            return ONE;
+
+         return sum(all);
+      } else if (p instanceof Prod s) {
+         List<Part> all = new ArrayList<>();
+         for (int i = 0; i < s.of.size(); i++) {
+            Part d = d(s.of.get(i));
+            if (d == null) {
+               return null;
+            }
+
+            List<Part> one = new ArrayList<>(s.of);
+            one.set(i, d);
+            all.add(prod(one));
          }
+
+         return sum(all);
+      } else if (p instanceof Pow w) {
+         Part u = d(w.base);
+         Part v = d(w.exp);
+         if (u == null || v == null) {
+            return null;
+         } else if (!hasX(w.exp)) {
+            return prod(List.of(w.exp, pow(w.base, sum(List.of(w.exp, MINUS))), u));
+         } else if (!hasX(w.base)) {
+            return prod(List.of(p, fn("ln", w.base), v));
+         }
+
+         return prod(List.of(p, sum(List.of(prod(List.of(v, fn("ln", w.base))), prod(List.of(w.exp, u, pow(w.base, MINUS)))))));
+      } else if (p instanceof Fn f) {
+         Part u = f.of;
+         Part du = d(u);
+         if (du == null) {
+            return null;
+         }
+
+         Part square = pow(u, whole(2L));
+         Part out = switch (f.name) {
+            case "sin" -> fn("cos", u);
+            case "cos" -> prod(List.of(MINUS, fn("sin", u)));
+            case "tan" -> pow(fn("cos", u), whole(-2L));
+            case "asin" -> pow(sum(List.of(ONE, prod(List.of(MINUS, square)))), new Num(-0.5, -1L, 2L));
+            case "acos" -> prod(List.of(MINUS, pow(sum(List.of(ONE, prod(List.of(MINUS, square)))), new Num(-0.5, -1L, 2L))));
+            case "atan" -> pow(sum(List.of(square, ONE)), MINUS);
+            case "sinh" -> fn("cosh", u);
+            case "cosh" -> fn("sinh", u);
+            case "tanh" -> pow(fn("cosh", u), whole(-2L));
+            case "ln" -> pow(u, MINUS);
+            case "log" -> prod(List.of(pow(u, MINUS), pow(fn("ln", whole(10L)), MINUS)));
+            case "abs" -> prod(List.of(u, pow(p, MINUS)));
+            case "∛" -> prod(List.of(fraction(1L, 3L), pow(p, whole(-2L))));
+            default -> null;
+         };
+         return out == null ? null : prod(List.of(out, du));
+      } else {
+         return ONE;
       }
    }
 
@@ -915,61 +959,55 @@ public final class Formula {
    private static String write(Part p, int level) {
       String s;
       int own;
-      switch (p) {
-         case Num n -> {
-            if (n.q > 1L && !decimal(n.q)) {
-               s = Numbers.plain(n.p) + "÷" + Numbers.plain(n.q);
-               own = 1;
-            } else {
-               s = Numbers.plain(n.v);
-               own = s.contains("×") ? 1 : 3;
-            }
+      if (p instanceof Num n) {
+         if (n.q > 1L && !decimal(n.q)) {
+            s = Numbers.plain(n.p) + "÷" + Numbers.plain(n.q);
+            own = 1;
+         } else {
+            s = Numbers.plain(n.v);
+            own = s.contains("×") ? 1 : 3;
+         }
 
-            if (n.v < 0.0) {
-               own = Math.min(own, level == 1 ? 3 : 0);
+         if (n.v < 0.0) {
+            own = Math.min(own, level == 1 ? 3 : 0);
+         }
+      } else if (p instanceof Sign x) {
+         s = x.name;
+         own = 3;
+      } else if (p instanceof Sum m) {
+         StringBuilder b = new StringBuilder();
+         List<String> all = new ArrayList<>(m.of.stream().map(q -> write(q, 0)).toList());
+         // 1−x^2 rather than −x^2+1.
+         for (int i = 1; i < all.size() && all.get(0).startsWith("−"); i++) {
+            if (!all.get(i).startsWith("−")) {
+               all.add(0, all.remove(i));
             }
          }
-         case Sign x -> {
-            s = x.name;
+
+         for (String t : all) {
+            b.append(b.isEmpty() || t.startsWith("−") ? "" : "+").append(t);
+         }
+
+         s = b.toString();
+         own = 0;
+      } else if (p instanceof Prod m) {
+         s = product(m);
+         own = s.startsWith("−") ? 0 : 1;
+      } else if (p instanceof Pow w) {
+         if (w.exp instanceof Num n && n.p == 1L && n.q == 2L) {
+            s = "√(" + write(w.base, 0) + ")";
             own = 3;
+         } else if (w.exp instanceof Num n && n.v < 0.0) {
+            s = product(new Prod(List.of(w)));
+            own = 1;
+         } else {
+            s = write(w.base, 3) + "^" + write(w.exp, 3);
+            own = 2;
          }
-         case Sum m -> {
-            StringBuilder b = new StringBuilder();
-            List<String> all = new ArrayList<>(m.of.stream().map(q -> write(q, 0)).toList());
-            // 1−x^2 rather than −x^2+1.
-            for (int i = 1; i < all.size() && all.get(0).startsWith("−"); i++) {
-               if (!all.get(i).startsWith("−")) {
-                  all.add(0, all.remove(i));
-               }
-            }
-
-            for (String t : all) {
-               b.append(b.isEmpty() || t.startsWith("−") ? "" : "+").append(t);
-            }
-
-            s = b.toString();
-            own = 0;
-         }
-         case Prod m -> {
-            s = product(m);
-            own = s.startsWith("−") ? 0 : 1;
-         }
-         case Pow w -> {
-            if (w.exp instanceof Num n && n.p == 1L && n.q == 2L) {
-               s = "√(" + write(w.base, 0) + ")";
-               own = 3;
-            } else if (w.exp instanceof Num n && n.v < 0.0) {
-               s = product(new Prod(List.of(w)));
-               own = 1;
-            } else {
-               s = write(w.base, 3) + "^" + write(w.exp, 3);
-               own = 2;
-            }
-         }
-         case Fn f -> {
-            s = f.name.equals("!") ? write(f.of, 3) + "!" : f.name + "(" + write(f.of, 0) + ")";
-            own = 3;
-         }
+      } else {
+         Fn f = (Fn)p;
+         s = f.name.equals("!") ? write(f.of, 3) + "!" : f.name + "(" + write(f.of, 0) + ")";
+         own = 3;
       }
 
       return own < level ? "(" + s + ")" : s;

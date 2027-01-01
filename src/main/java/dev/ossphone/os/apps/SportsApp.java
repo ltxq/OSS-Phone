@@ -26,7 +26,6 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
@@ -81,7 +80,6 @@ public final class SportsApp implements PhoneApp {
    private long lastNanos;
    double now;
    double dt;
-   private int musicBefore = 6;
    private float scroll;
    private float scrollMax;
    boolean menu;
@@ -330,15 +328,6 @@ public final class SportsApp implements PhoneApp {
          case TENNIS -> "Rally";
          case KARTS -> "Flat Out";
       };
-   }
-
-   private void switchMusic() {
-      int loud = OssConfig.get().poolMusic();
-      if (loud > 0) {
-         this.musicBefore = loud;
-      }
-
-      OssConfig.get().setPoolMusic(loud > 0 ? 0 : this.musicBefore, true);
    }
 
    static void sound(String name, double volume, double pitch) {
@@ -1227,14 +1216,16 @@ public final class SportsApp implements PhoneApp {
       }
 
       if (!m.over) {
-         switch (m) {
-            case Bowling b -> this.bowling(g, os, b);
-            case Archery a -> this.archery(g, os, a);
-            case Golf golf -> this.golf(g, os, golf);
-            case Tennis t -> this.tennis(g, os, t);
-            case Karts k -> this.karts.game(g, os, k);
-            default -> {
-            }
+         if (m instanceof Bowling b) {
+            this.bowling(g, os, b);
+         } else if (m instanceof Archery a) {
+            this.archery(g, os, a);
+         } else if (m instanceof Golf golf) {
+            this.golf(g, os, golf);
+         } else if (m instanceof Tennis t) {
+            this.tennis(g, os, t);
+         } else if (m instanceof Karts k) {
+            this.karts.game(g, os, k);
          }
       }
 
@@ -2108,32 +2099,27 @@ public final class SportsApp implements PhoneApp {
    }
 
    private void begin(Match m, float x, float y) {
-      switch (m) {
-         case Bowling b when b.phase == Bowling.Phase.AIM && b.turn() == 0 -> {
-            this.drag = Drag.THROW;
-            this.before = this.stage.aimX;
-            this.trail.clear();
-            this.trail.add(new float[]{x, y, 0.0F});
-         }
-         case Archery a when a.phase == Archery.Phase.AIM && a.turn() == 0 -> {
-            this.drag = Drag.BOW;
-            a.grip();
-         }
-         case Karts k -> this.drag = Drag.WHEEL;
-         case Golf g when this.mapped -> {
-            this.drag = Drag.MAP;
-            this.aimAt(g, x, y);
-         }
-         case Golf g when g.mine() -> {
-            this.drag = Drag.TURN;
-            this.before = g.aim;
-         }
-         default -> {
-            // Tapping hurries the other side along.
-            if (m.rival == Match.Rival.BOT && !m.over && m.turn() == 1 && !(m instanceof Tennis)) {
-               for (int i = 0; i < 40 && m.turn() == 1 && !m.over; i++) {
-                  m.tick(0.05);
-               }
+      if (m instanceof Bowling b && b.phase == Bowling.Phase.AIM && b.turn() == 0) {
+         this.drag = Drag.THROW;
+         this.before = this.stage.aimX;
+         this.trail.clear();
+         this.trail.add(new float[]{x, y, 0.0F});
+      } else if (m instanceof Archery a && a.phase == Archery.Phase.AIM && a.turn() == 0) {
+         this.drag = Drag.BOW;
+         a.grip();
+      } else if (m instanceof Karts) {
+         this.drag = Drag.WHEEL;
+      } else if (m instanceof Golf g && this.mapped) {
+         this.drag = Drag.MAP;
+         this.aimAt(g, x, y);
+      } else if (m instanceof Golf g && g.mine()) {
+         this.drag = Drag.TURN;
+         this.before = g.aim;
+      } else {
+         // Tapping hurries the other side along.
+         if (m.rival == Match.Rival.BOT && !m.over && m.turn() == 1 && !(m instanceof Tennis)) {
+            for (int i = 0; i < 40 && m.turn() == 1 && !m.over; i++) {
+               m.tick(0.05);
             }
          }
       }

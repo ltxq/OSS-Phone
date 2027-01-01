@@ -32,7 +32,10 @@ public final class Air {
    public static final int RANGE = 100;
    private static final String PREFIX = "ossair-";
    private static final long GREET_MS = 15_000L;
-   private static final long SEEN_MS = 40_000L;
+   /** Among many phones each is told less often that nothing changed. */
+   private static final long GREET_MANY_MS = 28_000L;
+   private static final int MANY = 8;
+   private static final long SEEN_MS = 65_000L;
    private static final long GONE_MS = 6_000L;
    private static final long OFFER_MS = 120_000L;
    private static final int GREETINGS_AT_ONCE = 5;
@@ -47,6 +50,29 @@ public final class Air {
     */
    private static final long NOBODY_MS = 30_000L;
    private static final long NOBODY_FIRST_MS = 2_000L;
+   private static final long NOBODY_LONG_MS = 120_000L;
+   /** For those who had a phone before: they are only just coming back. */
+   private static final long NOBODY_KNOWN_MS = 8_000L;
+   /** Who was heard so lately has a phone, whatever the network says: they are coming back to it. */
+   private static final long HEARD_MS = 20_000L;
+   /** Not seen by the game for this long: they left and came back, and what they were told is forgotten. */
+   private static final long AWAY_MS = 1_400L;
+   /**
+    * What the network allows, measured on 0.peerjs.com on 2027-01-01: it cuts a line that sends more than 16 notes in ten
+    * seconds, or one of more than some 4060 bytes. Then nobody is told anything, and nobody finds us, until it is back.
+    */
+   private static final int MOST_NOTES = 14;
+   private static final long NOTES_MS = 10_500L;
+   private static final int LONGEST_NOTE = 3_900;
+   private static final int MOST_PIECES = 6;
+   /** So many of them are kept for what matters more than strangers without a phone, and than pictures. */
+   private static final int SPARE = 4;
+   /** A world's name may change all the time (a compass that follows somebody); the names on the network not that often. */
+   private static final long NAMES_MS = 10_000L;
+   /** From how far pictures on the cases of others are asked for, and how often each. */
+   private static final double PICTURE_RANGE = 32.0;
+   private static final int PICTURE_TRIES = 5;
+   private static final long EARLY_MS = 10_000L;
    private static final int MAX_OFFERS = 5;
    /** From how far a screen that is held out is looked at, and how often that is said again. */
    private static final double LOOK_RANGE = 16.0;
@@ -56,6 +82,9 @@ public final class Air {
    /** Notes with pictures of the screen: so many a second, and so many at once. */
    private static final double SHOTS_A_SECOND = 2.0;
    private static final double SHOTS_AT_ONCE = 8.0;
+
+   /** The time; the checks have one of their own. */
+   static java.util.function.LongSupplier clock = System::currentTimeMillis;
 
    /** Who may see this phone. */
    public enum Mode { OFF, OPEN, EVERYONE }
@@ -103,10 +132,15 @@ public final class Air {
    /** What is around the player; {@code room} tells worlds apart, {@code head}: the headphones they wear, or empty. */
    /**
     * @param room the world, as this version of the game knows it
+    * @param spawn what the newest version of the game calls it, if this one has another name for it
     * @param server the server's addresses, best first; none if others don't come by one. What a world is called has changed
     *    between versions of the game before and may again, these don't: phones look for each other by all of them.
     */
-   public record Scene(String room, UUID me, boolean phoneOut, Held phone, List<Near> near, String head, List<String> server) {
+   public record Scene(String room, UUID me, boolean phoneOut, Held phone, List<Near> near, String head, List<String> server, String spawn) {
+      public Scene(String room, UUID me, boolean phoneOut, Held phone, List<Near> near, String head, List<String> server) {
+         this(room, me, phoneOut, phone, near, head, server, "");
+      }
+
       public Scene(String room, UUID me, boolean phoneOut, Held phone, List<Near> near, String head) {
          this(room, me, phoneOut, phone, near, head, List.of());
       }
@@ -150,7 +184,7 @@ public final class Air {
       public final boolean friend;
       public final int size;
       final String sha;
-      final long at = System.currentTimeMillis();
+      final long at = clock.getAsLong();
       byte[] data;
       String url;
       String slot;
@@ -203,6 +237,29 @@ public final class Air {
          return Shown.EVERYONE;
       }
 
+      /** Is there a link of its own to this friend, with a phone that takes Air's notes that way? */
+      default boolean linked(UUID who) {
+         return false;
+      }
+
+      /** Sends a note by that link; false if there is none. */
+      default boolean direct(UUID who, JsonObject body) {
+         return false;
+      }
+
+      /** The pictures of players' own on their cases: is this one here, what is in it, and one that came. */
+      default boolean hasPicture(String id) {
+         return dev.ossphone.cases.MyPictures.has(id);
+      }
+
+      default byte[] picture(String id) {
+         return dev.ossphone.cases.MyPictures.bytes(id);
+      }
+
+      default void takePicture(String id, byte[] data) {
+         dev.ossphone.cases.MyPictures.take(id, data);
+      }
+
       void notify(String title, String body);
 
       /** Puts something received where it belongs; false if it is not what it says it is. */
@@ -250,6 +307,20 @@ public final class Air {
       long sentShot;
       long sentAt;
       int nobodies;
+      /** How often each picture of theirs was asked for, and those of ours they still get. */
+      final Map<String, Integer> tries = new java.util.HashMap<>();
+      final java.util.Set<String> asks = new java.util.LinkedHashSet<>();
+      /** What they were told may not have arrived. */
+      boolean unsure;
+      /** They know that we are here, or were told as often as makes sense. */
+      boolean here;
+      long heardAt;
+      /** When they came, as they say. */
+      long on;
+      boolean refused;
+      /** A long note comes in pieces. */
+      String pieceOf = "";
+      String[] pieces;
 
       Person(String air) {
          this.air = air;
@@ -257,8 +328,33 @@ public final class Air {
 
       /** Not there a moment ago: not asked again yet. */
       boolean silent(long now) {
-         return this.nobodies > 0 && now - this.nobodyAt <= Math.min(NOBODY_MS, NOBODY_FIRST_MS << Math.min(4, this.nobodies - 1));
+         long most = this.known ? NOBODY_KNOWN_MS : this.nobodies > 7 ? NOBODY_LONG_MS : NOBODY_MS;
+         return this.nobodies > 0 && now - this.nobodyAt <= Math.min(most, NOBODY_FIRST_MS << Math.min(6, this.nobodies - 1));
       }
+
+      /** Had a phone when we saw them before. */
+      boolean known;
+
+      /** They were away, or we were: nothing said before counts. */
+      void anew() {
+         this.told = null;
+         this.toldAt = 0L;
+         this.unsure = false;
+         this.here = false;
+         this.nobodies = 0;
+         this.tried = 0;
+         this.greetedAt = 0L;
+         this.looksUntil = 0L;
+         this.tries.clear();
+         this.asks.clear();
+         this.wantedAt = 0L;
+      }
+   }
+
+   private record Later(String from, String to, String note, boolean bulk) {
+   }
+
+   private record Early(String from, String note, UUID friend, String key, JsonObject body, long at) {
    }
 
    private final Host host;
@@ -277,8 +373,21 @@ public final class Air {
    /** This player's names, one for each way to be found: by the server's addresses, and by the world for older versions. */
    private List<String> myNames = List.of();
    private List<String> server;
+   /** What the newest version calls the world, or empty; and when the names were last made. */
+   private String spawn = "";
+   private long namedAt;
    private boolean ready;
    private boolean online;
+   /** The page has our names on the network, or is about to. */
+   private boolean lines;
+   /** When we came into this world; tells others that we know nothing of what they said before. */
+   private long since;
+   /** When notes went out, by which of our names; those that have to wait; and those from players not seen yet. */
+   private final Map<String, java.util.ArrayDeque<Long>> went = new java.util.HashMap<>();
+   private final java.util.LinkedList<Later> later = new java.util.LinkedList<>();
+   private final List<Early> early = new ArrayList<>();
+   /** Who was seen with a phone since the game started. */
+   private final java.util.Set<UUID> phones = new java.util.HashSet<>();
    private boolean open;
    private boolean phoneOut;
 
@@ -291,7 +400,7 @@ public final class Air {
       Thread.ofVirtual().start(() -> this.host.notify(title, text));
    }
 
-   private static String sha256(byte[] data) {
+   public static String sha256(byte[] data) {
       try {
          return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
       } catch (java.security.NoSuchAlgorithmException e) {
@@ -309,6 +418,7 @@ public final class Air {
    public synchronized void pageReady() {
       this.ready = true;
       this.online = false;
+      this.lines = false;
       this.myAir = null;
    }
 
@@ -318,7 +428,7 @@ public final class Air {
          return;
       }
 
-      long now = System.currentTimeMillis();
+      long now = clock.getAsLong();
       this.expire(now);
       if (scene == null || this.host.mode() == Mode.OFF) {
          this.stop();
@@ -326,15 +436,39 @@ public final class Air {
       }
 
       this.phoneOut = scene.phoneOut();
-      if (!scene.room().equals(this.room) || !scene.server().equals(this.server)) {
-         this.stop();
+      boolean same = scene.server().equals(this.server) && (scene.room().equals(this.room) || !scene.server().isEmpty() && this.room != null);
+      boolean renamed = same && !(scene.room().equals(this.room) && scene.spawn().equals(this.spawn)) && now - this.namedAt > NAMES_MS;
+      if (!same) {
+         // Through a portal most of our names stay the same, and so does their line.
+         this.forget();
          this.room = scene.room();
          this.server = scene.server();
+         this.spawn = scene.spawn();
+         this.namedAt = now;
+      } else if (renamed) {
+         // Another world on the same server, or a plugin moved its spawn: whoever is near is still the same.
+         this.room = scene.room();
+         this.spawn = scene.spawn();
+         this.namedAt = now;
       }
 
       List<String> ways = new ArrayList<>();
       this.server.forEach(s -> ways.add("server " + s));
       ways.add(this.room);
+      if (!this.spawn.isEmpty() && !this.spawn.equals(this.room)) {
+         ways.add(this.spawn);
+      }
+
+      if (renamed) {
+         this.people.values().forEach(p -> {
+            p.names = ways.stream().map(w -> airId(w, p.near.id())).toList();
+            p.way = p.way < p.names.size() ? p.way : 0;
+         });
+         if (this.myAir != null) {
+            this.myNames = ways.stream().map(w -> airId(w, scene.me())).toList();
+            this.host.page("pp.airStart", this.myNames.toArray());
+         }
+      }
 
       boolean before = !this.people.isEmpty();
       for (Near n : scene.near()) {
@@ -342,6 +476,9 @@ public final class Air {
          Person p = this.people.computeIfAbsent(air, Person::new);
          if (p.names.isEmpty()) {
             p.names = ways.stream().map(w -> airId(w, n.id())).toList();
+            p.known = this.phones.contains(n.id());
+         } else if (now - p.nearAt > AWAY_MS) {
+            p.anew();
          }
 
          p.near = n;
@@ -358,15 +495,24 @@ public final class Air {
       if (this.myAir == null && (before || !this.people.isEmpty())) {
          this.myNames = ways.stream().map(w -> airId(w, scene.me())).toList();
          this.myAir = this.myNames.get(0);
+         this.since = now;
+         this.lines = true;
          this.host.page("pp.airStart", this.myNames.toArray());
          // For whoever has to find out why two don't see each other. No address in it.
          Comms.LOGGER.info("OSS Phone Air: looking for players by {} ways ({} by address), first name {}", ways.size(), this.server.size(), this.myAir.substring(0, PREFIX.length() + 6));
       }
 
+      if (this.myAir == null && this.lines) {
+         this.lines = false;
+         this.host.page("pp.airStop");
+      }
+
+      this.readEarly(now);
+      this.sendLater(now);
       if (this.online && this.showing()) {
          int greeted = 0;
          for (Person p : this.people.values()) {
-            if (now - p.greetedAt > GREET_MS && greeted++ < GREETINGS_AT_ONCE) {
+            if (now - p.greetedAt > GREET_MS && this.room(p, SPARE, now) && greeted++ < GREETINGS_AT_ONCE) {
                this.greet(p, now);
             }
          }
@@ -379,6 +525,7 @@ public final class Air {
       if (this.online) {
          this.showHand(scene.phone() == null || !scene.phoneOut() && scene.head().isEmpty() ? null : new Told(scene.phone(), scene.phoneOut(), scene.head()), now);
          this.look(now);
+         this.pictures(now);
          this.showScreen(now);
       }
    }
@@ -396,7 +543,7 @@ public final class Air {
             this.screens.remove(p.near.id());
             p.coming = null;
             p.lookAt = 0L;
-         } else if (now - p.lookAt > LOOK_MS) {
+         } else if (now - p.lookAt > LOOK_MS && this.room(p, 1, now)) {
             p.lookAt = now;
             JsonObject o = body("look");
             o.addProperty("half", this.seal.half());
@@ -444,21 +591,27 @@ public final class Air {
             continue;
          }
 
-         if (this.shots < shot.parts()) {
-            return;
+         // Friends get the good one by their own link; the network only takes small ones, and few.
+         boolean link = this.link(p) != null;
+         int parts = shot.parts(link);
+         if (link ? this.shots < parts : !this.room(p, SPARE + parts, now)) {
+            continue;
          }
 
-         this.shots -= shot.parts();
+         if (link) {
+            this.shots -= parts;
+         }
+
          p.sentShot = shot.number();
          p.sentAt = now;
          try {
-            for (int i = 0; i < shot.parts(); i++) {
+            for (int i = 0; i < parts; i++) {
                JsonObject o = body("scr");
                o.addProperty("n", shot.number());
                o.addProperty("i", i);
-               o.addProperty("of", shot.parts());
+               o.addProperty("of", parts);
                o.addProperty("half", this.seal.half());
-               o.addProperty("d", Glimpse.close(p.seal, shot.number() + "|" + i + "|" + shot.parts(), shot.part(i)));
+               o.addProperty("d", Glimpse.close(p.seal, shot.number() + "|" + i + "|" + parts, shot.part(i, link)));
                this.say(p.air, o);
             }
          } catch (java.security.GeneralSecurityException e) {
@@ -516,14 +669,24 @@ public final class Air {
    private void showHand(Told all, long now) {
       Shown to = this.host.shown();
       int told = 0;
-      for (Person p : this.people.values()) {
+      long again = this.people.values().stream().filter(p -> p.met).count() > MANY ? GREET_MANY_MS : GREET_MS;
+      // The network takes only so many notes: first those who have a phone, then who was not asked yet, then who is closest.
+      List<Person> order = new ArrayList<>(this.people.values());
+      order.sort(java.util.Comparator.comparing((Person p) -> !(p.met || p.known || this.known(p))).thenComparingInt(p -> p.nobodies).thenComparingDouble(p -> p.near.away()));
+      for (Person p : order) {
+         boolean link = this.link(p) != null;
+         if (!link && p.silent(now) || !this.room(p, p.met || p.known ? 0 : SPARE, now)) {
+            continue;
+         }
+
          Told theirs = to == Shown.EVERYONE || to == Shown.FRIENDS && this.known(p) ? all : null;
          boolean news = !java.util.Objects.equals(theirs, p.told);
          // Held out, or no longer: they should see that at once.
          boolean turned = news && theirs != null && p.told != null && theirs.phone().shown() != p.told.phone().shown();
-         if ((news ? now - p.toldAt > (turned ? HOLD_GAP_MS / 5L : HOLD_GAP_MS) : theirs != null && now - p.toldAt > GREET_MS) && !p.silent(now)) {
+         if ((news ? now - p.toldAt > (turned ? HOLD_GAP_MS / 5L : HOLD_GAP_MS) : p.unsure ? now - p.toldAt > 3L * HOLD_GAP_MS : theirs != null && now - p.toldAt > again)) {
             JsonObject o = body("hold");
             o.addProperty("n", now);
+            this.addSince(o, p);
             if (theirs != null) {
                o.addProperty("left", theirs.phone().left());
                o.addProperty("side", theirs.phone().sideways());
@@ -550,10 +713,36 @@ public final class Air {
             o.addProperty("out", theirs != null && theirs.out());
             p.told = theirs;
             p.toldAt = now;
+            p.unsure = false;
+            p.here = true;
             this.say(p.air, o);
             if (++told >= GREETINGS_AT_ONCE) {
                return;
             }
+         } else if (!p.here && theirs == null && (to == Shown.EVERYONE || to == Shown.FRIENDS && this.known(p))) {
+            // Nothing to see here, but we would like to see theirs: without a word they may think there is no phone.
+            JsonObject o = body("here");
+            this.addSince(o, p);
+            p.here = true;
+            this.say(p.air, o);
+            if (++told >= GREETINGS_AT_ONCE) {
+               return;
+            }
+         }
+      }
+   }
+
+   /** Since when we are here, and which arrival of theirs we know: who came anew was told nothing yet. */
+   private void addSince(JsonObject o, Person p) {
+      o.addProperty("on", this.since);
+      o.addProperty("you", p.on);
+   }
+
+   private void onSince(Person p, JsonObject b) {
+      if (b.has("on") && b.has("you")) {
+         p.on = b.get("on").getAsLong();
+         if (b.get("you").getAsLong() != this.since) {
+            p.unsure |= p.told != null;
          }
       }
    }
@@ -566,7 +755,7 @@ public final class Air {
    private void greetFriends(long now) {
       int greeted = 0;
       for (Person p : this.people.values()) {
-         if (p.key == null && p.near.id().version() != 4 && now - p.greetedAt > (p.nobodies > 0 ? NOBODY_FIRST_MS : GREET_MS) && !p.silent(now)
+         if (p.key == null && p.near.id().version() != 4 && now - p.greetedAt > (p.nobodies > 0 ? NOBODY_FIRST_MS : GREET_MS) && !p.silent(now) && this.room(p, 1, now)
             && greeted < GREETINGS_AT_ONCE && this.host.store().contacts().stream().anyMatch(c -> c.key != null && c.name != null && c.name.equalsIgnoreCase(p.near.name()))) {
             greeted++;
             this.greet(p, now);
@@ -588,14 +777,14 @@ public final class Air {
       long count = b.get("n").getAsLong();
       HeldNow before = this.held.get(p.near.id());
       // Notes may overtake each other on the way.
-      if (before != null && count <= before.count()) {
+      if (before != null && count <= before.count() && now - before.at() < SEEN_MS) {
          return;
       }
 
       boolean out = b.get("out").getAsBoolean();
       String head = text(b, "head");
       Held phone = out || !head.isEmpty()
-         ? new Held(b.get("left").getAsBoolean(), b.get("side").getAsBoolean(), b.get("frame").getAsInt() | 0xFF000000, b.get("back").getAsInt() | 0xFF000000, this.look(p, text(b, "look"), now), where(text(b, "at")), out && b.has("shown") && b.get("shown").getAsBoolean()) : null;
+         ? new Held(b.get("left").getAsBoolean(), b.get("side").getAsBoolean(), b.get("frame").getAsInt() | 0xFF000000, b.get("back").getAsInt() | 0xFF000000, look(text(b, "look")), where(text(b, "at")), out && b.has("shown") && b.get("shown").getAsBoolean()) : null;
       this.held.put(p.near.id(), new HeldNow(out ? phone : null, head.isEmpty() ? null : new Worn(phone, head), count, now));
    }
 
@@ -604,23 +793,40 @@ public final class Air {
       return at == null ? "" : at.told();
    }
 
-   /** Their case, if it is one at all. Asks for the pictures of their own on it, one at a time and only from friends. */
-   private String look(Person p, String text, long now) {
-      dev.ossphone.cases.Look look = text.isEmpty() ? null : dev.ossphone.cases.Look.read(text);
-      if (look == null) {
-         return "";
-      }
+   /** Their case, if it is one at all. */
+   private static String look(String text) {
+      return text.isEmpty() || dev.ossphone.cases.Look.read(text) == null ? "" : text;
+   }
 
-      if (this.known(p) && now - p.wantedAt > WANT_GAP_MS) {
-         for (String id : look.pictures()) {
-            if (!dev.ossphone.cases.MyPictures.has(id)) {
-               this.want(p, id, now);
-               break;
-            }
+   /** Whose own pictures are seen: as with screens that are held out. */
+   private boolean seesPictures(Person p) {
+      Shown at = this.host.looksAt();
+      return (at == Shown.EVERYONE || at == Shown.FRIENDS && this.known(p)) && (p.id == null || !this.host.store().blocked(p.id));
+   }
+
+   /** Asks for the pictures of their own that others have on their cases, one at a time, and gives ours to who asked. */
+   private void pictures(long now) {
+      for (Person p : this.people.values()) {
+         boolean link = this.link(p) != null;
+         if (!p.asks.isEmpty() && now - p.gaveAt >= (link ? 0L : GIVE_GAP_MS) && (link || this.later.stream().noneMatch(Later::bulk) && this.room(p, SPARE, now))) {
+            String id = p.asks.iterator().next();
+            p.asks.remove(id);
+            this.give(p, id, now);
          }
-      }
 
-      return text;
+         HeldNow h = this.held.get(p.near.id());
+         Held phone = h == null || now - h.at() > SEEN_MS ? null : h.phone() != null ? h.phone() : h.worn() != null ? h.worn().phone() : null;
+         if (phone == null || !phone.look().contains("i:") || now - p.wantedAt <= WANT_GAP_MS || !link && p.near.away() > PICTURE_RANGE || !this.seesPictures(p) || !this.room(p, 2, now)) {
+            continue;
+         }
+
+         dev.ossphone.cases.Look look = dev.ossphone.cases.Look.read(phone.look());
+         look.pictures().stream().filter(id -> !this.host.hasPicture(id) && p.tries.getOrDefault(id, 0) < PICTURE_TRIES)
+            .min(java.util.Comparator.comparingInt(id -> p.tries.getOrDefault(id, 0))).ifPresent(id -> {
+               p.tries.merge(id, 1, Integer::sum);
+               this.want(p, id, now);
+            });
+      }
    }
 
    private void want(Person p, String id, long now) {
@@ -633,13 +839,22 @@ public final class Air {
 
    /** Only what is on the phone right now, and only to those who may see it. */
    private void onWant(Person p, String id, long now) {
+      // Given when it is their turn, not forgotten because it came too soon.
+      if (p.asks.size() < dev.ossphone.cases.Look.MAX_STICKERS) {
+         p.asks.add(id);
+      }
+
+      this.pictures(now);
+   }
+
+   private void give(Person p, String id, long now) {
       Told told = p.told;
-      if (told == null || now - p.gaveAt < GIVE_GAP_MS) {
+      if (told == null) {
          return;
       }
 
       dev.ossphone.cases.Look look = dev.ossphone.cases.Look.read(told.phone().look());
-      byte[] data = look != null && look.pictures().contains(id) ? dev.ossphone.cases.MyPictures.bytes(id) : null;
+      byte[] data = look != null && look.pictures().contains(id) ? this.host.picture(id) : null;
       if (data != null) {
          p.gaveAt = now;
          JsonObject o = body("pic");
@@ -650,41 +865,45 @@ public final class Air {
    }
 
    private void onPicture(Person p, String id, String data, long now) {
-      if (!id.isEmpty() && id.equals(p.wanted) && this.known(p) && data.length() <= dev.ossphone.cases.MyPictures.MOST_BYTES * 4 / 3 + 8) {
+      if (!id.isEmpty() && id.equals(p.wanted) && this.seesPictures(p) && data.length() <= dev.ossphone.cases.MyPictures.MOST_BYTES * 4 / 3 + 8) {
          p.wanted = "";
          try {
-            dev.ossphone.cases.MyPictures.take(id, java.util.Base64.getDecoder().decode(data));
+            this.host.takePicture(id, java.util.Base64.getDecoder().decode(data));
          } catch (IllegalArgumentException e) {
             return;
          }
 
          // The next one at once.
-         HeldNow h = this.held.get(p.near.id());
-         Held phone = h == null ? null : h.phone() != null ? h.phone() : h.worn() != null ? h.worn().phone() : null;
-         if (phone != null) {
-            p.wantedAt = 0L;
-            this.look(p, phone.look(), now);
-         }
+         // (Phones before 1.0.0 do not hear who asks sooner than they like to give.)
+         p.wantedAt = this.link(p) != null ? 0L : now - WANT_GAP_MS + GIVE_GAP_MS;
+         this.pictures(now);
       }
    }
 
    /** The phone in that player's hand (their id on this server), or null. Any thread. */
    public Held heldBy(UUID player) {
       HeldNow h = this.held.get(player);
-      return h != null && System.currentTimeMillis() - h.at() < SEEN_MS ? h.phone() : null;
+      return h != null && clock.getAsLong() - h.at() < SEEN_MS ? h.phone() : null;
    }
 
    /** The headphones on that player's head, or null. Any thread. */
    public Worn wornBy(UUID player) {
       HeldNow h = this.held.get(player);
-      return h != null && System.currentTimeMillis() - h.at() < SEEN_MS ? h.worn() : null;
+      return h != null && clock.getAsLong() - h.at() < SEEN_MS ? h.worn() : null;
    }
 
    private void stop() {
-      if (this.myAir != null) {
+      if (this.lines) {
+         this.lines = false;
          this.host.page("pp.airStop");
       }
 
+      this.forget();
+   }
+
+   private void forget() {
+      this.later.clear();
+      this.early.clear();
       this.myAir = null;
       this.myNames = List.of();
       this.online = false;
@@ -738,6 +957,11 @@ public final class Air {
       }
 
       Person p = this.people.get(air);
+      UUID link = p == null ? null : this.link(p);
+      if (link != null && this.host.direct(link, body)) {
+         return;
+      }
+
       int way = p != null && p.way < p.names.size() && p.way < this.myNames.size() ? p.way : 0;
       String from = way == 0 ? this.myAir : this.myNames.get(way);
       String to = way == 0 ? air : p.names.get(way);
@@ -748,10 +972,142 @@ public final class Air {
          JsonObject note = new JsonObject();
          note.addProperty("b", text);
          note.addProperty("s", this.host.identity().signText(signed(from, to, text)));
-         this.host.page("pp.airSay", to, note.toString(), way == 0 ? "" : from);
+         String kind = body.get("k").getAsString();
+         boolean bulk = kind.equals("scr") || kind.equals("pic");
+         for (String piece : pieces(note.toString())) {
+            this.later.add(new Later(from, to, piece, bulk));
+         }
+
+         if (this.later.size() > 80) {
+            this.later.removeIf(Later::bulk);
+         }
+
+         this.sendLater(clock.getAsLong());
       } catch (Exception e) {
          Comms.LOGGER.warn("OSS Phone: could not sign a note", e);
       }
+   }
+
+   /** The friend this is, if there is a link to them. */
+   private UUID link(Person p) {
+      UUID id = p.id;
+      if (id == null) {
+         CommsStore.Contact c = this.host.store().contact(p.near.id());
+         id = c == null || c.key == null ? null : UUID.fromString(c.uuid);
+      }
+
+      return id != null && this.host.linked(id) ? id : null;
+   }
+
+   /** May they be sent a note now, and {@code spare} more after it? */
+   private boolean room(Person p, int spare, long now) {
+      if (this.link(p) != null) {
+         return true;
+      }
+
+      String from = this.myNames.get(p.way < this.myNames.size() ? p.way : 0);
+      return this.went(from, now) + this.later.stream().filter(l -> l.from().equals(from)).count() + spare < MOST_NOTES;
+   }
+
+   private int went(String from, long now) {
+      java.util.ArrayDeque<Long> w = this.went.get(from);
+      while (w != null && !w.isEmpty() && now - w.peek() >= NOTES_MS) {
+         w.poll();
+      }
+
+      return w == null ? 0 : w.size();
+   }
+
+   /** In their order, but pictures leave room for the rest. */
+   private void sendLater(long now) {
+      if (this.myAir == null) {
+         return;
+      }
+
+      java.util.Set<String> full = new java.util.HashSet<>();
+      for (java.util.Iterator<Later> i = this.later.iterator(); i.hasNext();) {
+         Later l = i.next();
+         if (full.contains(l.from() + l.bulk()) || this.went(l.from(), now) >= MOST_NOTES - (l.bulk() ? SPARE : 0)) {
+            full.add(l.from() + l.bulk());
+            continue;
+         }
+
+         i.remove();
+         this.went.computeIfAbsent(l.from(), k -> new java.util.ArrayDeque<>()).add(now);
+         this.host.page("pp.airSay", l.to(), l.note(), l.from().equals(this.myAir) ? "" : l.from());
+      }
+
+      this.went.values().removeIf(java.util.ArrayDeque::isEmpty);
+   }
+
+   /** How long a note is on its way: as a text within a text. */
+   static int weight(String note) {
+      return new com.google.gson.JsonPrimitive(note).toString().getBytes(StandardCharsets.UTF_8).length;
+   }
+
+   /** A note as the network takes it: whole, or in several pieces. Phones before 1.0.0 only know whole ones. */
+   static List<String> pieces(String note) {
+      if (weight(note) <= LONGEST_NOTE) {
+         return List.of(note);
+      }
+
+      List<String> texts = new ArrayList<>();
+      String id = Identity.nonce().substring(0, 12);
+      for (int at = 0; at < note.length();) {
+         int n = Math.min(LONGEST_NOTE - 100, note.length() - at);
+         while (weight(piece(id, 0, 10, note.substring(at, at + n))) > LONGEST_NOTE) {
+            n = n * 9 / 10;
+         }
+
+         if (at + n < note.length() && Character.isHighSurrogate(note.charAt(at + n - 1))) {
+            n--;
+         }
+
+         texts.add(note.substring(at, at + n));
+         at += n;
+      }
+
+      List<String> out = new ArrayList<>();
+      for (int i = 0; i < texts.size(); i++) {
+         out.add(piece(id, i, texts.size(), texts.get(i)));
+      }
+
+      return out;
+   }
+
+   private static String piece(String id, int i, int of, String text) {
+      JsonObject o = new JsonObject();
+      o.addProperty("p", id);
+      o.addProperty("i", i);
+      o.addProperty("of", of);
+      o.addProperty("d", text);
+      return o.toString();
+   }
+
+   /** @return the whole note once its last piece is here, else null */
+   private static String whole(Person p, JsonObject o) {
+      int i = o.get("i").getAsInt();
+      int of = o.get("of").getAsInt();
+      String id = text(o, "p");
+      if (of < 2 || of > MOST_PIECES || i < 0 || i >= of || id.isEmpty()) {
+         return null;
+      }
+
+      if (!id.equals(p.pieceOf) || p.pieces == null || p.pieces.length != of) {
+         p.pieceOf = id;
+         p.pieces = new String[of];
+      }
+
+      p.pieces[i] = text(o, "d");
+      for (String s : p.pieces) {
+         if (s == null) {
+            return null;
+         }
+      }
+
+      String all = String.join("", p.pieces);
+      p.pieces = null;
+      return all;
    }
 
    private static JsonObject body(String kind) {
@@ -788,7 +1144,18 @@ public final class Air {
       switch (s) {
          case "on" -> {
             synchronized (this) {
-               this.online = o.get("id").getAsString().equals(this.myAir);
+               boolean on = o.get("id").getAsString().equals(this.myAir);
+               if (on && !this.online) {
+                  // What was said while the line went down may be lost, and nobody could be found without one.
+                  for (Person p : this.people.values()) {
+                     p.unsure |= p.told != null;
+                     p.toldAt = 0L;
+                     p.nobodies = 0;
+                     p.here = false;
+                  }
+               }
+
+               this.online = on;
             }
 
             this.host.changed();
@@ -810,6 +1177,18 @@ public final class Air {
             }
          }
          case "moved" -> this.onMoved(o.get("xid").getAsString(), o.get("ok").getAsBoolean(), o.get("why").getAsString());
+         case "late" -> {
+            // Our own line was not there, or too busy: that says nothing about them.
+            synchronized (this) {
+               Person p = this.person(o.has("from") ? o.get("from").getAsString() : "");
+               if (p != null) {
+                  p.unsure |= p.told != null;
+                  p.here = false;
+                  p.nobodyAt = clock.getAsLong();
+                  p.nobodies = Math.min(3, p.nobodies + 1);
+               }
+            }
+         }
          case "nobody" -> {
             // They don't have the phone, or keep it hidden. The next greeting asks again.
             synchronized (this) {
@@ -819,10 +1198,21 @@ public final class Air {
                   return;
                }
 
+               p.unsure = false;
+               if (clock.getAsLong() - p.heardAt < HEARD_MS) {
+                  // Their line is down for a moment. It is still the right name.
+                  p.told = null;
+                  p.here = false;
+                  p.nobodyAt = clock.getAsLong();
+                  p.nobodies = 1;
+                  return;
+               }
+
                p.way = (p.way + 1) % p.names.size();
                if (++p.tried < p.names.size()) {
                   // Perhaps by another of their names.
                   p.told = null;
+                  p.here = false;
                   p.greetedAt = 0L;
                   p.lookAt = Math.min(p.lookAt, 1L);
                } else {
@@ -832,7 +1222,7 @@ public final class Air {
                      Comms.LOGGER.info("OSS Phone Air: {} can't be found by any of {} ways (no OSS Phone, Air off, or an older version)", p.near.name(), p.names.size());
                   }
 
-                  p.nobodyAt = System.currentTimeMillis();
+                  p.nobodyAt = clock.getAsLong();
                   p.nobodies++;
                   p.told = null;
                }
@@ -851,43 +1241,120 @@ public final class Air {
    private synchronized void onNote(String from, String note) {
       Person p = this.person(from);
       int way = p == null ? 0 : p.names.indexOf(from);
-      long now = System.currentTimeMillis();
-      if (p == null || this.myAir == null || way < 0 || way >= this.myNames.size()) {
-         // Not somebody we can see within range.
-         return;
+      long now = clock.getAsLong();
+      if (p == null && this.myAir != null) {
+         // Not somebody we can see within range. They may see us a moment before we see them.
+         this.keepEarly(new Early(from, note, null, null, null, now));
       }
 
-      if (now - p.minute > 60_000L) {
-         p.minute = now;
-         p.notes = 0;
-      }
-
-      // Of somebody whose screen we asked for there are more.
-      if (++p.notes > (p.lookAt != 0L ? 300 : 60)) {
+      if (p == null || this.myAir == null || way < 0 || way >= this.myNames.size() || this.tooMany(p, now)) {
          return;
       }
 
       JsonObject b;
       try {
          JsonObject outer = JsonParser.parseString(note).getAsJsonObject();
+         if (outer.has("p")) {
+            String all = whole(p, outer);
+            if (all == null) {
+               return;
+            }
+
+            outer = JsonParser.parseString(all).getAsJsonObject();
+         }
+
          String text = outer.get("b").getAsString();
          b = JsonParser.parseString(text).getAsJsonObject();
          if (!Identity.verifyText(b.get("key").getAsString(), outer.get("s").getAsString(), signed(from, this.myNames.get(way), text))) {
             return;
          }
 
-         p.nobodies = 0;
-         p.tried = 0;
          p.way = way;
-         if (!p.met) {
-            p.met = true;
-            Comms.LOGGER.info("OSS Phone Air: found {} by way {} of {}", p.near.name(), way + 1, p.names.size());
-         }
-
+         this.heard(p, "by way " + (way + 1) + " of " + p.names.size(), now);
          this.handle(p, b, b.get("k").getAsString(), now);
       } catch (RuntimeException e) {
          Comms.LOGGER.debug("OSS Phone: bad note from {}", from, e);
       }
+   }
+
+   /** A note that came by the link to a friend, which showed who they are. */
+   public synchronized void onDirect(UUID friend, String key, JsonObject b) {
+      long now = clock.getAsLong();
+      Person p = this.people.values().stream().filter(o -> friend.equals(o.id) || friend.equals(o.near.id()) || this.isContact(o, friend)).findFirst().orElse(null);
+      if (p == null) {
+         this.keepEarly(new Early(null, null, friend, key, b, now));
+         return;
+      }
+
+      if (this.tooMany(p, now)) {
+         return;
+      }
+
+      try {
+         b.addProperty("id", friend.toString());
+         b.addProperty("key", key);
+         this.heard(p, "by the link to a friend", now);
+         this.handle(p, b, b.get("k").getAsString(), now);
+      } catch (RuntimeException e) {
+         Comms.LOGGER.debug("OSS Phone: bad note from {}", friend, e);
+      }
+   }
+
+   private boolean isContact(Person p, UUID friend) {
+      CommsStore.Contact c = this.host.store().contact(p.near.id());
+      return c != null && c.uuid.equals(friend.toString());
+   }
+
+   private void heard(Person p, String how, long now) {
+      p.nobodies = 0;
+      p.tried = 0;
+      p.heardAt = now;
+      p.missed = false;
+      this.phones.add(p.near.id());
+      if (!p.met) {
+         p.met = true;
+         Comms.LOGGER.info("OSS Phone Air: found {} {}", p.near.name(), how);
+      }
+   }
+
+   private void keepEarly(Early e) {
+      if (this.early.size() < 40) {
+         this.early.add(e);
+      }
+   }
+
+   private void readEarly(long now) {
+      if (this.early.isEmpty()) {
+         return;
+      }
+
+      List<Early> all = List.copyOf(this.early);
+      this.early.clear();
+      for (Early e : all) {
+         // Whoever is still not there is put back, with the old time.
+         int before = this.early.size();
+         if (now - e.at() < EARLY_MS) {
+            if (e.body() != null) {
+               this.onDirect(e.friend(), e.key(), e.body());
+            } else {
+               this.onNote(e.from(), e.note());
+            }
+         }
+
+         if (this.early.size() > before) {
+            this.early.set(before, e);
+         }
+      }
+   }
+
+   private boolean tooMany(Person p, long now) {
+      if (now - p.minute > 60_000L) {
+         p.minute = now;
+         p.notes = 0;
+      }
+
+      // Of somebody whose screen we asked for there are more.
+      return ++p.notes > (p.lookAt != 0L ? 300 : 60);
    }
 
    private static String text(JsonObject b, String name) {
@@ -914,9 +1381,20 @@ public final class Air {
                p.seenAt = now;
             }
          }
+         case "here" -> {
+            if (this.meet(p, b, now)) {
+               this.onSince(p, b);
+            }
+
+            return;
+         }
          case "hold" -> {
             if (this.meet(p, b, now)) {
+               this.onSince(p, b);
                this.onHold(p, b, now);
+            } else if (!p.refused) {
+               p.refused = true;
+               Comms.LOGGER.info("OSS Phone Air: {}'s phone is not shown: it belongs to another account or key than the player standing there", p.near.name());
             }
 
             // Nothing on the phone's own screen shows this.
@@ -1281,7 +1759,7 @@ public final class Air {
 
    /** Phones near now: friends first, then by name (not by distance: that would be a radar). */
    public synchronized List<Seen> seen() {
-      long now = System.currentTimeMillis();
+      long now = clock.getAsLong();
       List<Seen> out = new ArrayList<>();
       for (Person p : this.people.values()) {
          if (p.key != null && now - p.seenAt < SEEN_MS) {
@@ -1301,7 +1779,9 @@ public final class Air {
 
    /** Newest first. */
    public synchronized List<Move> moves() {
-      return new ArrayList<>(this.moves).reversed();
+      List<Move> all = new ArrayList<>(this.moves);
+      java.util.Collections.reverse(all);
+      return all;
    }
 
    public synchronized boolean online() {

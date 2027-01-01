@@ -106,6 +106,14 @@ public final class AirApp implements PhoneApp {
       this.header(g, os, air, mode);
       if (mode == Air.Mode.OFF) {
          this.empty(g, os, "Air is off", "Nobody can find you, and you can't find them.", "Turn on", () -> air.setMode(Air.Mode.OPEN));
+      } else if (dev.ossphone.comms.Comms.get().lacksBrowser()) {
+         dev.ossphone.comms.Comms c = dev.ossphone.comms.Comms.get();
+         float comes = c.browserComes();
+         if (comes >= 0.0F) {
+            this.empty(g, os, "Downloading Chrome", Math.round(comes * 100.0F) + "%", null, null);
+         } else {
+            this.empty(g, os, "No browser found", "Seeing each other's phones needs Chrome or Edge.", "Download Chrome", c::getBrowser);
+         }
       } else if (seen.isEmpty()) {
          if (!air.online() && air.around() > 0) {
             this.empty(g, os, "Connecting…", "Air needs the internet to say hello.", null, null);
@@ -547,7 +555,7 @@ public final class AirApp implements PhoneApp {
       }
 
       // The oldest first; new ones wait their turn.
-      Air.Move m = air.moves().reversed().stream().filter(o -> !o.out && o.stage == Air.Stage.OFFERED).findFirst().orElse(null);
+      Air.Move m = air.moves().stream().filter(o -> !o.out && o.stage == Air.Stage.OFFERED).reduce((newer, older) -> older).orElse(null);
       if (m != null) {
          float y = this.question(g, os, m.name, Lang.f("would like to share {}", Lang.t(m.kind.words)), 330.0F);
          // What a stranger wrote stays unread until it is accepted.

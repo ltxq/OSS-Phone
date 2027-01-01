@@ -14,6 +14,7 @@ import java.util.Map;
  */
 public final class Chart {
    private static final int MOST_NOTES = 60_000;
+   private static final int MOST_PULSES = 20_000;
    private static final double LONGEST = 3.0 * 3600.0 * 1000.0;
 
    /** {@code end} equals {@code at} for a tap, else the key is held until then. In milliseconds. */
@@ -44,12 +45,26 @@ public final class Chart {
    public double strict = 5.0;
    public double bpm;
    public List<Note> notes = List.of();
+   private List<Beat> beats = List.of();
+   /** When the last note ends; below 0 until somebody asks. */
+   private double length = -1.0;
 
    private Chart() {
    }
 
+   static Chart empty(int lanes) {
+      Chart c = new Chart();
+      c.lanes = lanes;
+      return c;
+   }
+
    public double length() {
-      return this.notes.isEmpty() ? 0.0 : this.notes.stream().mapToDouble(Note::end).max().orElse(0.0);
+      // Asked at every picture, and a song can have thousands of notes, which stay as they are once it is read.
+      if (this.length < 0.0) {
+         this.length = Math.max(0.0, this.notes.stream().mapToDouble(Note::end).max().orElse(0.0));
+      }
+
+      return this.length;
    }
 
    /** Notes in a second, over the thickest eight seconds: how hard it is, roughly. */
@@ -67,7 +82,54 @@ public final class Chart {
       return most;
    }
 
+   /** The same song with other notes. */
+   Chart with(List<Note> notes, int lanes, double strict) {
+      Chart c = new Chart();
+      c.title = this.title;
+      c.artist = this.artist;
+      c.mapper = this.mapper;
+      c.find = this.find;
+      c.version = this.version;
+      c.set = this.set;
+      c.audio = this.audio;
+      c.picture = this.picture;
+      c.preview = this.preview;
+      c.dealt = this.dealt;
+      c.bpm = this.bpm;
+      c.beats = this.beats;
+      c.lanes = lanes;
+      c.strict = strict;
+      c.notes = sorted(notes);
+      return c;
+   }
+
+   private static List<Note> sorted(List<Note> notes) {
+      List<Note> out = new ArrayList<>(notes);
+      out.sort(Comparator.comparingDouble(Note::at).thenComparingInt(Note::lane));
+      return Collections.unmodifiableList(out);
+   }
+
+   /** When the song's beats are, until a little after its last note. */
+   public double[] pulses() {
+      List<Beat> own = this.beats.stream().filter(b -> b.length >= 100.0).toList();
+      double last = this.length() + 2000.0;
+      List<Double> out = new ArrayList<>();
+      for (int i = 0; i < own.size(); i++) {
+         double until = i + 1 < own.size() ? Math.min(last, own.get(i + 1).at - 1.0) : last;
+         for (double t = own.get(i).at; t < until && out.size() < MOST_PULSES; t += own.get(i).length) {
+            out.add(t);
+         }
+      }
+
+      return out.stream().mapToDouble(Double::doubleValue).toArray();
+   }
+
    public static Chart read(String text) throws IOException {
+      return read(text, 4);
+   }
+
+   /** @param deal to how many lanes a song that was not made for them is dealt out */
+   public static Chart read(String text, int deal) throws IOException {
       if (!text.stripLeading().replace("\uFEFF", "").stripLeading().startsWith("osu file format")) {
          throw new IOException("Not a map");
       }
@@ -128,9 +190,10 @@ public final class Chart {
       c.strict = Math.max(0.0, Math.min(10.0, number(keys.get("OverallDifficulty"), 5.0)));
       int mode = (int)number(keys.get("Mode"), 0.0);
       c.dealt = mode != 3;
-      c.lanes = c.dealt ? 4 : Math.max(1, Math.min(9, (int)Math.round(number(keys.get("CircleSize"), 4.0))));
+      c.lanes = c.dealt ? Math.max(1, Math.min(9, deal)) : Math.max(1, Math.min(9, (int)Math.round(number(keys.get("CircleSize"), 4.0))));
       beats.sort(Comparator.comparingDouble(Beat::at));
       c.bpm = beats.stream().filter(b -> b.length > 0.0).findFirst().map(b -> 60000.0 / b.length).orElse(0.0);
+      c.beats = List.copyOf(beats);
       c.notes = c.notes(objects, beats, mode, Math.max(0.1, number(keys.get("SliderMultiplier"), 1.4)));
       return c;
    }
@@ -214,7 +277,7 @@ public final class Chart {
             int sound = p.length > 4 ? (int)number(p[4], 0.0) : 0;
             boolean rim = (sound & 10) != 0;
             other = !other;
-            lane = rim ? other ? 0 : 3 : other ? 1 : 2;
+            lane = rim ? other ? 0 : this.lanes - 1 : other ? (this.lanes - 1) / 2 : this.lanes / 2;
          }
 
          if (this.dealt) {
@@ -233,7 +296,6 @@ public final class Chart {
          out.add(new Note(lane, at, end));
       }
 
-      out.sort(Comparator.comparingDouble(Note::at).thenComparingInt(Note::lane));
-      return Collections.unmodifiableList(out);
+      return sorted(out);
    }
 }

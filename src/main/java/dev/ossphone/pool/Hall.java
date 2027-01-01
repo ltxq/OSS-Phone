@@ -197,6 +197,11 @@ public final class Hall {
       }
 
       this.still = (t > LENGTH || t < 0) && p == Math.floor(p) && Math.abs(this.now.far - v.far) + Math.abs(this.now.x - v.x) + Math.abs(this.now.y - v.y) + Math.abs(this.now.up - v.up) < 0.02;
+      if (this.still) {
+         // Exactly there: the last hair's breadth would else go on for ever.
+         this.now = v;
+      }
+
       Scene[] scenes = new Scene[n];
       double shake = 0;
       for (int i = 0; i < n; i++) {
@@ -213,12 +218,25 @@ public final class Hall {
       }
 
       Eye eye = new Eye(w);
-      this.room(g, up, eye, scenes, hump);
-      this.lamps(g, eye);
-      for (int i = 0; i < n; i++) {
-         if (scenes[i] != null) {
-            this.things(g, eye, scenes[i], i);
+      int stands = this.still ? at * 2 + (t < 0 ? 1 : 0) : -1;
+      double s = Math.sqrt(Math.abs(up.getDeterminant()));
+      // Once it stands nothing moves any more: then the picture with all that is in it is kept.
+      if (stands < 0 || stands != this.stood || this.picture == null || this.picture.getWidth() != (int)Math.round(512 * s)) {
+         this.room(s, eye, scenes, hump);
+         this.stood = stands;
+         if (stands >= 0) {
+            Graphics2D in = this.picture.createGraphics();
+            in.setRenderingHints(g.getRenderingHints());
+            in.translate(-Math.round(up.getTranslateX()), -Math.round(up.getTranslateY()));
+            in.transform(g.getTransform());
+            this.furnish(in, eye, scenes);
+            in.dispose();
          }
+      }
+
+      this.put(g, up);
+      if (stands < 0) {
+         this.furnish(g, eye, scenes);
       }
 
       if (hump < 0.3) {
@@ -235,8 +253,17 @@ public final class Hall {
    /** The picture while the camera moves, before it is made bigger. */
    private int[] rough;
 
-   private void room(Graphics2D g, AffineTransform up, Eye eye, Scene[] scenes, double flight) {
-      double s = Math.sqrt(Math.abs(up.getDeterminant()));
+   /** What stands and lies in the room. */
+   private void furnish(Graphics2D g, Eye eye, Scene[] scenes) {
+      this.lamps(g, eye);
+      for (int i = 0; i < scenes.length; i++) {
+         if (scenes[i] != null) {
+            this.things(g, eye, scenes[i], i);
+         }
+      }
+   }
+
+   private void room(double s, Eye eye, Scene[] scenes, double flight) {
       // While it moves half as fine is enough; it gets sharp when the camera stands.
       double q = this.still ? s : Math.min(0.5, s);
       int w = (int)Math.round(512 * q);
@@ -260,20 +287,9 @@ public final class Hall {
       }
 
       int[] px = w == fw ? all : this.rough;
-      // Where the balls' shadows lie: middle, one over the width squared, how dark.
-      double[][] shadows = new double[tables][];
+      Shadows[] shadows = new Shadows[tables];
       for (int i = 0; i < tables; i++) {
-         List<Lying> balls = scenes[i] == null ? List.of() : scenes[i].balls;
-         shadows[i] = new double[balls.size() * 4];
-         for (int e = 0; e < balls.size(); e++) {
-            Lying l = balls.get(e);
-            double high = Math.max(0, l.z - 1);
-            double wide = 1.45 + high * 0.25;
-            shadows[i][e * 4] = l.x + 0.35 + high * 0.3;
-            shadows[i][e * 4 + 1] = l.y - 0.2 - high * 0.1;
-            shadows[i][e * 4 + 2] = 1 / (wide * wide);
-            shadows[i][e * 4 + 3] = 0.78 / (1 + high * 0.5);
-         }
+         shadows[i] = new Shadows(scenes[i] == null ? List.of() : scenes[i].balls);
       }
 
       double[] c = eye.c;
@@ -299,12 +315,17 @@ public final class Hall {
       if (px != all) {
          wider(px, w, h, all, fw, fh);
       }
+   }
 
-      AffineTransform at = g.getTransform();
+   private void put(Graphics2D g, AffineTransform up) {
+      AffineTransform was = g.getTransform();
       g.setTransform(AffineTransform.getTranslateInstance(Math.round(up.getTranslateX()), Math.round(up.getTranslateY())));
       g.drawImage(this.picture, 0, 0, null);
-      g.setTransform(at);
+      g.setTransform(was);
    }
+
+   /** What {@link #picture} shows at rest: twice the table, and one more before its balls begin to roll; or -1. */
+   private int stood = -1;
 
    /** Makes a picture bigger, smoothly; Java's own way takes several times as long. */
    private static void wider(int[] px, int w, int h, int[] to, int fw, int fh) {
@@ -349,8 +370,58 @@ public final class Hall {
       out[2] = b;
    }
 
+   /** The balls' shadows on one table. For every dot of the cloth only the balls close to it are asked. */
+   private static final class Shadows {
+      private static final int CELLS = 24;
+      /** Of each: middle, one over the width squared, how dark. */
+      private final double[] of;
+      /** One bit for each ball whose shadow reaches into this part of the table. */
+      private final long[] near = new long[CELLS * CELLS];
+
+      Shadows(List<Lying> balls) {
+         int n = Math.min(64, balls.size());
+         this.of = new double[n * 4];
+         for (int i = 0; i < n; i++) {
+            Lying l = balls.get(i);
+            double high = Math.max(0, l.z - 1);
+            double wide = 1.45 + high * 0.25;
+            double x = l.x + 0.35 + high * 0.3;
+            double y = l.y - 0.2 - high * 0.1;
+            this.of[i * 4] = x;
+            this.of[i * 4 + 1] = y;
+            this.of[i * 4 + 2] = 1 / (wide * wide);
+            this.of[i * 4 + 3] = 0.78 / (1 + high * 0.5);
+            for (int b = cell(y - wide, H); b <= cell(y + wide, H); b++) {
+               for (int a = cell(x - wide, W); a <= cell(x + wide, W); a++) {
+                  this.near[b * CELLS + a] |= 1L << i;
+               }
+            }
+         }
+      }
+
+      private static int cell(double at, double half) {
+         return (int)Math.max(0, Math.min(CELLS - 1, (at + half) / (2 * half) * CELLS));
+      }
+
+      /** How much of the light is left there. */
+      double left(double x, double y) {
+         double dark = 1;
+         for (long m = this.near[cell(y, H) * CELLS + cell(x, W)]; m != 0; m &= m - 1) {
+            int e = Long.numberOfTrailingZeros(m) * 4;
+            double ex = x - this.of[e];
+            double ey = y - this.of[e + 1];
+            double d = (ex * ex + ey * ey) * this.of[e + 2];
+            if (d < 1) {
+               dark *= 1 - this.of[e + 3] * (1 - d) * (1 - d * 0.4);
+            }
+         }
+
+         return dark;
+      }
+   }
+
    /** What a ray meets, and how bright that is. */
-   private static void shine(double[] o, double dx, double dy, double dz, double[][][] cloth, Scene[] scenes, double[][] shadows, double[] out) {
+   private static void shine(double[] o, double dx, double dy, double dz, double[][][] cloth, Scene[] scenes, Shadows[] shadows, double[] out) {
       if (dz > -0.004) {
          set(out, 9, 8, 11);
          return;
@@ -433,17 +504,7 @@ public final class Hall {
          double b = (from[2] + (to[2] - from[2]) * p) * k;
          Scene s = scenes[i];
          if (s != null) {
-            double dark = 1;
-            double[] l = shadows[i];
-            for (int e = 0; e < l.length; e += 4) {
-               double ex = x - l[e];
-               double ey = y - l[e + 1];
-               double d = (ex * ex + ey * ey) * l[e + 2];
-               if (d < 1) {
-                  dark *= 1 - l[e + 3] * (1 - d) * (1 - d * 0.4);
-               }
-            }
-
+            double dark = shadows[i].left(x, y);
             r *= dark;
             gr *= dark;
             b *= dark;

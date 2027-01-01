@@ -38,6 +38,8 @@ public final class Glimpse {
    /** Bytes of a picture that fit into one note. */
    static final int PART = 6800;
    static final int MOST_PARTS = 4;
+   /** For those without a link of their own, whose notes have to be small and few. */
+   static final int LEAN = 2200;
    private static final int SHARP_W = 384;
    private static final int SHARP_H = 819;
    private static final int QUICK_W = 216;
@@ -50,13 +52,15 @@ public final class Glimpse {
    }
 
    /** A finished picture that others get; {@code number} grows. */
-   record Shot(long number, byte[] jpeg) {
-      int parts() {
-         return (this.jpeg.length + PART - 1) / PART;
+   record Shot(long number, byte[] jpeg, byte[] lean) {
+      int parts(boolean link) {
+         return link ? (this.jpeg.length + PART - 1) / PART : (this.lean.length + LEAN - 1) / LEAN;
       }
 
-      byte[] part(int i) {
-         return Arrays.copyOfRange(this.jpeg, i * PART, Math.min(this.jpeg.length, (i + 1) * PART));
+      byte[] part(int i, boolean link) {
+         byte[] all = link ? this.jpeg : this.lean;
+         int n = link ? PART : LEAN;
+         return Arrays.copyOfRange(all, i * n, Math.min(all.length, (i + 1) * n));
       }
    }
 
@@ -115,11 +119,13 @@ public final class Glimpse {
          this.changedAt = this.tookAt;
          Thread.ofVirtual().start(() -> {
             BufferedImage small = scaled(from, SHARP_W, SHARP_H);
-            byte[] all = jpeg(scaled(small, QUICK_W, QUICK_H), PART);
+            BufferedImage less = scaled(small, QUICK_W, QUICK_H);
+            byte[] all = jpeg(less, PART);
+            byte[] lean = jpeg(less, LEAN * 2);
             synchronized (this) {
                if (then == this.time) {
                   this.now = small;
-                  this.quick = new Shot(++this.number, all);
+                  this.quick = new Shot(++this.number, all, lean);
                }
             }
          });
@@ -132,9 +138,10 @@ public final class Glimpse {
             this.sharpOf = of;
             Thread.ofVirtual().start(() -> {
                byte[] all = jpeg(of, PART * MOST_PARTS);
+               byte[] lean = jpeg(of, LEAN * MOST_PARTS);
                synchronized (this) {
                   if (this.now == of) {
-                     this.sharp = new Shot(++this.number, all);
+                     this.sharp = new Shot(++this.number, all, lean);
                   }
                }
             });

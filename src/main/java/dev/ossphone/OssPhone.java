@@ -13,7 +13,6 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,11 +31,23 @@ public final class OssPhone implements ClientModInitializer {
    public static KeyMapping replyKey;
    public static KeyMapping zoomKey;
    public static KeyMapping rotateKey;
-   public static final GameDevice DEVICE = new GameDevice();
+   private static GameDevice device;
+
+   /** What the phone knows of the game. From the start of the game on. */
+   public static GameDevice device() {
+      return device;
+   }
 
    @Override
    public void onInitializeClient() {
+      // Before anything of the phone is read: whoever makes the phone reads its settings, and would save them over these.
       OldNames.move();
+      Backup.here().apply();
+      device = new GameDevice();
+      java.nio.file.Path game = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir();
+      Troubles.get().open(game.resolve("ossphone").resolve("troubles.json"), game.resolve("crash-reports"));
+      TroubleTap.listen();
+      Runtime.getRuntime().addShutdownHook(new Thread(Troubles.get()::save, "ossphone-troubles-shutdown"));
       Keys.BACKSPACE = InputConstants.KEY_BACKSPACE;
       Keys.ENTER = InputConstants.KEY_RETURN;
       Keys.F1 = InputConstants.KEY_F1;
@@ -62,7 +73,8 @@ public final class OssPhone implements ClientModInitializer {
       answerKey = Mc.key("key.ossphone.answer", InputConstants.UNKNOWN.getValue());
       hangUpKey = Mc.key("key.ossphone.hangup", InputConstants.KEY_H);
       replyKey = Mc.key("key.ossphone.reply", InputConstants.KEY_RETURN);
-      Device.set(DEVICE);
+      Device.set(device);
+      OssConfig.get().meet();
       dev.ossphone.os.icons.AppIcons.warm();
       ClientTickEvents.END_CLIENT_TICK.register(OssPhone::tick);
       dev.ossphone.game.ServerWire.register(b -> dev.ossphone.comms.Comms.get().fromServer(b), () -> dev.ossphone.comms.Comms.get().joinedServer());
@@ -70,7 +82,7 @@ public final class OssPhone implements ClientModInitializer {
       Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.youtube.MeTube.get().shutdown(), "ossphone-metube-shutdown"));
       Runtime.getRuntime().addShutdownHook(new Thread(() -> dev.ossphone.music.MusicPlayer.get().close(), "ossphone-music-shutdown"));
       Runtime.getRuntime().addShutdownHook(new Thread(dev.ossphone.web.PageKeeper::closeAll, "ossphone-pages-shutdown"));
-      Runtime.getRuntime().addShutdownHook(new Thread(DEVICE::closeMap, "ossphone-maps-shutdown"));
+      Runtime.getRuntime().addShutdownHook(new Thread(device::closeMap, "ossphone-maps-shutdown"));
       LOGGER.info("OSS Phone ready");
    }
 
@@ -111,7 +123,7 @@ public final class OssPhone implements ClientModInitializer {
    private static void tick(Minecraft mc) {
       hangUpKeyOnce(mc);
       dev.ossphone.os.Lang.follow(OssConfig.get().language(), mc.options.languageCode);
-      DEVICE.tick(mc);
+      device.tick(mc);
       // Also while the phone is away: its Chrome closes after a rest.
       dev.ossphone.translate.ChromeTranslator.get().tick();
       dev.ossphone.headphones.Headphones.tick(mc);

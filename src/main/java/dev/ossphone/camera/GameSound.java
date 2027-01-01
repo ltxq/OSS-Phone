@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SoundInstance;
+//? if >=1.21 {
 import net.minecraft.client.sounds.JOrbisAudioStream;
+//?}
 import net.minecraft.client.sounds.SoundEventListener;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.Identifier;
@@ -69,9 +71,12 @@ final class GameSound implements SoundEventListener {
    @Override
    //? if >=26.4 {
    /*public void onPlaySound(SoundInstance what, WeighedSoundEvents events, float range, boolean loaded) {
-   *///?} else {
+   *///?} elif >=1.21 {
    public void onPlaySound(SoundInstance what, WeighedSoundEvents events, float range) {
-   //?}
+   //?} else {
+   /*public void onPlaySound(SoundInstance what, WeighedSoundEvents events) {
+      float range = Math.max(what.getVolume(), 1.0F) * what.getSound().getAttenuationDistance();
+   *///?}
       // The phone's own clicks are not part of the scene.
       //? if >=1.21.6 {
       if (this.all.size() >= MOST || what.getSource() == SoundSource.UI || what.getSource() == SoundSource.MASTER) {
@@ -123,7 +128,11 @@ final class GameSound implements SoundEventListener {
          return new float[]{v, v};
       }
 
+      //? if >=1.21 {
       var ear = mc.getSoundManager().getListenerTransform();
+      //?} else {
+      /*Ear ear = new Ear(mc.gameRenderer.getMainCamera().getPosition(), new Vec3(mc.gameRenderer.getMainCamera().getLeftVector().negate(new org.joml.Vector3f())));
+      *///?}
       Vec3 way = s.isRelative() ? new Vec3(s.getX(), s.getY(), s.getZ()) : new Vec3(s.getX(), s.getY(), s.getZ()).subtract(ear.position());
       double d = way.length();
       v *= (float)Math.max(0.0, 1.0 - d / p.range);
@@ -136,15 +145,38 @@ final class GameSound implements SoundEventListener {
       return new float[]{v * (float)Math.sqrt(0.5 + 0.38 * side) * 1.2F, v * (float)Math.sqrt(0.5 - 0.38 * side) * 1.2F};
    }
 
+   //? if <1.21 {
+   /*private record Ear(Vec3 position, Vec3 right) {
+   }
+
+   *///?}
    private record Pcm(float[] left, float[] right, float rate) {
    }
 
    private static Pcm decode(Identifier file, int most) {
+      //? if >=1.21 {
       try (InputStream in = Minecraft.getInstance().getResourceManager().open(file); JOrbisAudioStream ogg = new JOrbisAudioStream(in)) {
+      //?} else {
+      /*try (InputStream in = Minecraft.getInstance().getResourceManager().open(file); com.mojang.blaze3d.audio.OggAudioStream ogg = new com.mojang.blaze3d.audio.OggAudioStream(in)) {
+      *///?}
          boolean stereo = ogg.getFormat().getChannels() == 2;
          it.unimi.dsi.fastutil.floats.FloatArrayList all = new it.unimi.dsi.fastutil.floats.FloatArrayList();
+         //? if >=1.21 {
          while (all.size() < (long)most * (stereo ? 2 : 1) && ogg.readChunk(all::add)) {
          }
+         //?} else {
+         /*while (all.size() < (long)most * (stereo ? 2 : 1)) {
+            java.nio.ByteBuffer some = ogg.read(1 << 16);
+            if (!some.hasRemaining()) {
+               break;
+            }
+
+            java.nio.ShortBuffer s = some.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer();
+            while (s.hasRemaining()) {
+               all.add(s.get() / 32768.0F);
+            }
+         }
+         *///?}
 
          if (!stereo) {
             float[] one = all.toFloatArray();

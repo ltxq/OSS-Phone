@@ -25,8 +25,8 @@ import java.util.zip.ZipOutputStream;
 /** NiaMania's rooms without a network: phones side by side, then the pages, and a song played in a room. Give the picture's path and a language. */
 public final class RoomChecks {
    private static boolean bad;
-   private static long time = 1000L;
-   private static final Queue<Runnable> POST = new ArrayDeque<>();
+   static long time = 1000L;
+   static final Queue<Runnable> POST = new ArrayDeque<>();
    /** Room id to whoever runs it. */
    private static final Map<String, End> OPEN = new HashMap<>();
    private static final Map<String, String> CARDS = new HashMap<>();
@@ -37,7 +37,7 @@ public final class RoomChecks {
       bad |= !ok;
    }
 
-   private static final class End implements Rooms.Line {
+   static final class End implements Rooms.Line {
       final String name;
       final String link = "ossnia1-p-" + ++count;
       final Rooms rooms;
@@ -142,7 +142,7 @@ public final class RoomChecks {
       }
    }
 
-   private static void run(int ms, End... all) {
+   static void run(int ms, End... all) {
       for (int i = 0; i < ms; i += 50) {
          time += 50L;
          for (End e : all) {
@@ -156,10 +156,13 @@ public final class RoomChecks {
    }
 
    private static Rooms.Song song(char c) {
-      return new Rooms.Song(String.valueOf(c).repeat(32), "Song " + c, "Artist & Co", "4K Hard", 4, c == 'a' ? 1234 : 0, 5, "");
+      return new Rooms.Song(String.valueOf(c).repeat(32), "Song " + c, "Artist & Co", "4K Hard", 4, c == 'a' ? 1234 : 0, 5, "", "");
    }
 
    private static void logic() {
+      Rooms.Song with = new Rooms.Song("a".repeat(32), "Song", "", "", 4, 0, 5, "Alice", "DT=1.3,HD,AT,RD=7,XX");
+      Rooms.Song got = Rooms.Song.read(with.write());
+      check("the mods of a song come with it, without playing by itself: " + got.mods(), got.mods().equals("DT=1.3,HD,RD=7"));
       End a = new End("Alice");
       End b = new End("Bob");
       End c = new End("Alice");
@@ -201,16 +204,16 @@ public final class RoomChecks {
       run(100, a, b, c);
       check("and begins for all", a.rooms.goes() && b.rooms.goes());
       for (int i = 0; i < 20; i++) {
-         a.rooms.live(i * 1000, 0.9, i, false);
-         b.rooms.live(i * 2000, 0.95, i, false);
+         a.rooms.live(i * 1000, 0.9, i, false, new Acts(), i);
+         b.rooms.live(i * 2000, 0.95, i, false, new Acts(), i);
          run(100, a, b, c);
       }
 
       check("scores go round", c.rooms.table().get(0).name.equals("Bob") && c.rooms.table().get(0).score >= 24000 && a.rooms.table().get(0).name.equals("Bob"));
-      a.rooms.live(500_000, 0.97, 9, true);
+      a.rooms.live(500_000, 0.97, 9, true, new Acts(), 1.0);
       run(300, a, b, c);
       check("not over before the last one is", a.rooms.now() != null);
-      b.rooms.live(400_000, 0.95, 9, true);
+      b.rooms.live(400_000, 0.95, 9, true, new Acts(), 1.0);
       run(300, a, b, c);
       check("over for all, with the last scores", c.rooms.now() == null && c.rooms.table().stream().map(p -> p.score).toList().equals(List.of(500_000, 400_000)) && c.rooms.songs().size() == 1);
       a.rooms.has(true);
@@ -220,7 +223,7 @@ public final class RoomChecks {
       a.rooms.set();
       run(16_000, a, b, c);
       check("who is not ready in time does not hold it up", a.rooms.goes() && a.rooms.table().stream().filter(p -> p.over).count() == 1);
-      a.rooms.live(1, 1.0, 1, true);
+      a.rooms.live(1, 1.0, 1, true, new Acts(), 1.0);
       run(300, a, b, c);
       check("over again", a.rooms.now() == null);
       a.rooms.out(b.rooms.me());
@@ -297,7 +300,7 @@ public final class RoomChecks {
       return String.valueOf(f.get(app));
    }
 
-   private static byte[] wav(int seconds) {
+   static byte[] wav(int seconds) {
       int n = seconds * 22050;
       java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44 + n * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
       b.put("RIFF".getBytes()).putInt(36 + n * 2).put("WAVEfmt ".getBytes()).putInt(16).putShort((short)1).putShort((short)1).putInt(22050).putInt(44100).putShort((short)2).putShort((short)16);
@@ -382,7 +385,7 @@ public final class RoomChecks {
       tap(360.0F, 400.0F);
       draw(5, me, you);
       check("in with the password", me.rooms.state() == Rooms.State.IN && field("page").equals("ROOM"));
-      you.rooms.add(new Rooms.Song("f".repeat(32), "A Song Only Alex Has", "x", "7K", 7, 5, 100, ""));
+      you.rooms.add(new Rooms.Song("f".repeat(32), "A Song Only Alex Has", "x", "7K", 7, 5, 100, "", ""));
       draw(5, me, you);
       SHOTS.add(draw(3, me, you));
       tap(200.0F, 990.0F);
@@ -436,16 +439,20 @@ public final class RoomChecks {
       }
 
       check("the song is loaded and all begin", you.rooms.goes() && field("page").equals("PLAY"));
+      Rooms.Seat seat = you.rooms.watch(me.rooms.me());
+      int eyes = 0;
       for (int i = 0; i < 1500 && !field("stage").equals("OVER"); i++) {
-         you.rooms.live(Math.min(900_000, i * 1500), 0.98, 4, false);
+         you.rooms.live(Math.min(900_000, i * 1500), 0.98, 4, false, new Acts(), i);
          BufferedImage b = draw(1, me, you);
+         eyes = Math.max(eyes, me.rooms.people().stream().filter(p -> p.id == me.rooms.me()).mapToInt(p -> p.eyes).sum());
          if (SHOTS.size() == 5 && field("stage").equals("RUNS") && i > 200) {
             SHOTS.add(b);
          }
       }
 
-      you.rooms.live(900_000, 0.98, 4, true);
+      you.rooms.live(900_000, 0.98, 4, true, new Acts(), 1.0);
       SHOTS.add(draw(60, me, you));
+      check("who plays is told of those who look on, and can be seen", eyes == 1 && seat != null && seat.latest() > 1000.0);
       check("played to its end in the room", field("stage").equals("OVER") && you.rooms.now() == null && you.rooms.table().size() == 2);
       tap(200.0F, 990.0F);
       SHOTS.add(draw(5, me, you));

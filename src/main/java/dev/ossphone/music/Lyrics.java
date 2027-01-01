@@ -75,11 +75,6 @@ public record Lyrics(List<Line> lines, boolean timed) {
       return plain.isEmpty() ? null : new Lyrics(List.copyOf(plain), false);
    }
 
-   /** The same words without their times. */
-   public Lyrics untimed() {
-      return new Lyrics(this.lines.stream().map(l -> new Line(0.0, l.text)).toList(), false);
-   }
-
    /** The line that is sung then, or -1 before the first one. */
    public int at(double seconds) {
       int i = -1;

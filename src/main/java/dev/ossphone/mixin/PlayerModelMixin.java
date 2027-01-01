@@ -35,7 +35,7 @@ public abstract class PlayerModelMixin {
          return;
       }
 
-      this.ossphone$hold(new AvatarRenderState(player, Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false), yRot, xRot, walks));
+      this.ossphone$hold(new AvatarRenderState(player, dev.ossphone.mc.Mc.part(Minecraft.getInstance(), false), yRot, xRot, walks));
       // What is worn over the skin is not part of the arms and the head yet.
       PlayerModel<?> self = (PlayerModel<?>)(Object)this;
       self.leftSleeve.copyFrom(self.leftArm);

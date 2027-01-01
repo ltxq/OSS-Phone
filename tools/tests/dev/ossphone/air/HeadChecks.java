@@ -53,7 +53,7 @@ public final class HeadChecks {
             case "mode" -> Air.Mode.EVERYONE;
             case "shown" -> this.shown;
             case "looksAt" -> Air.Shown.EVERYONE;
-            case "keep" -> false;
+            case "keep", "linked", "direct", "hasPicture" -> false;
             default -> null;
          }));
       }
@@ -138,6 +138,14 @@ public final class HeadChecks {
          check(kind + ": what is said can be read", w.hear(said, new HeadLook.Place()) && told(w.look).equals(said) && w.look.stiff == 0.35F);
       }
 
+      HeadLook plain = look("over", 0.5F);
+      plain.over.mark = false;
+      Wearer other = new Wearer();
+      String without = told(plain);
+      plain.over.mark = true;
+      String with = told(plain);
+      check("others see whether the logo is there", other.hear(without, new HeadLook.Place()) && !other.look.marked() && other.hear(with, new HeadLook.Place()) && other.look.marked());
+      check("with the logo it is said as phones before 1.0.0 say it", with.split(",").length == 26 && without.equals(with + ",0"));
       boolean none = true;
       for (String s : new String[]{"", "1", "0,0,0,0,none" + ",1".repeat(30), "0,0,0,0,in,1,1,x" + ",1".repeat(30), "9".repeat(900), ",".repeat(50)}) {
          none &= !new Wearer().hear(s, new HeadLook.Place());

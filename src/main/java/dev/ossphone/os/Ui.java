@@ -139,6 +139,41 @@ public final class Ui {
    /** The menus are made for English words; longer ones of another language get smaller letters instead of running over. */
    private static final float SMALLEST = 0.66F;
 
+   public static java.util.List<String> wrap(Graphics2D g, Font f, String text, float max) {
+      java.util.List<String> out = new java.util.ArrayList<>();
+      for (String para : text.split("\n", -1)) {
+         StringBuilder line = new StringBuilder();
+         for (String letter : Emoji.letters(para)) {
+            line.append(letter);
+            if (width(g, f, line.toString()) > max) {
+               int cut = line.lastIndexOf(" ");
+               if (cut <= 0) {
+                  cut = line.length() - letter.length();
+               }
+
+               if (cut > 0) {
+                  out.add(line.substring(0, cut));
+                  line = new StringBuilder(line.substring(cut).stripLeading());
+               }
+            }
+         }
+
+         out.add(line.toString());
+      }
+
+      return out;
+   }
+
+   /** Several lines of one of our own texts, in the player's language; returns where the next would be. */
+   public static float lines(Graphics2D g, Font f, Color c, String text, float x, float y, float max, float step) {
+      for (String line : wrap(g, f, Lang.t(text), max)) {
+         letters(g, f, c, line, x, y);
+         y += step;
+      }
+
+      return y;
+   }
+
    public static Font smaller(Graphics2D g, Font f, String s, float most) {
       float w = wide(g, f, s);
       if (w <= most || most <= 0.0F) {
@@ -273,6 +308,64 @@ public final class Ui {
 
    // ------------------------------------------------------------------ shapes
 
+   private record Fade(int h, int top, int bottom) {
+   }
+
+   private static final int MOST_FADES = 12;
+   private static final java.util.Map<Fade, java.awt.image.BufferedImage> FADES = new java.util.LinkedHashMap<>(16, 0.75F, true) {
+      @Override
+      protected boolean removeEldestEntry(java.util.Map.Entry<Fade, java.awt.image.BufferedImage> e) {
+         return this.size() > MOST_FADES;
+      }
+   };
+
+   /**
+    * From one color at the top to another at the bottom, over the whole width of the screen. Java works a gradient out for
+    * every dot each time; here it is one narrow strip that is kept, laid beside itself.
+    */
+   public static void fade(Graphics2D g, int y, int h, Color top, Color bottom) {
+      java.awt.geom.AffineTransform t = g.getTransform();
+      double k = t.getScaleY();
+      if (t.getShearX() != 0.0 || t.getShearY() != 0.0 || k <= 0.0 || t.getScaleX() <= 0.0) {
+         g.setPaint(new java.awt.GradientPaint(0.0F, y, top, 0.0F, y + h, bottom));
+         g.fillRect(0, y, PhoneOS.W, h);
+         return;
+      }
+
+      int y0 = (int)Math.round(t.getTranslateY() + y * k);
+      int high = (int)Math.round(t.getTranslateY() + (y + h) * k) - y0;
+      int x0 = (int)Math.floor(t.getTranslateX());
+      int x1 = (int)Math.ceil(t.getTranslateX() + PhoneOS.W * t.getScaleX());
+      if (high < 1 || x1 <= x0) {
+         return;
+      }
+
+      java.awt.image.BufferedImage strip;
+      synchronized (FADES) {
+         strip = FADES.computeIfAbsent(new Fade(high, top.getRGB(), bottom.getRGB()), f -> {
+            boolean full = top.getAlpha() == 255 && bottom.getAlpha() == 255;
+            java.awt.image.BufferedImage to = new java.awt.image.BufferedImage(FADE_W, high, full ? java.awt.image.BufferedImage.TYPE_INT_RGB : java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE);
+            Graphics2D own = to.createGraphics();
+            own.setPaint(new java.awt.GradientPaint(0.0F, 0.0F, top, 0.0F, high, bottom));
+            own.fillRect(0, 0, FADE_W, high);
+            own.dispose();
+            return to;
+         });
+      }
+
+      java.awt.Shape clip = g.getClip();
+      g.clipRect(0, y, PhoneOS.W, h);
+      g.setTransform(new java.awt.geom.AffineTransform());
+      for (int x = x0; x < x1; x += FADE_W) {
+         g.drawImage(strip, x, y0, null);
+      }
+
+      g.setTransform(t);
+      g.setClip(clip);
+   }
+
+   private static final int FADE_W = 128;
+
    public static RoundRectangle2D.Float round(float x, float y, float w, float h, float r) {
       // More than half of a side would make the ends pointed instead of round.
       float d = Math.max(0.0F, Math.min(r * 2.0F, Math.min(w, h)));
@@ -400,6 +493,12 @@ public final class Ui {
       String t = Lang.t(label);
       Font f = smaller(g, os.fonts.regular(22.0F), t, r * 1.8F);
       letters(g, f, textColor, t, cx - wide(g, f, t) * 0.5F, cy + 8.0F);
+   }
+
+   /** How long something lasts, or how far it is: 3:07, or 1:02:09. */
+   public static String clock(double seconds) {
+      int s = (int)Math.max(0.0, seconds);
+      return s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
    }
 
    public static Color alpha(Color c, int a) {

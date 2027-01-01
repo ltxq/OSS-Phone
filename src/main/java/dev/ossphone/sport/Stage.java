@@ -12,8 +12,6 @@ public final class Stage extends Wildlife {
       Map.entry("block/smooth_stone", 0x9E9E9E), Map.entry("block/quartz_block_side", 0xEBE5DE), Map.entry("block/iron_block", 0xDCDCDC), Map.entry("environment/clouds", 0xFFFFFF));
    private static final String GRASS = "block/grass_block_top#";
    private static final String LEAVES = "block/oak_leaves#5FA03A";
-   private static final String BIRCH = "block/birch_leaves#80A755";
-   private static final String SPRUCE = "block/spruce_leaves#4C7A4C";
    private static final int SKY = 0x5FA8F2;
    private static final int HAZE = 0xC9E4F7;
    private static final String[] PIN = {"#F4F2EC", "#F4F2EC", "#FFFFFF", "#F4F2EC", "#D8322C", "#FFFFFF", "#FFFFFF"};
@@ -832,13 +830,14 @@ public final class Stage extends Wildlife {
          this.calm();
       }
 
-      switch (m) {
-         case Bowling b -> this.bowling(b);
-         case Archery a -> this.archery(a);
-         case Golf g -> this.golf(g);
-         case Tennis t -> this.tennis(t);
-         default -> {
-         }
+      if (m instanceof Bowling b) {
+         this.bowling(b);
+      } else if (m instanceof Archery a) {
+         this.archery(a);
+      } else if (m instanceof Golf g) {
+         this.golf(g);
+      } else if (m instanceof Tennis t) {
+         this.tennis(t);
       }
 
       this.sparks(dt);

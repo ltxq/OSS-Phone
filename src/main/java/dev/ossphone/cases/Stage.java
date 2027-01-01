@@ -1,6 +1,5 @@
 package dev.ossphone.cases;
 
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,7 +12,6 @@ import java.util.Map;
 public final class Stage {
    /** Tangent of half the angle of view when decorating: narrow, like a photo of a thing. */
    public static final double VIEW = 0.2493;
-   private static final int CASE = 8;
    private static final double UNDER_Z = -3.99;
    private static Shapes.Solid body;
    private static final Map<String, Shapes.Solid> BEADS = new HashMap<>();

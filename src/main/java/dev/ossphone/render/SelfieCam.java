@@ -203,9 +203,18 @@ public final class SelfieCam {
       /^RenderSystem.setProjectionMatrix(view, com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
       ^///?}
       *///?}
+      //? if >=1.21 {
       Matrix4fStack modelView = RenderSystem.getModelViewStack();
+      //?} else {
+      /*PoseStack modelView = RenderSystem.getModelViewStack();
+      *///?}
+      //? if >=1.21 {
       modelView.pushMatrix();
       modelView.identity();
+      //?} else {
+      /*modelView.pushPose();
+      modelView.setIdentity();
+      *///?}
       modelView.scale(1.0F, -1.0F, 1.0F);
       //? if <1.21.2 {
       /*RenderSystem.applyModelViewMatrix();
@@ -262,7 +271,11 @@ public final class SelfieCam {
          mc.renderBuffers().bufferSource().endBatch();
          *///?}
       } finally {
+         //? if >=1.21 {
          modelView.popMatrix();
+         //?} else {
+         /*modelView.popPose();
+         *///?}
          //? if <1.21.2 {
          /*RenderSystem.applyModelViewMatrix();
          *///?}
@@ -296,7 +309,7 @@ public final class SelfieCam {
       float xRot = p.getXRot();
       float xRotO = p.xRotO;
       // Between two ticks, as the game draws everybody else: with the ticks alone every fifth picture would stand still.
-      float part = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+      float part = dev.ossphone.mc.Mc.part(mc, false);
       try {
          float face = 180.0F;
          yaw = net.minecraft.util.Mth.rotLerp(part, bodyO, body);

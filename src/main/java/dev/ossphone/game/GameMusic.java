@@ -1,9 +1,9 @@
 package dev.ossphone.game;
 
+import dev.ossphone.mc.Mc;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -57,7 +57,7 @@ final class GameMusic {
       private float want;
 
       private Song(String name, float volume, SoundSource source) {
-         super(SoundEvent.createVariableRangeEvent(Identifier.parse(name)), source, RandomSource.create());
+         super(SoundEvent.createVariableRangeEvent(Mc.id(name)), source, RandomSource.create());
          this.name = name;
          this.want = volume;
          this.volume = volume;

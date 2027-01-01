@@ -694,10 +694,6 @@ public final class Tennis extends Match {
       return this.games[who];
    }
 
-   public int spent() {
-      return this.points[0] + this.points[1] + this.games[0] + this.games[1];
-   }
-
    /** Where the ball comes down next on the player's side (x, z), or null. */
    public double[] lands() {
       if (this.phase != Phase.RALLY || this.last != 1 || this.bounces > 0) {

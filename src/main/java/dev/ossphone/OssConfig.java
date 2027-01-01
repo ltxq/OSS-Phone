@@ -75,7 +75,18 @@ public final class OssConfig {
    private boolean sharpBackground;
    /** How loud the music of Pool is, 0 to 10. */
    private int poolMusic = 6;
+   private transient int poolMusicBefore = 6;
    private long inboxSeen;
+   /** Does not look for newer versions of the mod. */
+   private boolean noUpdateCheck;
+   /** 1: the phone is new and has not shown its first pages to the end. */
+   private int welcome;
+   /** There was no file. */
+   private transient boolean fresh;
+   /** Says nothing when the phone notes a fault of its own. */
+   private boolean quietFaults;
+   /** The newest version the player was told of. */
+   private String updateTold;
    /** Sports Hub: the best in Bowling, Archery and Golf (0 for none), and matches won in Tennis and Karts. */
    private int[] sportsBest;
    /** The golf lessons that were passed, one bit each. */
@@ -155,7 +166,10 @@ public final class OssConfig {
    }
 
    private static OssConfig load() {
+      // One that cannot be read is no new phone; it is moved away when that is found out.
+      boolean fresh = false;
       try {
+         fresh = !java.nio.file.Files.exists(file());
          OssConfig loaded = SafeFile.read(file(), s -> GSON.fromJson(s, OssConfig.class));
          if (loaded != null) {
             return loaded;
@@ -164,7 +178,33 @@ public final class OssConfig {
          OssPhone.LOGGER.warn("Could not read ossphone.json, using defaults");
       }
 
-      return new OssConfig();
+      OssConfig c = new OssConfig();
+      c.fresh = fresh;
+      return c;
+   }
+
+   /** At the game's start: a phone that was never used shows its first pages. */
+   public synchronized void meet() {
+      if (this.fresh) {
+         this.fresh = false;
+         this.welcome = 1;
+         this.save();
+      }
+   }
+
+   public boolean welcomes() {
+      return this.welcome == 1;
+   }
+
+   public void welcomed() {
+      this.welcome = 0;
+      this.save();
+   }
+
+   /** Once more, asked for in Settings. */
+   public void welcomeAgain() {
+      this.welcome = 1;
+      this.save();
    }
 
    public void save() {
@@ -436,6 +476,35 @@ public final class OssConfig {
       this.save();
    }
 
+   public boolean updateCheck() {
+      return !this.noUpdateCheck;
+   }
+
+   public void setUpdateCheck(boolean on) {
+      this.noUpdateCheck = !on;
+      this.save();
+   }
+
+   public boolean tellsFaults() {
+      return !this.quietFaults;
+   }
+
+   public void setTellsFaults(boolean on) {
+      this.quietFaults = !on;
+      this.save();
+   }
+
+   /** True once for each version. */
+   public synchronized boolean tellOf(String version) {
+      if (version.equals(this.updateTold)) {
+         return false;
+      }
+
+      this.updateTold = version;
+      this.save();
+      return true;
+   }
+
    /** Are the headphones on other players drawn? */
    public boolean othersHeadphones() {
       return !this.hideHeadphones;
@@ -591,6 +660,16 @@ public final class OssConfig {
       }
    }
 
+   /** Off, or back to as loud as it was. */
+   public synchronized void switchPoolMusic() {
+      int loud = this.poolMusic();
+      if (loud > 0) {
+         this.poolMusicBefore = loud;
+      }
+
+      this.setPoolMusic(loud > 0 ? 0 : this.poolMusicBefore, true);
+   }
+
    public boolean blurBackground() {
       return !this.sharpBackground;
    }
@@ -629,11 +708,6 @@ public final class OssConfig {
 
    public synchronized java.util.List<java.util.List<String>> home() {
       return this.home == null ? java.util.List.of() : java.util.List.copyOf(this.home);
-   }
-
-   public synchronized void setHome(java.util.List<java.util.List<String>> to) {
-      this.home = to;
-      this.save();
    }
 
    /** How much of the view the zoomed screen covers, 1 from edge to edge. */

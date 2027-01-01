@@ -19,6 +19,9 @@ public final class Look {
    /** 0 clear to 1 solid. */
    public float solid = 0.14F;
    public boolean matte;
+   /** What is printed on the case, one of {@link Patterns#NAMES}, or "" for nothing; and its color. */
+   public String pattern = "";
+   public int ink = 0xFF8FB8;
    /** The corner with the ring, seen from the back: 1 right, -1 left. */
    public int loop = 1;
    /** The phone's own color (OssConfig). */
@@ -89,6 +92,10 @@ public final class Look {
       return this.style != 'n';
    }
 
+   public boolean patterned() {
+      return this.cased() && !this.pattern.isEmpty();
+   }
+
    public boolean strapped() {
       return this.cased() && !this.strap.isEmpty();
    }
@@ -109,6 +116,8 @@ public final class Look {
       l.corner = this.corner;
       l.solid = this.solid;
       l.matte = this.matte;
+      l.pattern = this.pattern;
+      l.ink = this.ink;
       l.loop = this.loop;
       l.phone = this.phone;
       l.strap = this.strap;
@@ -171,7 +180,9 @@ public final class Look {
             .append(Math.round(q.turn * 100.0F)).append(',').append((q.under ? 2 : 0) + (q.edge ? 1 : 0)).append('|');
       }
 
-      return s.append(';').append(Math.round(this.stiff * 100.0F)).toString();
+      s.append(';').append(Math.round(this.stiff * 100.0F));
+      // Phones before 1.0.0 do not read on here; without a pattern it is the same as theirs.
+      return this.pattern.isEmpty() ? s.toString() : s.append(';').append(this.pattern).append(';').append(hex(this.ink)).toString();
    }
 
    /** The same without what is not worn now: for the others. */
@@ -250,6 +261,11 @@ public final class Look {
          // Not in those from before 0.9.0.
          if (f.length > 18) {
             l.stiff = within(f[18], 0, 100) / 100.0F;
+         }
+
+         if (f.length > 20 && Patterns.NAMES.containsKey(f[19])) {
+            l.pattern = f[19];
+            l.ink = rgb(f[20]);
          }
 
          return l;

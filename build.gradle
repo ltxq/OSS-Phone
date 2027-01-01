@@ -76,6 +76,8 @@ fabricApi {
 }
 // The other checks use parts of the game that older ones do not have.
 if (stonecutter.eval(mc, '<1.21.9')) sourceSets.gametest.java.include '**/PhoneTest.java', '**/LeftOutTest.java', '**/LeaveHandsOutMixin.java'
+// Nothing in 1.20.1 runs them.
+if (stonecutter.eval(mc, '<1.21')) sourceSets.gametest.java.exclude '**'
 // As players have it.
 def playerJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
 // GAME=b: a second game next to the first one, with folders of its own (platform/talk-server.sh).

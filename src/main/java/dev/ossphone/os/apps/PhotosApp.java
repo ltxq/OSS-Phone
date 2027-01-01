@@ -20,9 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -204,10 +202,10 @@ public final class PhotosApp implements PhoneApp {
       List<Group> out = new java.util.ArrayList<>();
       for (int i = 0; i < this.files.size(); i++) {
          String name = f.format(Instant.ofEpochMilli(this.times.getOrDefault(this.files.get(i), 0L)).atZone(ZoneId.systemDefault()));
-         if (out.isEmpty() || !out.getLast().name.equals(name)) {
+         if (out.isEmpty() || !out.get(out.size() - 1).name.equals(name)) {
             out.add(new Group(name, i, i + 1));
          } else {
-            out.set(out.size() - 1, new Group(name, out.getLast().from, i + 1));
+            out.set(out.size() - 1, new Group(name, out.get(out.size() - 1).from, i + 1));
          }
       }
 

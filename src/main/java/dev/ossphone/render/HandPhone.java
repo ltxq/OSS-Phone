@@ -297,7 +297,13 @@ public final class HandPhone extends RenderLayer<AvatarRenderState, PlayerModel>
    //? if <1.21.2 {
    /*@Override
    public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buffers, int light, net.minecraft.client.player.AbstractClientPlayer who, float walked, float walks, float partial, float age, float yRot, float xRot) {
+      //? if >=1.21 {
       this.submit(pose, new SubmitNodeCollector(buffers), light, new AvatarRenderState(who, partial, yRot, xRot, walks), yRot, xRot);
+      //?} else {
+      /^pose.pushPose();
+      this.submit(pose, SubmitNodeCollector.inWorld(buffers, pose), light, new AvatarRenderState(who, partial, yRot, xRot, walks), yRot, xRot);
+      pose.popPose();
+      ^///?}
    }
    *///?}
 

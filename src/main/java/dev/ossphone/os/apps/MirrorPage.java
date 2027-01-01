@@ -3,7 +3,6 @@ package dev.ossphone.os.apps;
 import dev.ossphone.comms.Comms;
 import dev.ossphone.comms.Remote;
 import dev.ossphone.os.Hits;
-import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;

@@ -42,7 +42,6 @@ public final class PhoneOS {
    static final float[] COL_X = new float[]{30.0F, 152.7F, 275.3F, 398.0F};
    static final float TOP = 92.0F;
    static final float ROW_PITCH = 124.0F;
-   private static final long OPEN_NANOS = 260_000_000L;
    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH);
 
    public final Fonts fonts = FONTS;
@@ -89,6 +88,7 @@ public final class PhoneOS {
    private float barStartY;
    private float barOffset;
    private boolean appPressed;
+   private final Welcome welcome = new Welcome();
    private final CallScreen callScreen = new CallScreen();
    /** A press that started on the call page (its drag and release go nowhere else). */
    private boolean callPressed;
@@ -209,12 +209,46 @@ public final class PhoneOS {
          return;
       }
 
+      if (this.welcomes() && this.welcome.gone() <= 0.0F) {
+         this.welcome(g);
+         this.drawBanner(g);
+         this.darken(g);
+         return;
+      }
+
       this.renderBase(g, mx, my);
+      if (this.welcomes()) {
+         this.welcome(g);
+      }
+
       this.darken(g);
       if (this.callScreen.pill()) {
          AffineTransform at = g.getTransform();
          this.callScreen.renderPill(g, this);
          g.setTransform(at);
+      }
+   }
+
+   /** The first pages are in front. What is open or locked stays as it is under them. */
+   private boolean welcomes() {
+      return this.welcome.on();
+   }
+
+   private void welcome(Graphics2D g) {
+      g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      if (this.locked) {
+         // A new phone opens to its home screen.
+         this.locked = false;
+         this.lockSpring.snap(-H);
+      }
+
+      this.lastFrameNanos = System.nanoTime();
+      this.welcome.draw(g, this);
+      if (this.welcome.gone() <= 0.0F) {
+         this.drawStatusBar(g, Ui.dark());
       }
    }
 
@@ -846,6 +880,7 @@ public final class PhoneOS {
    /** The apps that show what people wrote. */
    private static final java.util.Set<String> WRITTEN = java.util.Set.of("messages", "notes", "music", "metube", "browser", "translate", "calendar", "phone");
 
+   private static final long SLOW_MS = 400L;
    private static final long FAILED_REST = 5_000_000_000L;
 
    /** An app that fails is on its own with that: the phone and the other apps go on. */
@@ -853,8 +888,14 @@ public final class PhoneOS {
       long now = System.nanoTime();
       if (now >= e.restsUntil) {
          e.restsUntil = now + FAILED_REST;
+         e.broke = true;
          LOGGER.error("OSS Phone: the app {} failed", e.id, why);
       }
+   }
+
+   /** The names of the apps that failed since the start of the game. */
+   List<String> broken() {
+      return this.all.stream().filter(e -> e.broke).map(e -> e.name).toList();
    }
 
    private static int stateOf(AppEntry e) {
@@ -871,8 +912,14 @@ public final class PhoneOS {
       AffineTransform at = g.getTransform();
       Shape clip = g.getClip();
       java.awt.Composite over = g.getComposite();
+      long began = System.nanoTime();
       try {
          this.appItself(e, g, mx, my);
+         long took = (System.nanoTime() - began) / 1_000_000L;
+         if (++e.drawn > 3 && took > SLOW_MS) {
+            // The first pictures load what the app needs; later ones should not take long.
+            dev.ossphone.Troubles.get().slow(e.id, took);
+         }
       } catch (RuntimeException | LinkageError | StackOverflowError ex) {
          failed(e, ex);
          g.setTransform(at);
@@ -1383,7 +1430,6 @@ public final class PhoneOS {
 
    // ------------------------------------------------------------------ lock screen
 
-   private static final long UNLOCK_NANOS = 320_000_000L;
    private boolean locked;
    private boolean lockDragging;
    private float lockStartY;
@@ -1701,7 +1747,6 @@ public final class PhoneOS {
 
    // ------------------------------------------------------------------ app switcher
 
-   private static final long SWITCH_NANOS = 280_000_000L;
    private static final float CARD = 0.64F;
    private static final float CARD_GAP = 26.0F;
    private static final float CARD_TOP = 200.0F;
@@ -1919,6 +1964,12 @@ public final class PhoneOS {
 
       if (this.callScreen.pressPill(x, y)) {
          this.callPressed = true;
+         return;
+      }
+
+      if (this.welcomes()) {
+         this.callPressed = true;
+         this.welcome.press(x, y);
          return;
       }
 
@@ -2224,7 +2275,7 @@ public final class PhoneOS {
    }
 
    public synchronized void scroll(float x, float y, double amount) {
-      if (this.wakes()) {
+      if (this.wakes() || this.welcomes() && !this.callScreen.covering()) {
          return;
       }
 
@@ -2264,6 +2315,10 @@ public final class PhoneOS {
          return true;
       }
 
+      if (this.welcomes() && !this.callScreen.covering()) {
+         return this.welcome.back();
+      }
+
       if (this.control.open()) {
          this.control.close();
          return true;
@@ -2299,6 +2354,10 @@ public final class PhoneOS {
    }
 
    public synchronized boolean secondaryClick() {
+      if (this.welcomes() && !this.callScreen.covering()) {
+         return true;
+      }
+
       if (this.control.open()) {
          return true;
       }
@@ -2335,7 +2394,7 @@ public final class PhoneOS {
    }
 
    public synchronized boolean grabsLook(float x, float y) {
-      if (this.callScreen.covering() || this.control.open()) {
+      if (this.callScreen.covering() || this.control.open() || this.welcomes()) {
          return false;
       }
 
@@ -2354,7 +2413,7 @@ public final class PhoneOS {
    }
 
    public synchronized boolean wantsText() {
-      return this.quick.writing() || !this.control.open() && this.writes();
+      return this.quick.writing() || !this.welcomes() && !this.control.open() && this.writes();
    }
 
    private boolean writes() {
@@ -2452,7 +2511,7 @@ public final class PhoneOS {
 
    /** An app is open, and nothing lies over it that takes the keys. */
    private boolean reached() {
-      return !this.quick.writing() && !this.asking() && !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.closing == null;
+      return !this.quick.writing() && !this.welcomes() && !this.asking() && !this.callScreen.covering() && !this.locked && !this.switcher && this.open != null && this.closing == null;
    }
 
    /** The app that is open is played with this key right now. Without waiting. */
@@ -2498,6 +2557,8 @@ public final class PhoneOS {
       if (this.quick.writing()) {
          this.quick.key(key, this.banner);
          return true;
+      } else if (this.welcomes() && !this.callScreen.covering()) {
+         return this.welcome.key(key);
       } else if (this.control.open()) {
          return true;
       } else if (this.asking()) {
@@ -2564,6 +2625,10 @@ public final class PhoneOS {
       int h = this.pointer ? 1 : 0;
       if (this.callScreen.covering()) {
          return h;
+      }
+
+      if (this.welcomes()) {
+         return h * 1000003 + this.welcome.hover(mx, my);
       }
 
       boolean wide = this.landscapeActive();
@@ -2644,6 +2709,7 @@ public final class PhoneOS {
       this.takeMotion();
       long now = System.nanoTime();
       int h = (this.open == null ? 0 : stateOf(this.open) + this.open.hashCode()) + this.fonts.revision() * 8191 + (Ui.wantsDark() ? 77 : 0) + (Device.get().quiet() ? 13 : 0);
+      h = 31 * h + (this.welcomes() ? this.welcome.hash() : 0);
       h = 31 * h + this.control.hash();
       h = 31 * h + (this.asleep ? 7 : 0) + (this.dark > 0.0F && this.dark < 1.0F ? (int)(now / 4_000_000L) : 0);
       h = 31 * h + AppIcons.made() + Emoji.made() * 127;
@@ -2689,6 +2755,8 @@ public final class PhoneOS {
       long usedAt;
       /** It failed: until then it is left alone in the background. */
       long restsUntil = Long.MIN_VALUE;
+      boolean broke;
+      int drawn;
 
       AppEntry(String id, String name, PhoneApp app, boolean optional) {
          this.id = id;

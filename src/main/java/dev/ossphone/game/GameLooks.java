@@ -1,6 +1,7 @@
 package dev.ossphone.game;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import dev.ossphone.mc.Mc;
 import dev.ossphone.os.Device;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -48,7 +49,8 @@ final class GameLooks {
    }
 
    private void readSkin(Minecraft mc) {
-      if (!(mc.player instanceof AbstractClientPlayer player)) {
+      AbstractClientPlayer player = mc.player;
+      if (player == null) {
          return;
       }
 
@@ -102,7 +104,7 @@ final class GameLooks {
          this.coming.incrementAndGet();
          READER.execute(() -> {
             try {
-               BufferedImage read = read(Minecraft.getInstance(), Identifier.withDefaultNamespace("textures/" + name + ".png"));
+               BufferedImage read = read(Minecraft.getInstance(), Mc.id("textures/" + name + ".png"));
                if (read != null) {
                   this.textures.put(name, read);
                }
@@ -154,7 +156,8 @@ final class GameLooks {
             //? if >=1.21.2 {
             out.setRGB(x, y, from.getPixel(x, y));
             //?} else {
-            /*out.setRGB(x, y, net.minecraft.util.FastColor.ABGR32.fromArgb32(from.getPixelRGBA(x, y)));
+            /*int c = from.getPixelRGBA(x, y);
+            out.setRGB(x, y, c & 0xFF00FF00 | (c & 255) << 16 | c >> 16 & 255);
             *///?}
          }
       }

@@ -211,9 +211,44 @@ public final class Pixels {
       this.text(g, text, x, y, k, color);
    }
 
-   /** Thick letters for the title: lighter above, darker below. */
+   private record Title(String text, String shown, float k, double scale, Color above, boolean sheet) {
+   }
+
+   private static final int MOST_TITLES = 6;
+   private final Map<Title, BufferedImage> titles = new java.util.LinkedHashMap<>(8, 0.75F, true) {
+      @Override
+      protected boolean removeEldestEntry(Map.Entry<Title, BufferedImage> e) {
+         return this.size() > MOST_TITLES;
+      }
+   };
+
+   /** Thick letters for the title: lighter above, darker below. They are written some twenty times over each other, so that is done once and kept. */
    public void title(Graphics2D g, String text, float x, float y, float k, Color above, Color below, Color side) {
-      x -= this.width(g, text, k) * 0.5F;
+      float w = this.width(g, text, k);
+      java.awt.geom.AffineTransform t = g.getTransform();
+      double s = t.getScaleX();
+      if (t.getShearX() != 0.0 || t.getShearY() != 0.0 || s <= 0.0 || s != t.getScaleY()) {
+         this.letter(g, text, x - w * 0.5F, y, k, above, below, side);
+         return;
+      }
+
+      float left = k * 3.0F;
+      float over = k * 4.0F;
+      BufferedImage image = this.titles.computeIfAbsent(new Title(text, dev.ossphone.os.Lang.t(text), k, s, above, this.sheet != null), n -> {
+         BufferedImage to = new BufferedImage((int)Math.ceil((w + left * 2.0F) * s), (int)Math.ceil((k * 10.0F + over * 2.0F) * s), BufferedImage.TYPE_INT_ARGB_PRE);
+         Graphics2D own = to.createGraphics();
+         own.setRenderingHints(g.getRenderingHints());
+         own.scale(s, s);
+         this.letter(own, text, left, over, k, above, below, side);
+         own.dispose();
+         return to;
+      });
+      g.setTransform(java.awt.geom.AffineTransform.getTranslateInstance(Math.round(t.getTranslateX() + (x - w * 0.5F - left) * s), Math.round(t.getTranslateY() + (y - over) * s)));
+      g.drawImage(image, 0, 0, null);
+      g.setTransform(t);
+   }
+
+   private void letter(Graphics2D g, String text, float x, float y, float k, Color above, Color below, Color side) {
       for (int i = 0; i < 9; i++) {
          this.text(g, text, x + (i % 3 - 1) * k * 0.5F, y + (i / 3 - 1) * k * 0.5F + (i >= 6 ? k * 1.1F : 0.0F), k, LINE);
       }

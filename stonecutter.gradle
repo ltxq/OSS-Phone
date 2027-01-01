@@ -63,8 +63,6 @@ stonecutter.parameters {
         replace 'net.minecraft.client.input.', 'dev.ossphone.mc.input.'
         replace 'net.minecraft.client.renderer.SubmitNodeCollector', 'dev.ossphone.mc.SubmitNodeCollector'
         replace 'net.minecraft.client.renderer.OrderedSubmitNodeCollector', 'dev.ossphone.mc.OrderedSubmitNodeCollector'
-        replace 'net.minecraft.world.entity.player.PlayerModelType', 'net.minecraft.client.resources.PlayerSkin.Model'
-        replace 'net.minecraft.world.entity.player.PlayerSkin', 'net.minecraft.client.resources.PlayerSkin'
         replace 'look.body().texturePath()', 'look.texture()'
         replace '.matches(event)', '.matches(event.key(), event.scancode())'
         replace 'InputConstants.getKey(event)', 'InputConstants.getKey(event.key(), event.scancode())'
@@ -101,6 +99,34 @@ stonecutter.parameters {
         replace 'small.resize(w, most)', 'small.resize(w, most, false)'
         replace 'coldEnoughToSnow(pos, level.getSeaLevel())', 'coldEnoughToSnow(pos)'
         replace 'level.getMinY()', 'level.getMinBuildHeight()'
+    }
+    replacements.string(current.parsed.matches('>=1.21 <1.21.9')) {
+        replace 'net.minecraft.world.entity.player.PlayerModelType', 'net.minecraft.client.resources.PlayerSkin.Model'
+        replace 'net.minecraft.world.entity.player.PlayerSkin', 'net.minecraft.client.resources.PlayerSkin'
+    }
+    replacements.string(current.parsed.matches('>=1.21 <1.21.2')) {
         replace 'getDeltaTracker()', 'getTimer()'
+    }
+    // 1.20.1, which is played with Java 17: without virtual threads and much else.
+    replacements.string(current.parsed.matches('<1.21')) {
+        replace 'Thread.ofVirtual()', 'dev.ossphone.mc.Quick.thread()'
+        replace 'Thread.ofPlatform()', 'dev.ossphone.mc.Quick.thread()'
+        replace 'Character.isEmoji', 'dev.ossphone.mc.Emojis.isEmoji'
+        // There a corner needs an end, and what it is given has other names.
+        replace 'vc.addVertex(', 'dev.ossphone.mc.Corner.of(vc).addVertex('
+        replace 'to.addVertex(', 'dev.ossphone.mc.Corner.of(to).addVertex('
+        replace 'net.minecraft.world.entity.player.PlayerModelType', 'dev.ossphone.mc.PlayerSkin.Model'
+        replace 'net.minecraft.world.entity.player.PlayerSkin', 'dev.ossphone.mc.PlayerSkin'
+        replace 'mc.player.getSkin()', 'dev.ossphone.mc.PlayerSkin.of(mc.player)'
+        replace 'look = player.getSkin()', 'look = dev.ossphone.mc.PlayerSkin.of(player)'
+        replace 'this.skin = p.getSkin()', 'this.skin = dev.ossphone.mc.PlayerSkin.of(p)'
+        replace 'pose.mulPose(', 'dev.ossphone.mc.Mc.mul(pose, '
+        replace 'at.mulPose(m)', 'dev.ossphone.mc.Mc.mul(at, m)'
+        replace 'entry.transformNormal(0.0F, 0.0F, 1.0F, new org.joml.Vector3f())', 'entry.normal().transform(new org.joml.Vector3f(0.0F, 0.0F, 1.0F))'
+        replace 'holder.getRegisteredName()', 'dev.ossphone.mc.Mc.name(holder)'
+        replace 'server.isRealm()', 'mc.isConnectedToRealms()'
+        replace 'level.getLevelData().getSpawnPos()', 'level.getSharedSpawnPos()'
+        replace 'net.minecraft.world.level.chunk.status.ChunkStatus', 'net.minecraft.world.level.chunk.ChunkStatus'
+        replace 'createValidated(mojang, id, data)', 'createValidated(mojang, id, data, ProfilePublicKey.EXPIRY_GRACE_PERIOD)'
     }
 }

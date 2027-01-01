@@ -31,7 +31,7 @@ public final class AirScout {
          }
       }
 
-      return new Air.Scene(MapRecorder.room(mc.level), mc.player.getUUID(), PhoneRenderer.state().held(), PhoneRenderer.inHand(), near, dev.ossphone.headphones.Headphones.told(), server(mc));
+      return new Air.Scene(MapRecorder.room(mc.level), mc.player.getUUID(), PhoneRenderer.state().held(), PhoneRenderer.inHand(), near, dev.ossphone.headphones.Headphones.told(), server(mc), MapRecorder.spawn(mc.level));
    }
 
    /**

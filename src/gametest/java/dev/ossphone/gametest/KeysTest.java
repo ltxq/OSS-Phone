@@ -121,7 +121,7 @@ public final class KeysTest extends PhoneTest {
    }
 
    private BufferedImage picture() {
-      return this.ctx.computeOnClient(mc -> PhoneRenderer.os() == null ? null : dev.ossphone.OssPhone.DEVICE.viewfinder());
+      return this.ctx.computeOnClient(mc -> PhoneRenderer.os() == null ? null : dev.ossphone.OssPhone.device().viewfinder());
    }
 
    private boolean boxes() {

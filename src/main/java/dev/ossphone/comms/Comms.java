@@ -112,6 +112,8 @@ public final class Comms {
       boolean bound;
       /** No friend, but in a group with us: good for that and nothing else. */
       boolean near;
+      /** Takes what Air has to say, too. */
+      boolean air;
       /** Whether we are their friend: "yes", "ask" (they want us to be) or "no". Null: a phone from before 0.9, for which everybody is. */
       String friend;
 
@@ -216,9 +218,14 @@ public final class Comms {
          return;
       }
 
+      this.followBrowser(mc);
       // Left the server (or was thrown out): that ends the call too. A server that only passes the player on to another
       // one shows its own screen meanwhile, and there the call goes on.
+      //? if >=1.21 {
       boolean here = mc.level != null || this.inWorld && Mc.screen() instanceof net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
+      //?} else {
+      /*boolean here = mc.level != null;
+      *///?}
       if (this.inWorld && !here) {
          this.hangUp();
       }
@@ -266,10 +273,11 @@ public final class Comms {
       this.tellKnown();
       this.lookAround(now);
       if (this.airTicks % 20 == 0) {
-         this.photos.tick(this::verified);
+         this.photos.tick(this::near);
          if (this.net == Net.ONLINE && this.pageReady()) {
             this.friends.tick(now);
             this.groups.tick(now);
+            this.groupChat.tick(now);
          }
 
          this.groupCalls.tick(now);
@@ -343,6 +351,165 @@ public final class Comms {
       return this.groups;
    }
 
+   private GroupChat groupChat;
+   private final Typing typing = new Typing();
+
+   /** The group whose chat this is, or null: it is the chat of a friend. */
+   private String groupOf(UUID chat) {
+      return this.store == null ? null : this.store.group(chat);
+   }
+
+   /** Opens the chat of a group; it is there from the first time on. */
+   public UUID groupRoom(Groups.Group g) {
+      UUID room = GroupChat.room(g.id);
+      this.store.room(room, g.id, g.name);
+      return room;
+   }
+
+   /** The group of this chat, if we are still in it. */
+   public Groups.Group groupIn(UUID chat) {
+      String id = this.groupOf(chat);
+      Groups.Group g = id == null || this.groups == null ? null : this.groups.get(id);
+      return g != null && g.joined ? g : null;
+   }
+
+   /** Something written in this chat would get to somebody. */
+   public boolean canWrite(UUID chat) {
+      if (this.store == null) {
+         return false;
+      }
+
+      Groups.Group g = this.groupIn(chat);
+      return g != null ? !this.groups.others(g.id).isEmpty() : this.store.friend(chat);
+   }
+
+   /** The chat is on the screen now: its people are looked for. */
+   public void lookAt(UUID chat) {
+      String group = this.groupOf(chat);
+      if (group == null) {
+         this.reach(chat);
+      } else if (this.net == Net.ONLINE && this.groupChat != null) {
+         this.groupChat.look(group, System.currentTimeMillis());
+      }
+   }
+
+   /** Something changed in what is being written; {@code on} false: there is nothing (any more). */
+   public void typing(UUID chat, boolean on) {
+      if (this.store == null || this.net != Net.ONLINE || !this.typing.write(chat, on, System.currentTimeMillis())) {
+         return;
+      }
+
+      String group = this.groupOf(chat);
+      if (group != null) {
+         this.groupChat.typing(group, on);
+      } else if (this.verified(chat)) {
+         JsonObject d = new JsonObject();
+         d.addProperty("k", "typing");
+         d.addProperty("on", on);
+         this.sendData(this.store.now(chat), d);
+      }
+   }
+
+   /** Those who are writing in this chat now. */
+   public List<UUID> writing(UUID chat) {
+      return this.store == null ? List.of() : this.typing.in(this.store.now(chat), System.currentTimeMillis());
+   }
+
+   private final class GroupChatHost implements GroupChat.Host {
+      @Override
+      public UUID me() {
+         return Comms.this.me;
+      }
+
+      @Override
+      public Identity identity() {
+         return Comms.this.identity;
+      }
+
+      @Override
+      public Groups groups() {
+         return Comms.this.groups;
+      }
+
+      @Override
+      public CommsStore store() {
+         return Comms.this.store;
+      }
+
+      @Override
+      public boolean linked(UUID who) {
+         return Comms.this.near(who);
+      }
+
+      @Override
+      public void send(UUID who, JsonObject d) {
+         Comms.this.sendData(who, d);
+      }
+
+      @Override
+      public void dial(UUID who) {
+         if (Comms.this.net == Net.ONLINE) {
+            Comms.this.soon.add(() -> {
+               Comms.this.tellKnown();
+               Comms.this.js("pp.open", Comms.this.at(who));
+            });
+         }
+      }
+
+      @Override
+      public void came(UUID room, CommsStore.Message m) {
+         String what = m.photo != null ? dev.ossphone.os.Lang.t(m.photo.secs > 0 ? "Sent a voice message" : "Sent a photo") : isClip(m.text) ? dev.ossphone.os.Lang.t("Sent a clip") : m.text;
+         String by = Comms.this.groups.name(UUID.fromString(m.from));
+         Comms.this.typing.heard(room, UUID.fromString(m.from), false, 0L);
+         Comms.this.soon.add(() -> Comms.this.notifyChat(room, by + ": " + what));
+      }
+
+      @Override
+      public void marked(UUID room, UUID by, String emoji) {
+         String name = Comms.this.groups.name(by);
+         Comms.this.soon.add(() -> Comms.this.notifyChat(room, name + ": " + dev.ossphone.os.Lang.f("Reacted {} to your message", emoji)));
+      }
+
+      @Override
+      public void fetch(UUID from, UUID room, String id, CommsStore.Photo photo) {
+         Comms.this.photos.expect(from, room, id, photo);
+      }
+
+      @Override
+      public void changed() {
+         Comms.this.revision.incrementAndGet();
+      }
+   }
+
+   /** What becomes of photos and voices that have come. */
+   private final class PhotoRooms implements PhotoPost.Rooms {
+      @Override
+      public boolean mayHave(UUID who, UUID room) {
+         return Comms.this.groupChat.mayHave(who, room);
+      }
+
+      @Override
+      public void came(UUID from, UUID chat, String id, CommsStore.Photo photo, boolean kept) {
+         if (chat.equals(from)) {
+            Comms.this.acknowledge(from, id);
+            if (kept) {
+               Comms.this.notifyChat(from, photo.secs > 0 ? "Sent a voice message" : "Sent a photo");
+            }
+         } else {
+            Comms.this.groupChat.photoCame(chat, id);
+         }
+
+         Comms.this.revision.incrementAndGet();
+      }
+   }
+
+   private void acknowledge(UUID peer, String id) {
+      JsonObject ack = new JsonObject();
+      ack.addProperty("k", "ack");
+      ack.addProperty("id", id);
+      this.sendData(peer, ack);
+   }
+
    public GroupCalls groupCalls() {
       return this.groupCalls;
    }
@@ -402,7 +569,7 @@ public final class Comms {
 
       java.util.Set<UUID> there = this.groupCalls.there(id);
       synchronized (this.callLock) {
-         this.newGroupCall(g, there.isEmpty() ? others.getFirst() : there.iterator().next());
+         this.newGroupCall(g, there.isEmpty() ? others.get(0) : there.iterator().next());
          this.callOut = there.isEmpty();
          this.call = CallState.OUTGOING;
       }
@@ -450,6 +617,7 @@ public final class Comms {
    private void groupLink(UUID peer) {
       this.groups.linked(peer);
       this.groupCalls.linked(peer, System.currentTimeMillis());
+      this.groupChat.linked(peer, System.currentTimeMillis());
    }
 
    private final class GroupsHost implements Groups.Host {
@@ -507,6 +675,7 @@ public final class Comms {
 
       @Override
       public void left(String group) {
+         Comms.this.groupChat.left(group);
          if (Comms.this.groupCalls.left(group)) {
             Comms.this.soon.add(() -> Comms.this.groupOver(group));
          }
@@ -757,11 +926,6 @@ public final class Comms {
 
    public void declineFriend(UUID id) {
       this.friends.decline(id, System.currentTimeMillis());
-   }
-
-   /** So many want to be friends. */
-   public int friendRequests() {
-      return this.store == null ? 0 : this.store.requests().size();
    }
 
    /** Out of the contacts, and out of reach for them. Returns what brings them back. */
@@ -1278,11 +1442,10 @@ public final class Comms {
          this.identity = Identity.load(this.dir.resolve("identity.json"), WebEngineOptions.defaultDataDir().resolveSibling("OssPhone").resolve("Keys"), this.me);
          // Before the store: with that the phone counts as started.
          this.groups = new Groups(new GroupsHost(), this.dir.resolve("groups.json"));
-         this.store = new CommsStore(this.dir);
-         this.photos = new PhotoPost(this.store, this::sendData, (from, what) -> {
-            this.notifyChat(from, what.secs > 0 ? "Sent a voice message" : "Sent a photo");
-            this.revision.incrementAndGet();
-         });
+         this.groupChat = new GroupChat(new GroupChatHost(), this.dir.resolve("groupchat.json"));
+         CommsStore book = new CommsStore(this.dir);
+         this.photos = new PhotoPost(book, this::sendData, new PhotoRooms());
+         this.store = book;
          this.config = this.loadConfig();
          this.remote = new Remote(this, this.dir);
       } catch (Exception e) {
@@ -1494,6 +1657,79 @@ public final class Comms {
       if (status == WebEngine.Status.NO_BROWSER || status == WebEngine.Status.FAILED) {
          this.net = Net.NO_BROWSER;
          this.revision.incrementAndGet();
+         if (status == WebEngine.Status.NO_BROWSER) {
+            this.lacksBrowser = true;
+         }
+
+         this.browserAt = System.currentTimeMillis();
+      }
+   }
+
+   private volatile boolean lacksBrowser;
+   private volatile long browserAt;
+   private long browserWait = 30_000L;
+   private boolean browserTold;
+
+   /**
+    * Without a browser nobody sees this player's phone, nor they anybody's. A Mac has none that will do unless one was
+    * installed: the player is told once, and it is looked for again, as it may have been installed or only failed to start.
+    */
+   private void followBrowser(Minecraft mc) {
+      if (this.net != Net.NO_BROWSER || mc.player == null) {
+         return;
+      }
+
+      if (this.lacksBrowser && !this.browserTold) {
+         this.browserTold = true;
+         this.notifyPhone("air", "Others can't see your phone", "This computer needs Chrome or Edge for it. Open Air to get it.");
+      }
+
+      if (System.currentTimeMillis() - this.browserAt > this.browserWait) {
+         this.browserAt = System.currentTimeMillis();
+         this.browserWait = Math.min(600_000L, this.browserWait * 2L);
+         this.engine.start();
+      }
+   }
+
+   /** Whether the browser is missing; and while one is being downloaded, how much of it is here (else -1). */
+   public boolean lacksBrowser() {
+      return this.net == Net.NO_BROWSER;
+   }
+
+   public float browserComes() {
+      WebEngine e = this.engine;
+      return e != null && e.status() == WebEngine.Status.INSTALLING ? e.installProgress() : -1.0F;
+   }
+
+   /** The player does not want to wait for the next try: starts the browser, or asks the network once more. */
+   public void tryAgain() {
+      if (this.engine == null) {
+         return;
+      }
+
+      if (this.net == Net.NO_BROWSER) {
+         this.browserAt = System.currentTimeMillis();
+         this.engine.start();
+      } else if (this.net != Net.ONLINE && this.net != Net.STARTING && this.call == CallState.IDLE && this.pageReady()) {
+         this.sendStart();
+      }
+   }
+
+   /** What the hidden browser of the calls is doing, or null if there is none yet. */
+   public WebEngine.Status browser() {
+      WebEngine e = this.engine;
+      return e == null ? null : e.status();
+   }
+
+   /** Whether this player is in a world at all: outside of one nobody can be seen. */
+   public boolean inWorld() {
+      return this.inWorld;
+   }
+
+   /** The player wants Chrome to be downloaded for the phone. */
+   public void getBrowser() {
+      if (this.engine != null) {
+         this.engine.installBrowser();
       }
    }
 
@@ -1992,6 +2228,7 @@ public final class Comms {
       hello.addProperty("pub", this.identity.publicKey());
       hello.addProperty("nonce", s.nonce);
       hello.addProperty("name", this.myName);
+      hello.addProperty("air", 1);
       CommsStore.Contact c = this.store.contact(peer);
       hello.addProperty("friend", c == null || this.store.blocked(peer) ? "no" : c.isFriend() ? "yes" : "ask");
       JsonObject proof = this.myProof;
@@ -2025,6 +2262,11 @@ public final class Comms {
             }
          }
          case "moved" -> this.onMoved(peer, d);
+         case "air" -> {
+            if (s.verified && d.has("b") && d.get("b").isJsonObject()) {
+               this.air.onDirect(peer, s.theirKey, d.getAsJsonObject("b"));
+            }
+         }
          case "account" -> {
             if (d.has("account") && d.get("account").isJsonObject()) {
                s.unchecked = d.getAsJsonObject("account");
@@ -2056,20 +2298,37 @@ public final class Comms {
             }
 
             CommsStore.Photo photo = PhotoPost.read(d);
-            if (this.store.addTheirs(peer, msgId, photo == null ? text : photo.secs > 0 ? "Voice message" : "Photo", d.get("at").getAsLong(), photo, photo == null ? cover(d, text) : null) && photo == null) {
+            if (this.store.addTheirs(peer, msgId, photo == null ? text : photo.secs > 0 ? "Voice message" : "Photo", d.get("at").getAsLong(), photo, photo == null ? cover(d, text) : null, quote(d)) && photo == null) {
                this.notifyChat(peer, isClip(text) ? "Sent a clip" : text);
             }
 
             if (photo != null && this.store.lacksPhoto(peer, msgId)) {
                // It is acknowledged when the picture is here.
-               this.photos.expect(peer, msgId, photo);
+               this.photos.expect(peer, peer, msgId, photo);
                return;
             }
 
-            JsonObject ack = new JsonObject();
-            ack.addProperty("k", "ack");
-            ack.addProperty("id", msgId);
-            this.sendData(peer, ack);
+            this.typing.heard(peer, peer, false, 0L);
+            this.acknowledge(peer, msgId);
+         }
+         case "typing" -> {
+            if (s.verified && !this.store.blocked(peer)) {
+               this.typing.heard(peer, peer, d.get("on").getAsBoolean(), System.currentTimeMillis());
+            }
+         }
+         case "gchat" -> {
+            if (!s.bound || !s.verified && !s.near) {
+               return;
+            }
+
+            if (d.get("w").getAsString().equals("typing")) {
+               UUID room = GroupChat.room(d.get("g").getAsString());
+               if (this.groupChat.mayHave(peer, room) && !this.store.blocked(peer)) {
+                  this.typing.heard(room, peer, d.get("on").getAsBoolean(), System.currentTimeMillis());
+               }
+            } else {
+               this.groupChat.onData(peer, d, System.currentTimeMillis());
+            }
          }
          case "group" -> {
             if (s.bound && (s.verified || s.near)) {
@@ -2082,12 +2341,12 @@ public final class Comms {
             }
          }
          case "want" -> {
-            if (s.verified) {
+            if (s.verified || s.near && d.has("room")) {
                this.photos.onAsk(peer, d);
             }
          }
          case "piece" -> {
-            if (s.verified) {
+            if (s.verified || s.near && d.has("room")) {
                this.photos.onPiece(peer, d);
             }
          }
@@ -2174,6 +2433,7 @@ public final class Comms {
 
       s.shown = d.has("shown") && d.get("shown").isJsonObject() ? d.getAsJsonObject("shown") : null;
       s.theirKey = key;
+      s.air = d.has("air");
       s.theirName = d.has("name") ? d.get("name").getAsString() : null;
       try {
          JsonObject proof = new JsonObject();
@@ -2295,6 +2555,13 @@ public final class Comms {
 
    /** Puts an emoji on a message, or takes it off again if it is the one that is there. */
    public void mark(UUID with, CommsStore.Message m, String emoji) {
+      String group = this.groupOf(with);
+      if (group != null) {
+         this.groupChat.mark(group, m, emoji.equals(m.myMark) ? null : emoji, System.currentTimeMillis());
+         this.revision.incrementAndGet();
+         return;
+      }
+
       if (this.store != null && this.store.mark(with, m.id, m.mine, emoji.equals(m.myMark) ? null : emoji, true)) {
          if (this.verified(with)) {
             this.sendMarks(with);
@@ -2426,7 +2693,10 @@ public final class Comms {
    }
 
    private void post(UUID to, CommsStore.Message m) {
-      if (this.verified(to)) {
+      String group = this.groupOf(to);
+      if (group != null) {
+         this.groupChat.send(group, m, System.currentTimeMillis());
+      } else if (this.verified(to)) {
          this.sendMessage(to, m);
       } else {
          this.reach(to);
@@ -2490,6 +2760,15 @@ public final class Comms {
       d.addProperty("text", voice ? "Voice message (update OSS Phone to hear it)" : m.photo != null ? "Photo (update OSS Phone to see it)" : m.text);
       if (m.photo != null) {
          d.add(voice ? "voice" : "photo", PhotoPost.describe(m.photo));
+      }
+
+      if (m.re != null) {
+         // Older versions show only the answer.
+         JsonObject re = new JsonObject();
+         re.addProperty("id", m.re.id);
+         re.addProperty("own", m.re.mine);
+         re.addProperty("text", m.re.text);
+         d.add("re", re);
       }
 
       if (m.cover != null) {
@@ -2800,6 +3079,25 @@ public final class Comms {
       @Override
       public void accountName(UUID id, Consumer<String> done) {
          Comms.this.accountName(id, done);
+      }
+
+      @Override
+      public boolean linked(UUID who) {
+         Session s = Comms.this.sessions.get(Comms.this.store.now(who));
+         return s != null && s.verified && s.air;
+      }
+
+      @Override
+      public boolean direct(UUID who, JsonObject body) {
+         if (!this.linked(who)) {
+            return false;
+         }
+
+         JsonObject d = new JsonObject();
+         d.addProperty("k", "air");
+         d.add("b", body);
+         Comms.this.sendData(who, d);
+         return true;
       }
 
       @Override
@@ -3266,6 +3564,36 @@ public final class Comms {
       this.goOut(to, this.store.addMine(to, text.strip()));
    }
 
+   /** The same, as an answer to a message ({@code re} null: to none). */
+   public void send(UUID to, String text, CommsStore.Quote re) {
+      if (this.store != null && !text.isBlank()) {
+         this.goOut(to, this.store.addAnswer(to, text.strip(), re));
+      }
+   }
+
+   /** Whoever is to get what is written in this chat is there now, or one of them. */
+   public boolean goesOutNow(UUID chat) {
+      Groups.Group g = this.groupIn(chat);
+      return g == null ? this.verified(chat) : this.groups.others(g.id).stream().anyMatch(this::near);
+   }
+
+   /** A message was deleted here: it does not go out any more if it has not yet. */
+   public void dropFromGroup(CommsStore.Message m) {
+      if (this.groupChat != null && m.mine) {
+         this.groupChat.drop(m.id);
+      }
+   }
+
+   /** What a message says it answers, or null. "own": it is theirs. */
+   private static CommsStore.Quote quote(JsonObject d) {
+      if (!d.has("re") || !d.get("re").isJsonObject()) {
+         return null;
+      }
+
+      JsonObject re = d.getAsJsonObject("re");
+      return CommsStore.Quote.of(re.get("id").getAsString(), !re.get("own").getAsBoolean(), null, re.get("text").getAsString());
+   }
+
    /** Sends a link to a clip; {@code cover}: how it looks, or null. The clip itself plays from the web on the other side. */
    public void sendClip(UUID to, String link, java.awt.image.BufferedImage cover) {
       if (this.store == null || !isClip(link)) {
@@ -3293,7 +3621,7 @@ public final class Comms {
    }
 
    /** Only with a link, and only what can be a small picture. */
-   private static String cover(JsonObject d, String text) {
+   static String cover(JsonObject d, String text) {
       if (!isClip(text) || !d.has("cover") || !d.get("cover").isJsonPrimitive()) {
          return null;
       }
@@ -3303,12 +3631,8 @@ public final class Comms {
    }
 
    private void goOut(UUID to, CommsStore.Message m) {
-      if (this.verified(to)) {
-         this.sendMessage(to, m);
-      } else {
-         this.reach(to);
-      }
-
+      this.typing.write(to, false, 0L);
+      this.post(to, m);
       this.revision.incrementAndGet();
    }
 

@@ -90,7 +90,7 @@ public final class Downloads {
    }
 
    /** The computer's own folder for downloads. */
-   static Path folder() {
+   public static Path folder() {
       String other = System.getProperty("ossphone.downloads");
       if (other != null && !other.isBlank()) {
          return Path.of(other).toAbsolutePath();

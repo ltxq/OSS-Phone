@@ -19,13 +19,11 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Web pages: an address and search field, tabs, history, bookmarks, and a start page. Pages run out of sight (PhonePage). */
@@ -59,6 +57,7 @@ public final class BrowserApp implements PhoneApp {
       new Color(255, 149, 0), new Color(175, 82, 222), new Color(255, 69, 88), new Color(48, 176, 199)
    };
 
+   private final dev.ossphone.rush.Enlarger enlarger = new dev.ossphone.rush.Enlarger();
    private final Hits hits = new Hits();
    private final PageTouch touch = new PageTouch();
    /** The start page is up instead of a web page. */
@@ -205,12 +204,7 @@ public final class BrowserApp implements PhoneApp {
       if (fits) {
          Shape clip = g.getClip();
          g.clipRect(0, top, w, bottom - top);
-         if (frame.getWidth() == w) {
-            g.drawImage(frame, 0, top, null);
-         } else {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.drawImage(frame, 0, top, w, Math.round(frame.getHeight() * (float)w / frame.getWidth()), null);
-         }
+         this.enlarger.draw(g, frame, 0, top, w, Math.round(frame.getHeight() * (float)w / frame.getWidth()));
 
          g.setClip(clip);
       } else if (page.status() == PhonePage.Status.READY || page.status() == PhonePage.Status.STARTING) {

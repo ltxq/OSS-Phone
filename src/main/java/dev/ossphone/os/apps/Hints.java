@@ -80,14 +80,27 @@ final class Hints {
    /** What to show now, or null: a drawing and a line. */
    private String[] what(Match m, double waited) {
       boolean late = this.wrong != null || waited > (this.knows ? LATER : FIRST);
-      return switch (m) {
-         case Bowling b when b.phase == Bowling.Phase.AIM && b.turn() == 0 -> late ? new String[]{"flick", this.wrong != null ? this.wrong : "Hold and swipe up, fast!"} : null;
-         case Archery a when a.phase == Archery.Phase.AIM && a.turn() == 0 -> late ? new String[]{"aim", "Hold, move to aim, let go"} : null;
-         case Golf g when g.mine() -> late ? new String[]{"pull", "Hold, pull down, let go"} : null;
-         case Tennis t when t.phase == Tennis.Phase.SERVE && t.server() == 0 -> late ? new String[]{"click", "Click to serve"} : null;
-         case Tennis t when this.missed >= 2 && (t.phase == Tennis.Phase.SERVE || t.phase == Tennis.Phase.POINT) -> new String[]{"click", "Click when the ball comes close"};
-         default -> null;
-      };
+      if (m instanceof Bowling b && b.phase == Bowling.Phase.AIM && b.turn() == 0) {
+         return late ? new String[]{"flick", this.wrong != null ? this.wrong : "Hold and swipe up, fast!"} : null;
+      }
+
+      if (m instanceof Archery a && a.phase == Archery.Phase.AIM && a.turn() == 0) {
+         return late ? new String[]{"aim", "Hold, move to aim, let go"} : null;
+      }
+
+      if (m instanceof Golf g && g.mine()) {
+         return late ? new String[]{"pull", "Hold, pull down, let go"} : null;
+      }
+
+      if (m instanceof Tennis t && t.phase == Tennis.Phase.SERVE && t.server() == 0) {
+         return late ? new String[]{"click", "Click to serve"} : null;
+      }
+
+      if (m instanceof Tennis t && this.missed >= 2 && (t.phase == Tennis.Phase.SERVE || t.phase == Tennis.Phase.POINT)) {
+         return new String[]{"click", "Click when the ball comes close"};
+      }
+
+      return null;
    }
 
    /** Karts wait for nobody: only for one who stands still, or never steers. */

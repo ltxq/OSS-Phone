@@ -142,6 +142,11 @@ public final class HeadScreen extends dev.ossphone.mc.PhoneScreenBase {
    @Override
    public boolean keyPressed(KeyEvent event) {
       int k = event.key();
+      if (this.fitting != null && event.hasControlDown() && k == InputConstants.KEY_Z) {
+         this.fitting.undo(event.hasShiftDown());
+         return true;
+      }
+
       if (this.fitting != null && (k == InputConstants.KEY_UP || k == InputConstants.KEY_DOWN || k == InputConstants.KEY_LEFT || k == InputConstants.KEY_RIGHT)) {
          this.fitting.key(k == InputConstants.KEY_UP ? 1 : k == InputConstants.KEY_DOWN ? -1 : 0, k == InputConstants.KEY_RIGHT ? 1 : k == InputConstants.KEY_LEFT ? -1 : 0);
          return true;

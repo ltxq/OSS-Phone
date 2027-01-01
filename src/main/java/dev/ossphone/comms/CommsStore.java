@@ -85,6 +85,89 @@ public final class CommsStore {
       public String theirMark;
       /** The other side may not know of my mark yet. */
       public boolean markWaits;
+      /** What this answers, or null. */
+      public Quote re;
+      /** In a group: who wrote it (null: we did), who has got ours, how many it is for, and who put which emoji on it. */
+      public String from;
+      public List<String> got;
+      public int people;
+      public Map<String, Mark> marks;
+
+      /** So many have ours. */
+      public int gotBy() {
+         return this.got == null ? 0 : this.got.size();
+      }
+
+      private Message copy() {
+         Message c = new Message();
+         c.id = this.id;
+         c.mine = this.mine;
+         c.text = this.text;
+         c.at = this.at;
+         c.status = this.status;
+         c.cover = this.cover;
+         c.myMark = this.myMark;
+         c.theirMark = this.theirMark;
+         c.re = this.re;
+         c.from = this.from;
+         c.people = this.people;
+         c.got = this.got == null ? null : List.copyOf(this.got);
+         c.marks = this.marks == null ? null : new LinkedHashMap<>(this.marks);
+         if (this.photo != null) {
+            c.photo = new Photo();
+            c.photo.size = this.photo.size;
+            c.photo.sha = this.photo.sha;
+            c.photo.w = this.photo.w;
+            c.photo.h = this.photo.h;
+            c.photo.secs = this.photo.secs;
+            c.photo.wave = this.photo.wave;
+            c.photo.here = this.photo.here;
+            c.photo.broken = this.photo.broken;
+         }
+
+         return c;
+      }
+   }
+
+   /** The emoji of somebody in a group ("": taken off again), and since when. */
+   public static final class Mark {
+      public String e;
+      public long at;
+   }
+
+   /** The beginning of a message that is answered: kept with the answer, so that it is there when the message is gone. */
+   public static final class Quote {
+      public String id;
+      public boolean mine;
+      /** In a group: who wrote it. */
+      public String by;
+      public String text;
+
+      /** What came from outside is cut to what it may be; null if that is nothing. */
+      static Quote of(String id, boolean mine, String by, String text) {
+         String t = text.replaceAll("\\s+", " ").strip();
+         if (!id.matches("[0-9a-f]{16}") || t.isEmpty()) {
+            return null;
+         }
+
+         Quote q = new Quote();
+         q.id = id;
+         q.mine = mine;
+         q.by = by;
+         q.text = t.length() <= GroupChat.QUOTE ? t : t.substring(0, t.offsetByCodePoints(0, Math.min(t.codePointCount(0, t.length()), GroupChat.QUOTE))) + "\u2026";
+         return q;
+      }
+
+      /** To answer this one. */
+      public static Quote to(Message m) {
+         return of(m.id, m.mine, m.from, m.text);
+      }
+   }
+
+   /** The chat of a group. */
+   private static final class Room {
+      String group;
+      String name;
    }
 
    /** The photo or the voice of a message; what it shows or says is a file of its own. */
@@ -117,6 +200,8 @@ public final class CommsStore {
       Map<String, Long> declined = new LinkedHashMap<>();
       /** Who was a friend and was removed: their phone may still think so, and that is no request. */
       List<String> left = new ArrayList<>();
+      /** The chats of groups, by {@link GroupChat#room}; one stays when its group is gone. */
+      Map<String, Room> rooms = new LinkedHashMap<>();
    }
 
    private final Path dir;
@@ -164,6 +249,10 @@ public final class CommsStore {
 
          if (this.book.left == null) {
             this.book.left = new ArrayList<>();
+         }
+
+         if (this.book.rooms == null) {
+            this.book.rooms = new LinkedHashMap<>();
          }
 
          if (this.book.contacts.stream().anyMatch(c -> c.friend == null)) {
@@ -250,6 +339,10 @@ public final class CommsStore {
       this.saveBook();
    }
 
+   private static <T> T last(List<T> of) {
+      return of.get(of.size() - 1);
+   }
+
    /** No longer one who was turned away or removed. */
    private void back(String uuid) {
       this.book().declined.remove(uuid);
@@ -258,7 +351,9 @@ public final class CommsStore {
 
    /** The newest first. */
    public synchronized List<Request> requests() {
-      return new ArrayList<>(this.book().requests.reversed());
+      List<Request> all = new ArrayList<>(this.book().requests);
+      java.util.Collections.reverse(all);
+      return all;
    }
 
    public synchronized Request request(UUID id) {
@@ -485,6 +580,11 @@ public final class CommsStore {
          return c.shown();
       }
 
+      Room room = this.book().rooms.get(id.toString());
+      if (room != null) {
+         return room.name;
+      }
+
       Request r = this.request(id);
       return r != null ? r.name : id.toString().substring(0, 8);
    }
@@ -546,7 +646,7 @@ public final class CommsStore {
          List<String> left = this.book().left;
          left.add(c.uuid);
          while (left.size() > MAX_TURNED) {
-            left.removeFirst();
+            left.remove(0);
          }
       }
 
@@ -632,7 +732,7 @@ public final class CommsStore {
       List<Call> calls = this.book().calls;
       calls.add(c);
       while (calls.size() > MAX_CALLS) {
-         calls.removeFirst();
+         calls.remove(0);
       }
 
       this.saveBook();
@@ -648,27 +748,7 @@ public final class CommsStore {
    public synchronized List<Message> messages(UUID id) {
       List<Message> out = new ArrayList<>();
       for (Message m : this.chat(id)) {
-         Message c = new Message();
-         c.id = m.id;
-         c.mine = m.mine;
-         c.text = m.text;
-         c.at = m.at;
-         c.status = m.status;
-         c.cover = m.cover;
-         c.myMark = m.myMark;
-         c.theirMark = m.theirMark;
-         if (m.photo != null) {
-            c.photo = new Photo();
-            c.photo.size = m.photo.size;
-            c.photo.w = m.photo.w;
-            c.photo.h = m.photo.h;
-            c.photo.secs = m.photo.secs;
-            c.photo.wave = m.photo.wave;
-            c.photo.here = m.photo.here;
-            c.photo.broken = m.photo.broken;
-         }
-
-         out.add(c);
+         out.add(m.copy());
       }
 
       return out;
@@ -698,7 +778,115 @@ public final class CommsStore {
       }
    }
 
-   /** Every contact that has a chat, newest message first. */
+   // ------------------------------------------------------------ the chats of groups
+
+   /** This group has a chat, and is called so. */
+   public synchronized void room(UUID room, String group, String name) {
+      Room r = this.book().rooms.get(room.toString());
+      if (r == null || !name.equals(r.name)) {
+         r = new Room();
+         r.group = group;
+         r.name = name;
+         this.book().rooms.put(room.toString(), r);
+         this.saveBook();
+      }
+   }
+
+   /** The group whose chat this is, or null: it is the chat of a player. */
+   public synchronized String group(UUID room) {
+      Room r = room == null ? null : this.book().rooms.get(room.toString());
+      return r == null ? null : r.group;
+   }
+
+   /** False if it was here already, or was deleted. Every message of a group has an id of its own: photos are kept under it. */
+   synchronized boolean addToRoom(UUID room, Message m) {
+      if (this.book().gone.contains("-" + m.id) || this.inRoom(room, m.id) != null) {
+         return false;
+      }
+
+      m.status = DELIVERED;
+      List<Message> chat = this.chat(room);
+      // It may have been on its way for days, behind others.
+      int at = chat.size();
+      while (at > 0 && chat.get(at - 1).at > m.at) {
+         at--;
+      }
+
+      chat.add(at, m);
+      this.saveChat(room);
+      return true;
+   }
+
+   /** The message with this id, whoever wrote it, or null. */
+   synchronized Message inRoom(UUID room, String id) {
+      for (Message m : this.chat(room)) {
+         if (m.id.equals(id)) {
+            return m;
+         }
+      }
+
+      return null;
+   }
+
+   synchronized boolean lacksPhoto(UUID room, String by, String id) {
+      Message m = this.inRoom(room, id);
+      return m != null && by.equals(m.from) && m.photo != null && !m.photo.here && !m.photo.broken;
+   }
+
+   /** Ours went out to so many people. */
+   synchronized void sentTo(UUID room, String id, int people) {
+      Message m = this.find(room, id, true);
+      if (m != null) {
+         m.people = people;
+         m.status = SENT;
+         this.saveChat(room);
+      }
+   }
+
+   /** {@code who} has our message. */
+   synchronized void arrived(UUID room, String id, String who) {
+      Message m = this.find(room, id, true);
+      if (m != null && (m.got == null || !m.got.contains(who))) {
+         if (m.got == null) {
+            m.got = new ArrayList<>();
+         }
+
+         m.got.add(who);
+         m.status = m.got.size() >= m.people ? DELIVERED : SENT;
+         this.saveChat(room);
+      }
+   }
+
+   /** Somebody's emoji on the message that {@code by} wrote; an older one than there is counts no more. False if nothing changes. */
+   synchronized boolean markInRoom(UUID room, String id, String by, String who, String me, String emoji, long at) {
+      Message m = this.inRoom(room, id);
+      if (m == null || !by.equals(m.mine ? me : m.from)) {
+         return false;
+      }
+
+      Mark old = m.marks == null ? null : m.marks.get(who);
+      String e = emoji == null ? "" : emoji;
+      if (old != null && (old.at >= at || old.e.equals(e)) || old == null && e.isEmpty()) {
+         return false;
+      }
+
+      if (m.marks == null) {
+         m.marks = new LinkedHashMap<>();
+      }
+
+      Mark now = new Mark();
+      now.e = e;
+      now.at = at;
+      m.marks.put(who, now);
+      if (who.equals(me)) {
+         m.myMark = emoji;
+      }
+
+      this.saveChat(room);
+      return true;
+   }
+
+   /** Every contact and group that has a chat, newest message first. */
    public synchronized List<UUID> threads() {
       List<UUID> ids = new ArrayList<>();
       for (Contact c : this.book().contacts) {
@@ -708,7 +896,14 @@ public final class CommsStore {
          }
       }
 
-      ids.sort((a, b) -> Long.compare(this.chat(b).getLast().at, this.chat(a).getLast().at));
+      for (String s : this.book().rooms.keySet()) {
+         UUID id = UUID.fromString(s);
+         if (!this.chat(id).isEmpty()) {
+            ids.add(id);
+         }
+      }
+
+      ids.sort((a, b) -> Long.compare(last(this.chat(b)).at, last(this.chat(a)).at));
       return ids;
    }
 
@@ -724,7 +919,7 @@ public final class CommsStore {
       List<String> gone = this.book().gone;
       away.stream().filter(m -> !m.mine).forEach(m -> gone.add(mark(m)));
       while (gone.size() > 500) {
-         gone.removeFirst();
+         gone.remove(0);
       }
 
       this.saveChat(id);
@@ -797,6 +992,16 @@ public final class CommsStore {
    synchronized boolean isMine(UUID id, String msgId) {
       Message m = this.find(id, msgId, true);
       return m != null && m.photo != null;
+   }
+
+   /** The photo of a message in a group, whoever sent it, or null. */
+   synchronized byte[] roomPhoto(UUID room, String msgId) {
+      Message m = this.inRoom(room, msgId);
+      try {
+         return m != null && m.photo != null && m.photo.here ? Files.readAllBytes(this.file(room, msgId, m.photo.secs > 0)) : null;
+      } catch (java.io.IOException e) {
+         return null;
+      }
    }
 
    /** A photo I sent to this contact, or null. */
@@ -876,6 +1081,13 @@ public final class CommsStore {
       return this.addMine(id, text, null, null);
    }
 
+   synchronized Message addAnswer(UUID id, String text, Quote re) {
+      Message m = this.addMine(id, text);
+      m.re = re;
+      this.saveChat(id);
+      return m;
+   }
+
    synchronized Message addClip(UUID id, String link, String cover) {
       Message m = this.addMine(id, link);
       m.cover = cover;
@@ -888,7 +1100,7 @@ public final class CommsStore {
       int n = 0;
       for (Contact c : this.book().contacts) {
          List<Message> chat = this.chat(UUID.fromString(c.uuid));
-         if (!chat.isEmpty() && !chat.getLast().mine && chat.getLast().at > at) {
+         if (!chat.isEmpty() && !last(chat).mine && last(chat).at > at) {
             n++;
          }
       }
@@ -919,6 +1131,10 @@ public final class CommsStore {
 
    /** False if it was already here (sent again after a lost ack). */
    synchronized boolean addTheirs(UUID id, String msgId, String text, long at, Photo photo, String cover) {
+      return this.addTheirs(id, msgId, text, at, photo, cover, null);
+   }
+
+   synchronized boolean addTheirs(UUID id, String msgId, String text, long at, Photo photo, String cover, Quote re) {
       List<Message> chat = this.chat(id);
       if (this.book().gone.contains("-" + msgId)) {
          return false;
@@ -938,6 +1154,7 @@ public final class CommsStore {
       m.status = DELIVERED;
       m.photo = photo;
       m.cover = cover;
+      m.re = re;
       chat.add(m);
       this.saveChat(id);
       return true;

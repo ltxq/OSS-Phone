@@ -166,7 +166,9 @@ final class BrowserInstaller {
 			}
 		} finally {
 			// Unlike close this does not wait for transfers that hang.
+			//? if >=1.21 {
 			client.shutdownNow();
+			//?}
 		}
 	}
 

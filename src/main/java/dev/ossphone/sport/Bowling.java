@@ -3,7 +3,6 @@ package dev.ossphone.sport;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 /** Ten-pin bowling: the ball on its lane, the pins as they fall and take each other along, and the score. Metres and seconds. */
 public final class Bowling extends Match {

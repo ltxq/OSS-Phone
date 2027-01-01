@@ -13,6 +13,7 @@ import dev.ossphone.os.Icons;
 import dev.ossphone.os.Menu;
 import dev.ossphone.os.PhoneApp;
 import dev.ossphone.os.PhoneOS;
+import dev.ossphone.os.TextArea;
 import dev.ossphone.os.TextEdit;
 import dev.ossphone.os.Ui;
 import java.awt.Color;
@@ -421,24 +422,11 @@ public final class NotesApp implements PhoneApp {
    /** One line on the screen: which part of the text it is, and where its letters begin. */
    private record Line(int from, int to, float y, float height, boolean first, float[] x, int[] at) {
       float place(int index) {
-         for (int i = 0; i < this.at.length; i++) {
-            if (this.at[i] >= index) {
-               return this.x[i];
-            }
-         }
-
-         return this.x[this.x.length - 1];
+         return TextArea.place(this.x, this.at, index);
       }
 
       int letter(float px) {
-         int best = 0;
-         for (int i = 1; i < this.x.length; i++) {
-            if (Math.abs(this.x[i] - px) < Math.abs(this.x[best] - px)) {
-               best = i;
-            }
-         }
-
-         return this.at[best];
+         return TextArea.letter(this.x, this.at, px);
       }
    }
 
@@ -499,7 +487,7 @@ public final class NotesApp implements PhoneApp {
                n = space + 1;
             } else if (k + n < letters.size() && letters.get(k + n).equals(" ")) {
                xs = new ArrayList<>(xs.subList(0, n + 1));
-               xs.add(Math.min(max, xs.getLast() + 6.0F));
+               xs.add(Math.min(max, xs.get(xs.size() - 1) + 6.0F));
                n++;
             }
 
@@ -535,7 +523,7 @@ public final class NotesApp implements PhoneApp {
 
    private int indexAt(float x, float y) {
       float ty = y - TEXT_TOP + this.textY;
-      Line hit = this.lines.isEmpty() ? null : this.lines.getFirst();
+      Line hit = this.lines.isEmpty() ? null : this.lines.get(0);
       for (Line l : this.lines) {
          if (l.y <= ty) {
             hit = l;
@@ -557,7 +545,7 @@ public final class NotesApp implements PhoneApp {
       g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
       this.lay(g, os);
       Line on = this.lines.get(this.lineOf(this.edit.caret()));
-      Line end = this.lines.getLast();
+      Line end = this.lines.get(this.lines.size() - 1);
       float room = TEXT_END - TEXT_TOP;
       if (this.follow) {
          this.follow = false;

@@ -388,7 +388,7 @@ public final class Art {
 
    /** Which layers there are: true if something is under the case (or on the bare phone), and on it. */
    static boolean any(Look look, boolean on) {
-      return look.stickers.stream().anyMatch(s -> on(look, s) == on);
+      return on && look.patterned() || look.stickers.stream().anyMatch(s -> on(look, s) == on);
    }
 
    private static boolean on(Look look, Look.Sticker s) {
@@ -403,6 +403,12 @@ public final class Art {
       g.setComposite(AlphaComposite.SrcOver);
       double s = to.getWidth() / WIDE;
       g.scale(s, s);
+      if (on && look.patterned()) {
+         Graphics2D print = (Graphics2D)g.create();
+         Patterns.draw(print, look.pattern, look.ink);
+         print.dispose();
+      }
+
       for (Look.Sticker q : look.stickers) {
          if (on(look, q) == on) {
             double d = q.size / BARE;

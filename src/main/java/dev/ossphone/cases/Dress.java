@@ -39,6 +39,10 @@ public final class Dress {
 
    private static String key(Look look, boolean on, int wide) {
       StringBuilder s = new StringBuilder().append(look.cased()).append(wide);
+      if (on && look.patterned()) {
+         s.append(look.pattern).append(look.ink);
+      }
+
       for (Look.Sticker q : look.stickers) {
          if ((look.cased() && !q.under) == on) {
             s.append('|').append(q.art).append(q.art.startsWith("i:") && !MyPictures.has(q.art.substring(2)) ? "?" : "").append(',').append(q.u).append(',').append(q.v).append(',').append(q.size).append(',').append(q.turn).append(q.edge);

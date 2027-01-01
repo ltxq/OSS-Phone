@@ -35,7 +35,7 @@ public final class CaseRender {
       private Object now;
 
       Skin(String name) {
-         this.id = Identifier.fromNamespaceAndPath(OssPhone.ID, name);
+         this.id = Mc.id(OssPhone.ID, name);
       }
 
       private void size(int w, int h, int levels) {
@@ -239,7 +239,7 @@ public final class CaseRender {
       double swayX = 0.0;
       double swayY = 0.0;
       if (mc.player != null && dress.look.strapped()) {
-         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+         float partial = dev.ossphone.mc.Mc.part(mc, true);
          float y = mc.player.getViewYRot(partial);
          float p = mc.player.getViewXRot(partial);
          net.minecraft.world.phys.Vec3 v = mc.player.getDeltaMovement();

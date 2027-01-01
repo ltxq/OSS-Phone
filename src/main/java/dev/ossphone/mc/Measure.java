@@ -23,6 +23,7 @@ final class Measure implements MultiBufferSource {
    @Override
    public VertexConsumer getBuffer(RenderType like) {
       return new VertexConsumer() {
+         //? if >=1.21 {
          @Override
          public VertexConsumer addVertex(float x, float y, float z) {
             Measure.this.x0 = Math.min(Measure.this.x0, x);
@@ -58,6 +59,55 @@ final class Measure implements MultiBufferSource {
          public VertexConsumer setNormal(float x, float y, float z) {
             return this;
          }
+         //?} else {
+         /^@Override
+         public VertexConsumer vertex(double x, double y, double z) {
+            Measure.this.x0 = Math.min(Measure.this.x0, (float)x);
+            Measure.this.y0 = Math.min(Measure.this.y0, (float)y);
+            Measure.this.z0 = Math.min(Measure.this.z0, (float)z);
+            Measure.this.x1 = Math.max(Measure.this.x1, (float)x);
+            Measure.this.y1 = Math.max(Measure.this.y1, (float)y);
+            Measure.this.z1 = Math.max(Measure.this.z1, (float)z);
+            return this;
+         }
+
+         @Override
+         public VertexConsumer color(int r, int g, int b, int a) {
+            return this;
+         }
+
+         @Override
+         public VertexConsumer uv(float u, float v) {
+            return this;
+         }
+
+         @Override
+         public VertexConsumer overlayCoords(int u, int v) {
+            return this;
+         }
+
+         @Override
+         public VertexConsumer uv2(int u, int v) {
+            return this;
+         }
+
+         @Override
+         public VertexConsumer normal(float x, float y, float z) {
+            return this;
+         }
+
+         @Override
+         public void endVertex() {
+         }
+
+         @Override
+         public void defaultColor(int r, int g, int b, int a) {
+         }
+
+         @Override
+         public void unsetDefaultColor() {
+         }
+         ^///?}
       };
    }
 }

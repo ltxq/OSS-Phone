@@ -293,7 +293,7 @@ public final class BeatChecks {
       os.back();
       os.back();
       draw(3);
-      tap(200.0F, 380.0F);
+      tap(400.0F, 380.0F);
       draw(2);
       // The one that was read last is for another number of lanes.
       for (Object[] e : new Object[][]{{"look", dev.ossphone.beat.Skin.stage(home.resolve("files/a.osk"), 1)}, {"lookOf", "x/1"}}) {
@@ -325,7 +325,7 @@ public final class BeatChecks {
       check("a song is played with the skin, by itself", play.score() == 1_000_000 && field("stage").toString().equals("OVER"));
       os.back();
       draw(2);
-      tap(200.0F, 380.0F);
+      tap(400.0F, 380.0F);
       Field f = field("saved").getClass().getDeclaredField("skin");
       f.setAccessible(true);
       f.set(field("saved"), "");
@@ -389,8 +389,12 @@ public final class BeatChecks {
       draw(3);
       check("lane keys while playing", os.plays(Keys.of('D')) && !os.plays(Keys.of('G')));
       Play play = (Play)field("play");
-      boolean[] pressed = new boolean[4];
-      String keys = "DFJK";
+      java.util.Set<Chart.Note> pressed = new java.util.HashSet<>();
+      Method lane = BeatApp.class.getDeclaredMethod("lane", int.class, boolean.class, long.class);
+      lane.setAccessible(true);
+      os.held(Keys.of('D'), true);
+      check("a key presses its lane", ((boolean[])field("down"))[0]);
+      os.held(Keys.of('D'), false);
       java.util.Set<Chart.Note> done = new java.util.HashSet<>();
       double was = Double.NaN;
       long wasAt = 0L;
@@ -407,13 +411,19 @@ public final class BeatChecks {
 
             was = now;
             wasAt = t;
+            // Like in the game, a press counts from when it was done, however long the computer was busy since. What
+            // is heard once more after a pause is not played.
+            double from = (Double)field("resumeAt");
             for (Chart.Note n : play.chart.notes) {
-               if (!pressed[n.lane()] && now >= n.at() && now < n.at() + 100.0 && done.add(n)) {
-                  os.held(Keys.of(keys.charAt(n.lane())), true);
-                  pressed[n.lane()] = true;
-               } else if (pressed[n.lane()] && now >= n.end() + (n.hold() ? 0.0 : 70.0) && now < n.end() + 100.0) {
-                  os.held(Keys.of(keys.charAt(n.lane())), false);
-                  pressed[n.lane()] = false;
+               double at = Math.max(n.at(), from);
+               double end = Math.max(at + 1.0, n.end() + (n.hold() ? 0.0 : 70.0));
+               if (now >= at && at < n.at() + 100.0 && done.add(n)) {
+                  lane.invoke(app, n.lane(), true, t - (long)((now - at) * 1.0E6));
+                  pressed.add(n);
+               }
+
+               if (now >= end && pressed.remove(n)) {
+                  lane.invoke(app, n.lane(), false, t - (long)((now - end) * 1.0E6));
                }
             }
 
@@ -424,7 +434,7 @@ public final class BeatChecks {
                draw(20);
                check("Escape makes a pause", field("stage").toString().equals("PAUSED") && !os.plays(Keys.of('D')));
                SHOTS.add(draw(2));
-               java.util.Arrays.fill(pressed, false);
+               pressed.clear();
                tap(250.0F, 465.0F);
                was = Double.NaN;
             }

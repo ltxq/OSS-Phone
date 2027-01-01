@@ -42,6 +42,13 @@ final class GroupsPage {
       this.hits = hits;
    }
 
+   /** {@code id} null: the list of all groups, or ({@code pick}) the first page of a new one. */
+   void show(String id, boolean pick) {
+      this.reset();
+      this.open = id;
+      this.picking = pick;
+   }
+
    private static Comms comms() {
       return Comms.get();
    }
@@ -169,7 +176,7 @@ final class GroupsPage {
    }
 
    /** A group has two heads for a face. */
-   private static void face(Graphics2D g, float cx, float cy, float r, String id) {
+   static void face(Graphics2D g, float cx, float cy, float r, String id) {
       g.setColor(Color.getHSBColor(Math.floorMod(id.hashCode(), 360) / 360.0F, 0.42F, 0.72F));
       g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2.0F, r * 2.0F));
       Icons.PERSON.draw(g, cx + r * 0.32F, cy - r * 0.05F, r * 0.85F, new Color(255, 255, 255, 150));
@@ -241,15 +248,30 @@ final class GroupsPage {
       Ui.center(g, big, Ui.LABEL, Ui.fit(g, big, one.name, PhoneOS.W - 40.0F), PhoneOS.W / 2.0F, 316.0F);
       Font line = os.fonts.regular(18.0F);
       Ui.center(g, line, there.isEmpty() ? Ui.SECONDARY : Ui.GREEN, Ui.fit(g, line, about(groups, one, there), PhoneOS.W - 40.0F), PhoneOS.W / 2.0F, 348.0F);
+      float half = (PhoneOS.W - Ui.MARGIN * 2.0F - 10.0F) / 2.0F;
       g.setColor(Ui.GREEN);
-      g.fill(Ui.round(Ui.MARGIN, 376.0F, PhoneOS.W - Ui.MARGIN * 2.0F, 58.0F, 16.0F));
+      g.fill(Ui.round(Ui.MARGIN, 376.0F, half, 58.0F, 16.0F));
       Font bf = os.fonts.semibold(22.0F);
       String label = there.isEmpty() || ours ? "Call Group" : "Join Call";
-      Icons.HANDSET.draw(g, PhoneOS.W / 2.0F - Ui.width(g, bf, Lang.t(label)) / 2.0F - 20.0F, 405.0F, 24.0F, Color.WHITE);
-      Ui.center(g, bf, Color.WHITE, label, PhoneOS.W / 2.0F + 6.0F, 413.0F);
-      this.hits.add(Ui.MARGIN, 376.0F, PhoneOS.W - Ui.MARGIN * 2.0F, 58.0F, () -> comms().callGroup(one.id));
+      wide(g, bf, Icons.HANDSET, label, Ui.MARGIN, half);
+      this.hits.add(Ui.MARGIN, 376.0F, half, 58.0F, () -> comms().callGroup(one.id));
+      g.setColor(ACCENT);
+      g.fill(Ui.round(Ui.MARGIN + half + 10.0F, 376.0F, half, 58.0F, 16.0F));
+      wide(g, bf, Icons.BUBBLE, "Message", Ui.MARGIN + half + 10.0F, half);
+      this.hits.add(Ui.MARGIN + half + 10.0F, 376.0F, half, 58.0F, () -> {
+         MessagesApp.openThread(comms().groupRoom(one));
+         os.openApp("messages");
+      });
       Ui.caption(g, os, "People", 476.0F, false);
       PhoneCallApp.notice(g, os);
+   }
+
+   /** A symbol and a word in the middle of a wide button. */
+   private static void wide(Graphics2D g, Font f, Icons.Glyph glyph, String label, float x, float w) {
+      Font fits = Ui.smaller(g, f, label, w - 56.0F);
+      float cx = x + w / 2.0F;
+      glyph.draw(g, cx - Ui.width(g, fits, Lang.t(label)) / 2.0F - 12.0F, 405.0F, 24.0F, Color.WHITE);
+      Ui.center(g, fits, Color.WHITE, label, cx + 12.0F, 413.0F);
    }
 
    private void person(Graphics2D g, PhoneOS os, CommsStore store, Groups.Group one, Groups.Member m, float y, boolean talks) {
@@ -366,6 +388,7 @@ final class GroupsPage {
          Groups.Group made = comms().createGroup(name, who);
          this.reset();
          if (made != null) {
+            comms().groupRoom(made);
             this.open = made.id;
          }
       });

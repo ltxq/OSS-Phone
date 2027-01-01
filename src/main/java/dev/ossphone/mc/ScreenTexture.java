@@ -127,7 +127,7 @@ public final class ScreenTexture extends AbstractTexture {
          NativeImage img = levels[i];
          for (int r = 0; r < runs.length; r += 2) {
             int from = runs[r] >> i;
-            int to = dev.ossphone.render.ScreenCanvas.levelEnd(runs[r + 1], height, img.getHeight(), i);
+            int to = dev.ossphone.render.Levels.end(runs[r + 1], height, img.getHeight(), i);
             if (to > from) {
                Gl.rows(i, from, img.getWidth(), to - from, Mc.address(img) + (long)from * img.getWidth() * 4L);
             }
@@ -190,7 +190,7 @@ public final class ScreenTexture extends AbstractTexture {
          NativeImage img = levels[i];
          for (int r = 0; r < runs.length; r += 2) {
             int from = runs[r] >> i;
-            int to = dev.ossphone.render.ScreenCanvas.levelEnd(runs[r + 1], height, img.getHeight(), i);
+            int to = dev.ossphone.render.Levels.end(runs[r + 1], height, img.getHeight(), i);
             if (to > from) {
                //? if >=26.2 {
                java.nio.ByteBuffer rows = org.lwjgl.system.MemoryUtil.memByteBuffer(img.getPointer() + (long)from * img.getWidth() * 4L, (to - from) * img.getWidth() * 4);

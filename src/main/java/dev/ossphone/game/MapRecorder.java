@@ -159,4 +159,15 @@ final class MapRecorder {
       return Long.toHexString(fingerprint(level));
       //?}
    }
+
+   /** What {@link #room} is in the version that is not told the seed, for finding each other from one version to another. */
+   static String spawn(ClientLevel level) {
+      //? if >=26.4 {
+      /*return "";
+      *///?} else if >=1.21.9 {
+      return "spawn " + level.getRespawnData().dimension().identifier() + " " + level.getRespawnData().pos().asLong();
+      //?} else {
+      /*return "spawn minecraft:overworld " + level.getLevelData().getSpawnPos().asLong();
+      *///?}
+   }
 }

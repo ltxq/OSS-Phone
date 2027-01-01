@@ -101,11 +101,9 @@ public final class PoolApp implements PhoneApp {
    /** The finger went so far that it pulls the page or the list. Until then it is a tap, and the words stay where they are. */
    private boolean pulled;
    private static final float PULL = 20.0F;
-   private boolean onButton;
    private boolean wasLandscape;
    private long soundAt;
    private final dev.ossphone.pool.Lounge lounge = new dev.ossphone.pool.Lounge();
-   private int musicBefore = 6;
    // What moves besides the balls.
    private final Fx under = new Fx();
    private final Fx fx = new Fx();
@@ -306,16 +304,6 @@ public final class PoolApp implements PhoneApp {
       } else {
          Device.get().music(null, 0.0F);
       }
-   }
-
-   /** On or off, as loud as before. */
-   private void switchMusic() {
-      int loud = OssConfig.get().poolMusic();
-      if (loud > 0) {
-         this.musicBefore = loud;
-      }
-
-      OssConfig.get().setPoolMusic(loud > 0 ? 0 : this.musicBefore, true);
    }
 
    private void hear(Table.Sound s, double force) {
@@ -707,7 +695,7 @@ public final class PoolApp implements PhoneApp {
       g.setColor(new Color(6, 12, 24, 165));
       g.fill(Ui.round(PLAYER_X - 16.0F, PLAYER_Y - 14.0F, 330.0F, 100.0F, 24.0F));
       this.note(g, PLAYER_X + 20.0F, PLAYER_Y + 22.0F, loud > 0);
-      this.hits.add(PLAYER_X - 16.0F, PLAYER_Y - 14.0F, 66.0F, 78.0F, this::switchMusic);
+      this.hits.add(PLAYER_X - 16.0F, PLAYER_Y - 14.0F, 66.0F, 78.0F, OssConfig.get()::switchPoolMusic);
       Ui.text(g, os.fonts.semibold(20.0F), loud > 0 ? Color.WHITE : FAINT, loud > 0 ? this.lounge.now().title() : "Music off", BAR_X, PLAYER_Y + 15.0F);
       if (loud > 0) {
          float x = BAR_X + BAR_W - 10.0F;
@@ -1086,7 +1074,7 @@ public final class PoolApp implements PhoneApp {
       }
 
       this.note(g, KEYS - 1.0F, 192.0F, OssConfig.get().poolMusic() > 0);
-      this.hits.add(KEYS - 36.0F, 156.0F, 72.0F, 72.0F, this::switchMusic);
+      this.hits.add(KEYS - 36.0F, 156.0F, 72.0F, 72.0F, OssConfig.get()::switchPoolMusic);
       this.chevron(g, KEYS, 106.0F);
       this.hits.add(KEYS - 36.0F, 70.0F, 72.0F, 72.0F, this::goBack);
       if (game.phase == Game.Phase.OVER || pool.friendLeft() || game.lesson != null) {

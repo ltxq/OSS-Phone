@@ -142,10 +142,10 @@ public final class BackChecks {
          whole &= ids.add(i.id()) && !i.name().isBlank() && (!i.optional() || !i.kind().isBlank());
       }
 
-      check("every app is there once, with its texts", whole && ids.size() == 25);
-      check("the games", Apps.in(Apps.Group.GAMES).equals(List.of("rush", "pool", "chess", "sports", "niamania")));
+      check("every app is there once, with its texts", whole && ids.size() == 26);
+      check("the games", Apps.in(Apps.Group.GAMES).equals(List.of("rush", "pool", "chess", "sports", "niamania", "brain")));
       check("the library's order", Apps.in(Apps.Group.DAILY).equals(List.of("camera", "photos", "notes", "calculator", "translate", "clock", "calendar", "weather", "maps", "convert")) && Apps.in(Apps.Group.WATCH).equals(List.of("tiktok", "metube", "music", "browser")) && Apps.in(Apps.Group.TALK).equals(List.of("phone", "contacts", "messages", "air")));
-      check("what can be removed", Apps.ALL.stream().filter(Apps.Info::optional).map(Apps.Info::id).toList().equals(List.of("tiktok", "metube", "browser", "music", "rush", "pool", "chess", "sports", "niamania", "convert")));
+      check("what can be removed", Apps.ALL.stream().filter(Apps.Info::optional).map(Apps.Info::id).toList().equals(List.of("tiktok", "metube", "browser", "music", "rush", "pool", "chess", "sports", "niamania", "brain", "convert")));
    }
 
    private static void broken() throws Exception {

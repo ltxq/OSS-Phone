@@ -685,8 +685,8 @@ public final class MusicApp implements PhoneApp {
       this.lineY = y;
       slider(g, LINE_X, y, LINE_W, at, this.drag == Drag.TIME);
       Font small = os.fonts.regular(16.0F);
-      Ui.text(g, small, SOFT, clock(at * all), LINE_X, y + 30.0F);
-      Ui.right(g, small, SOFT, "-" + clock(all - at * all), LINE_X + LINE_W, y + 30.0F);
+      Ui.text(g, small, SOFT, Ui.clock(at * all), LINE_X, y + 30.0F);
+      Ui.right(g, small, SOFT, "-" + Ui.clock(all - at * all), LINE_X + LINE_W, y + 30.0F);
    }
 
    /** Back, play or pause, on. */
@@ -835,11 +835,6 @@ public final class MusicApp implements PhoneApp {
       g.fill(Ui.round(x, y - h * 0.5F, w, h, h * 0.5F));
       g.setColor(new Color(255, 255, 255, 230));
       g.fill(Ui.round(x, y - h * 0.5F, Math.max(h, w * k), h, h * 0.5F));
-   }
-
-   private static String clock(double seconds) {
-      int s = (int)Math.max(0.0, seconds);
-      return s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
    }
 
    // ------------------------------------------------------------------ the remote

@@ -16,7 +16,6 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
@@ -322,13 +321,10 @@ public final class MeTubeApp implements PhoneApp {
       this.hits.bump();
    }
 
-   private static void draw(Graphics2D g, BufferedImage frame, int x, int y, int w, int h) {
-      if (frame.getWidth() == w && frame.getHeight() == h) {
-         g.drawImage(frame, x, y, null);
-      } else {
-         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-         g.drawImage(frame, x, y, w, h, null);
-      }
+   private final dev.ossphone.rush.Enlarger enlarger = new dev.ossphone.rush.Enlarger();
+
+   private void draw(Graphics2D g, BufferedImage frame, int x, int y, int w, int h) {
+      this.enlarger.draw(g, frame, x, y, w, h);
    }
 
    /** A full video from the player window, with the phone's own controls. */
@@ -448,18 +444,13 @@ public final class MeTubeApp implements PhoneApp {
       float ly = y + h - 20.0F;
       double d = player.duration();
       float at = this.seeking >= 0.0F ? this.seeking : d > 0.0 ? (float)Math.min(1.0, player.time() / d) : 0.0F;
-      Ui.text(g, os.fonts.semibold(16.0F), Color.WHITE, clock(at * d) + " / " + clock(d), x0, ly - 16.0F);
+      Ui.text(g, os.fonts.semibold(16.0F), Color.WHITE, Ui.clock(at * d) + " / " + Ui.clock(d), x0, ly - 16.0F);
       g.setColor(new Color(255, 255, 255, 90));
       g.fill(Ui.round(x0, ly - 2.0F, x1 - x0, 4.0F, 4.0F));
       g.setColor(RED);
       g.fill(Ui.round(x0, ly - 2.0F, (x1 - x0) * at, 4.0F, 4.0F));
       g.fill(new java.awt.geom.Ellipse2D.Float(x0 + (x1 - x0) * at - 8.0F, ly - 8.0F, 16.0F, 16.0F));
       corners(g, x1 + 38.0F, ly - 6.0F, 11.0F);
-   }
-
-   private static String clock(double seconds) {
-      int s = (int)Math.max(0.0, seconds);
-      return s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
    }
 
    private float videoH() {

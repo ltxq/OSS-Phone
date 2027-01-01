@@ -48,7 +48,7 @@ public final class GameDevice implements Device {
 
    @Override
    public byte[] file(String name) {
-      try (java.io.InputStream in = mc().getResourceManager().open(net.minecraft.resources.Identifier.withDefaultNamespace(name))) {
+      try (java.io.InputStream in = mc().getResourceManager().open(Mc.id(name))) {
          return in.readAllBytes();
       } catch (java.io.IOException | RuntimeException e) {
          return null;
@@ -58,7 +58,7 @@ public final class GameDevice implements Device {
    @Override
    public void sound(String name, float volume, float pitch) {
       Minecraft mc = mc();
-      var event = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.Identifier.withDefaultNamespace(name));
+      var event = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(Mc.id(name));
       //? if >=26.4 {
       /*mc.execute(() -> mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(event), pitch, volume)));
       *///?} else {
@@ -716,6 +716,10 @@ public final class GameDevice implements Device {
          case "reply" -> OssPhone.replyKey;
          case "show" -> OssPhone.showKey;
          case "lock" -> OssPhone.lockKey;
+         case "open" -> OssPhone.openKey;
+         case "hold" -> OssPhone.holdKey;
+         case "rotate" -> OssPhone.rotateKey;
+         case "zoom" -> OssPhone.zoomKey;
          default -> OssPhone.hangUpKey;
       };
    }

@@ -14,7 +14,12 @@ public final class HeadShapes {
    private static final double TAU = Math.PI * 2.0;
    public static final float RY = 2.45F;
    public static final float RZ = 2.15F;
-   public static final float DEEP = 1.75F;
+   /** How square the cups of the wireless ones are: 2 is an ellipse. */
+   public static final double SQUARE = 2.2;
+   /** Where the band goes into them, out from the head. */
+   public static final float ARM = 1.0F;
+   /** How far out their plates are in the middle. */
+   public static final float DEEP = 1.69F;
    public static final float FACE = 0.86F;
    static final double[] SCREWS = {20, 145, 270};
    private static final double DISC = 1.5;
@@ -28,9 +33,8 @@ public final class HeadShapes {
    public final float[] pill;
    public final float[] cushion;
    public final float[] cup;
-   public final float[] ring;
+   public final float[] groove;
    public final float[] lid;
-   public final float[] hinge;
    public final float[] foam;
    public final float[] milled;
    public final float[] face;
@@ -76,11 +80,11 @@ public final class HeadShapes {
       this.pill = lathe(round(-0.5, 0.5, 0.5, 0.5, soft + 1), this.seg(18));
       this.bead = lathe(round(-0.5, 0.5, 0.5, 0.3, soft + 1), this.seg(24));
       this.key = this.pill;
-      this.cushion = lathe(new double[][]{{0.02, 0.62}, {0.05, 0.74}, {0.16, 0.86}, {0.34, 0.95}, {0.52, 0.96}, {0.68, 0.9}, {0.76, 0.8}}, this.seg(56));
-      this.cup = lathe(new double[][]{{0.72, 0.78}, {0.76, 0.86}, {0.88, 0.925}, {1.02, 0.94}, {1.16, 0.915}, {1.32, 0.84}, {1.46, 0.72}}, this.seg(56));
-      this.ring = lathe(new double[][]{{1.45, 0.725}, {1.49, 0.71}, {1.5, 0.68}, {1.48, 0.66}}, this.seg(56));
-      this.lid = lathe(new double[][]{{1.48, 0.665}, {1.56, 0.52}, {1.62, 0.34}, {1.65, 0.17}, {1.66, 0}}, this.seg(56));
-      this.hinge = lathe(new double[][]{{0, 0.62}, {0.12, 0.6}, {0.2, 0.5}, {0.24, 0.3}, {0.25, 0}}, this.seg(24));
+      // The wireless ones: a thick cushion, the housing, a fine groove, and one smooth plate with a soft edge.
+      this.cushion = this.pillow(new double[][]{{0, 0.55}, {0.03, 0.7}, {0.13, 0.85}, {0.32, 0.945}, {0.52, 0.965}, {0.66, 0.92}, {0.72, 0.84}});
+      this.cup = this.pillow(new double[][]{{0.7, 0.85}, {0.73, 0.94}, {0.82, 0.985}, {0.98, 0.995}, {1.14, 0.985}, {1.24, 0.955}, {1.28, 0.92}});
+      this.groove = this.pillow(new double[][]{{1.28, 0.925}, {1.255, 0.91}, {1.25, 0.885}, {1.28, 0.865}});
+      this.lid = this.pillow(new double[][]{{1.27, 0.875}, {1.36, 0.872}, {1.47, 0.84}, {1.56, 0.765}, {1.62, 0.64}, {1.665, 0.42}, {1.685, 0.2}, {DEEP, 0}});
       this.foam = lathe(new double[][]{{0.02, 1.12}, {0.07, 1.24}, {0.18, 1.3}, {0.3, 1.3}, {0.38, 1.22}}, this.seg(48));
       this.milled = milled(level == 0 ? 96 : level == 1 ? 36 : 14);
       List<float[]> f = new ArrayList<>();
@@ -220,6 +224,47 @@ public final class HeadShapes {
       }
 
       return join(out);
+   }
+
+   /** Like a lathe, but between round and square, as a cushion is; the outline runs smoothly through its points. */
+   private float[] pillow(double[][] p) {
+      int seg = this.seg(64);
+      int fine = this.level == 0 ? 4 : this.level == 1 ? 2 : 1;
+      int n = (p.length - 1) * fine;
+      double[][][] rows = new double[n + 1][seg + 1][];
+      for (int i = 0; i <= n; i++) {
+         double[] o = outline(p, (double)i / fine);
+         double[] a = outline(p, Math.max(0.0, (double)i / fine - 0.05));
+         double[] b = outline(p, Math.min(p.length - 1.0, (double)i / fine + 0.05));
+         double dx = b[0] - a[0];
+         double dr = b[1] - a[1];
+         for (int s = 0; s <= seg; s++) {
+            double t = s * TAU / seg;
+            double c = Math.cos(t);
+            double d = Math.sin(t);
+            double far = Math.pow(Math.pow(Math.abs(c), SQUARE) + Math.pow(Math.abs(d), SQUARE), -1.0 / SQUARE);
+            double gc = Math.signum(c) * Math.pow(Math.abs(c) * far, SQUARE - 1.0);
+            double gd = Math.signum(d) * Math.pow(Math.abs(d) * far, SQUARE - 1.0);
+            rows[i][s] = corner(o[0], o[1] * far * c, o[1] * far * d, norm(new double[]{-dr, dx * gc, dx * gd}), 0.5, 0.5);
+         }
+      }
+
+      return tube(rows);
+   }
+
+   private static double[] outline(double[][] p, double at) {
+      int i = Math.min(p.length - 2, (int)at);
+      double t = at - i;
+      double[] o = new double[2];
+      for (int q = 0; q < 2; q++) {
+         double a = p[Math.max(0, i - 1)][q];
+         double b = p[i][q];
+         double c = p[i + 1][q];
+         double d = p[Math.min(p.length - 1, i + 2)][q];
+         o[q] = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+      }
+
+      return o;
    }
 
    private static double[] turned(double[] p, double[] n, double a) {

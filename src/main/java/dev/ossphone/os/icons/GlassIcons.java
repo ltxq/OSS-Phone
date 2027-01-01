@@ -19,7 +19,6 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.time.LocalDate;
 import java.time.format.TextStyle;
-import java.util.Locale;
 
 /** Bright tiles with things lying on them: light from above, a soft shadow below. */
 final class GlassIcons {
@@ -42,6 +41,7 @@ final class GlassIcons {
          case "notes" -> this.notes();
          case "calculator" -> this.calculator();
          case "convert" -> this.convert();
+         case "brain" -> this.brain();
          case "translate" -> this.translate();
          case "phone" -> {
             this.tile(0x6BE585, 0x0FA544);
@@ -257,6 +257,15 @@ final class GlassIcons {
    }
 
    /** One arrow there, one back. */
+   /** Three pieces that lie, and the fourth that is about to fit. */
+   private void brain() {
+      this.tile(0x9B7BFF, 0x5533D6);
+      this.lift(new java.awt.geom.RoundRectangle2D.Double(21.0, 52.0, 27.0, 27.0, 11.0, 11.0), c(0x7DE3FF), c(0x2FA6F0), 60, 60);
+      this.lift(new java.awt.geom.RoundRectangle2D.Double(52.0, 52.0, 27.0, 27.0, 11.0, 11.0), c(0xFFE27A), c(0xFFB020), 60, 60);
+      this.lift(new java.awt.geom.RoundRectangle2D.Double(21.0, 21.0, 27.0, 27.0, 11.0, 11.0), c(0xFF9DB8), c(0xF0507E), 60, 60);
+      this.lift(java.awt.geom.AffineTransform.getRotateInstance(0.3, 68.0, 31.0).createTransformedShape(new java.awt.geom.RoundRectangle2D.Double(55.0, 17.0, 27.0, 27.0, 11.0, 11.0)), SNOW, c(0xE6E0FF), 0, 80);
+   }
+
    private void convert() {
       this.tile(0xFFC15A, 0xF0571E);
       this.lift(arrow(false), SNOW, c(0xFFF0DE), 0, 80);

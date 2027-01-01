@@ -2,7 +2,10 @@ package dev.ossphone.headphones;
 
 /** The headband: one curve over a square head, always clear of its corners and of the skin's outer layer. */
 public final class Band {
-   private static final double FREE = 0.3;
+   /** Between the pad and the skin's outer layer. */
+   private static final double LIES = 0.12;
+   /** How much of its height it takes to get over the head. */
+   private static final double ARCH = 2.7;
    private static final double HALF = 0.17;
    private static final double PAD = 0.42;
    /** Those of the players around, the last ones used. */
@@ -26,10 +29,10 @@ public final class Band {
          + look.solid + ll + lr;
       float[][] made = MADE.get(key);
       if (made == null) {
-         int rows = level == 0 ? 56 : level == 1 ? 28 : 14;
+         int rows = level == 0 ? 72 : level == 1 ? 40 : 18;
          int ring = level == 0 ? 16 : level == 1 ? 8 : 6;
          double more = s.rise;
-         for (int k = 0; k < 8; k++) {
+         for (int k = 0; k < 16; k++) {
             made = new float[2][];
             double gap = bend(s, 4.0 + ll, 4.0 + lr, more, rows, ring, made);
             if (gap >= 0.1 || !look.solid) {
@@ -45,34 +48,67 @@ public final class Band {
       return made;
    }
 
+   /** The same line in so many pieces of one length. */
+   private static double[][] even(double[][] raw, int rows) {
+      double[] gone = new double[raw.length];
+      for (int i = 1; i < raw.length; i++) {
+         double[] d = HeadShapes.sub(raw[i], raw[i - 1]);
+         gone[i] = gone[i - 1] + Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+      }
+
+      double[][] line = new double[rows + 1][3];
+      int at = 1;
+      for (int i = 0; i <= rows; i++) {
+         double want = gone[raw.length - 1] * i / rows;
+         while (at < raw.length - 1 && gone[at] < want) {
+            at++;
+         }
+
+         double t = Math.max(0.0, Math.min(1.0, (want - gone[at - 1]) / Math.max(1.0E-9, gone[at] - gone[at - 1])));
+         for (int k = 0; k < 3; k++) {
+            line[i][k] = HeadShapes.mix(raw[at - 1][k], raw[at][k], t);
+         }
+      }
+
+      return line;
+   }
+
    private static double pow(double v, double p) {
       return Math.signum(v) * Math.pow(Math.abs(v), p);
    }
 
+   /**
+    * Straight up from both cups, over the head in one arch, and straight down again. {@code more}: how much higher than
+    * lying on the head.
+    */
    private static double bend(HeadLook.Set s, double left, double right, double more, int rows, int ring, float[][] out) {
-      double p = s.band;
-      double al = left + s.left.out + (HeadShapes.DEEP + 0.02) * s.size;
-      double ar = right + s.right.out + (HeadShapes.DEEP + 0.02) * s.size;
-      double c = 4.5 + FREE + HALF + more;
-      double wide = Math.max(Math.max(al, ar), c * Math.pow(2.0, 1.0 / p));
-      double b = 0.0;
+      // It goes into the cups from above: nothing lies across their plates.
+      double al = left + s.left.out + HeadShapes.ARM * s.size;
+      double ar = right + s.right.out + HeadShapes.ARM * s.size;
+      double top = 8.5 + LIES + PAD + HALF * 0.6 + more;
+      double tall = 0.0;
       for (HeadLook.Ear e : new HeadLook.Ear[]{s.left, s.right}) {
-         b = Math.max(b, (8.5 + FREE + HALF + more - e.up) / Math.cos(Math.toRadians(e.tilt)) / Math.pow(1.0 - Math.pow(c / wide, p), 1.0 / p));
+         tall = Math.max(tall, (top - e.up) / Math.cos(Math.toRadians(e.tilt)));
       }
 
-      double[][] line = new double[rows + 1][];
-      for (int i = 0; i <= rows; i++) {
-         double u = (double)i / rows;
-         double t = u * Math.PI;
-         double cs = Math.cos(t);
-         double q = HeadShapes.smooth(0, 1, u);
-         double h = b * Math.pow(Math.max(0.0, Math.sin(t)), 2.0 / p);
-         // The arms come from the cups and only then swing out as far as the corners need.
-         double w = HeadShapes.mix(cs >= 0.0 ? al : ar, wide, HeadShapes.smooth(0, 0.5, h / b));
+      double arch = Math.min(ARCH, tall * 0.7);
+      double p = s.band * 1.6;
+      int fine = 240;
+      int leg = 20;
+      double[][] raw = new double[fine + 2 * leg + 1][];
+      for (int i = 0; i < raw.length; i++) {
+         double t = Math.max(0.0, Math.min(1.0, (double)(i - leg) / fine)) * Math.PI;
+         double c = Math.cos(t);
+         double d = Math.sin(t);
+         double far = Math.pow(Math.pow(Math.abs(c), p) + Math.pow(d, p), -1.0 / p);
+         double over = Math.min(1.0, Math.min(i, raw.length - 1 - i) / (double)leg);
+         double h = (tall - arch) * over + d * far * arch;
+         double q = (1.0 - c * far) / 2.0;
          double lean = Math.toRadians(HeadShapes.mix(s.left.tilt, s.right.tilt, q));
-         line[i] = new double[]{pow(cs, 2.0 / p) * w, HeadShapes.mix(s.left.up, s.right.up, q) + h * Math.cos(lean), HeadShapes.mix(s.left.front, s.right.front, q) + h * Math.sin(lean)};
+         raw[i] = new double[]{HeadShapes.mix(al, -ar, q), HeadShapes.mix(s.left.up, s.right.up, q) + h * Math.cos(lean), HeadShapes.mix(s.left.front, s.right.front, q) + h * Math.sin(lean)};
       }
 
+      double[][] line = even(raw, rows);
       double gap = 99.0;
       for (int which = 0; which < 2; which++) {
          double[][][] all = new double[rows + 1][ring + 1][];

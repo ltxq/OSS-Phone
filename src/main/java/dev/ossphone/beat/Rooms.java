@@ -9,6 +9,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -44,11 +45,15 @@ public final class Rooms {
    public static final int MOST_PEOPLE = 16;
    public static final int MOST_SONGS = 30;
    private static final int MOST_NAME = 24;
+   /** With every mod that makes it worth more. */
+   private static final int MOST_SCORE = 2_000_000;
    /** What phones in a room say to each other. One more whenever that changes: only phones with the same number play together. */
-   static final int RULES = 1;
+   static final int RULES = 2;
    private static final String HALL = "ossnia1-hall";
    private static final long LOAD_MS = 15_000L;
    private static final long LIVE_MS = 250L;
+   /** Bytes of what was pressed in one message. */
+   private static final int MOST_ACTS = 6000;
    /** So long after the last note a player who says nothing more is not waited for. */
    private static final long LATE_MS = 12_000L;
 
@@ -56,7 +61,11 @@ public final class Rooms {
    public record Card(String id, String name, String host, int people, boolean locked, boolean plays, String song) {
    }
 
-   public record Song(String key, String title, String artist, String version, int lanes, int set, int secs, String by) {
+   public record Song(String key, String title, String artist, String version, int lanes, int set, int secs, String by, String mods) {
+      private Song from(String who) {
+         return new Song(this.key, this.title, this.artist, this.version, this.lanes, this.set, this.secs, who, this.mods);
+      }
+
       /** Where it can be got. Made here: a link from a stranger is never opened. */
       public String link() {
          if (this.set > 0) {
@@ -67,7 +76,7 @@ public final class Rooms {
          return "https://osu.ppy.sh/beatmapsets?m=3&s=any&q=" + java.net.URLEncoder.encode(words, StandardCharsets.UTF_8).replace("+", "%20");
       }
 
-      private JsonObject write() {
+      JsonObject write() {
          JsonObject o = new JsonObject();
          o.addProperty("key", this.key);
          o.addProperty("title", this.title);
@@ -77,12 +86,13 @@ public final class Rooms {
          o.addProperty("set", this.set);
          o.addProperty("secs", this.secs);
          o.addProperty("by", this.by);
+         o.addProperty("mods", this.mods);
          return o;
       }
 
-      private static Song read(JsonObject o) {
+      static Song read(JsonObject o) {
          String key = text(o, "key", 32);
-         return key.matches("[0-9a-f]{32}") ? new Song(key, text(o, "title", 80), text(o, "artist", 60), text(o, "version", 60), number(o, "lanes", 1, 9), number(o, "set", 0, 1_000_000_000), number(o, "secs", 0, 7200), text(o, "by", 16)) : null;
+         return key.matches("[0-9a-f]{32}") ? new Song(key, text(o, "title", 80), text(o, "artist", 60), text(o, "version", 60), number(o, "lanes", 1, 9), number(o, "set", 0, 1_000_000_000), number(o, "secs", 0, 14_400), text(o, "by", 16), Mods.read(text(o, "mods", 300)).shared().toString()) : null;
       }
    }
 
@@ -97,6 +107,8 @@ public final class Rooms {
       public int score;
       public double exact = 1.0;
       public int combo;
+      /** So many look on. */
+      public int eyes;
       private boolean set;
       private long heard;
 
@@ -113,7 +125,109 @@ public final class Rooms {
          p.score = this.score;
          p.exact = this.exact;
          p.combo = this.combo;
+         p.eyes = this.eyes;
          return p;
+      }
+   }
+
+   /** How it stood at a place in the song. */
+   public record Shot(double at, int score, double exact, int combo) {
+   }
+
+   /** From here somebody else's go is seen: what they pressed, a little after they did. */
+   public static final class Seat {
+      public final int id;
+      public final String name;
+      public final Song song;
+      private final LongSupplier clock;
+      private final Acts acts = new Acts();
+      private final List<Acts.Act> fresh = new ArrayList<>();
+      private final java.util.ArrayDeque<Shot> shots = new java.util.ArrayDeque<>();
+      private double latest = Double.NaN;
+      private long at;
+      private boolean over;
+      /** Which one of those we asked for: what was sent for an earlier one may still be on its way. */
+      private final int n;
+
+      private Seat(Person p, Song song, LongSupplier clock, int n) {
+         this.n = n;
+         this.id = p.id;
+         this.name = p.name;
+         this.song = song;
+         this.clock = clock;
+      }
+
+      private synchronized void hear(byte[] more, double at, int score, double exact, int combo, boolean over) {
+         this.acts.join(more);
+         this.fresh.addAll(this.acts.read(this.song.lanes));
+         if (!Double.isNaN(at) && (Double.isNaN(this.latest) || at > this.latest)) {
+            this.latest = at;
+            this.at = this.clock.getAsLong();
+            this.shots.add(new Shot(at, score, exact, combo));
+            if (this.shots.size() > 200) {
+               this.shots.remove();
+            }
+         }
+
+         this.over |= over;
+      }
+
+      /** What they pressed, since this was last asked. */
+      public synchronized List<Acts.Act> fresh() {
+         List<Acts.Act> out = List.copyOf(this.fresh);
+         this.fresh.clear();
+         return out;
+      }
+
+      /** Up to this place in the song everything is known; NaN before anything is. */
+      public synchronized double latest() {
+         return this.latest;
+      }
+
+      /** Where they are about now, if the song runs at this speed. */
+      public synchronized double live(double rate) {
+         return this.latest + Math.min(1500L, this.clock.getAsLong() - this.at) * rate;
+      }
+
+      public synchronized boolean over() {
+         return this.over;
+      }
+
+      /** How it stood for them then, or the first that is known; null before that. */
+      public synchronized Shot shot(double now) {
+         while (this.shots.size() > 1) {
+            Shot first = this.shots.remove();
+            if (this.shots.peek().at > now) {
+               this.shots.addFirst(first);
+               break;
+            }
+         }
+
+         return this.shots.peek();
+      }
+   }
+
+   /** What the one who runs the room keeps of a player's go, for those who look on, also from the middle. */
+   private static final class Show {
+      private final Acts acts = new Acts();
+      private double at = Double.NaN;
+      // How it stood then.
+      private int score;
+      private double exact = 1.0;
+      private int combo;
+   }
+
+   /** Somebody who looks on, and how much of it they have. */
+   private static final class Eye {
+      private final int id;
+      private final int n;
+      private int sent;
+      private double at = Double.NaN;
+      private boolean over;
+
+      private Eye(int id, int n) {
+         this.id = id;
+         this.n = n;
       }
    }
 
@@ -156,6 +270,14 @@ public final class Rooms {
    private String cardWas = "";
    /** For the app: counts the songs that were begun. */
    private int round;
+   /** One's own go, as far as it was told. */
+   private int toldActs;
+   private Seat seat;
+   private int seats;
+   private final Map<Integer, Show> shows = new HashMap<>();
+   /** By link; the one who runs the room has none. */
+   private final Map<String, Eye> eyes = new HashMap<>();
+   private long eyesAt;
 
    public Rooms(Line line) {
       this(line, () -> System.nanoTime() / 1_000_000L, java.util.concurrent.Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).name("ossphone-rooms").factory()));
@@ -377,6 +499,7 @@ public final class Rooms {
       this.asked.clear();
       this.askedAt.clear();
       this.songs.clear();
+      this.newShow();
       this.now = null;
       this.goes = false;
       this.cardWas = "";
@@ -394,10 +517,100 @@ public final class Rooms {
       this.revision++;
    }
 
+   private void newShow() {
+      this.shows.clear();
+      this.eyes.clear();
+      this.seat = null;
+      this.toldActs = 0;
+      this.people.values().forEach(p -> p.eyes = 0);
+   }
+
+   /** To look on while somebody else plays; 0: no more. Null if there is nothing to be seen. */
+   public synchronized Seat watch(int id) {
+      Person p = this.people.get(id);
+      boolean can = id != this.me && p != null && p.plays && !p.over && this.now != null && this.goes;
+      if (!can && this.seat == null) {
+         return null;
+      }
+
+      this.seat = can ? new Seat(p, this.now, this.clock, ++this.seats) : null;
+      if (this.own) {
+         this.looksOn("", can ? id : 0, this.seats);
+      } else {
+         JsonObject o = of("eye");
+         o.addProperty("id", can ? id : 0);
+         o.addProperty("n", this.seats);
+         this.up(o);
+      }
+
+      this.revision++;
+      return this.seat;
+   }
+
+   private void looksOn(String link, int id, int n) {
+      Person p = this.people.get(id);
+      if (p != null && p.plays) {
+         this.eyes.put(link, new Eye(id, n));
+      } else {
+         this.eyes.remove(link);
+      }
+
+      this.people.values().forEach(o -> o.eyes = (int)this.eyes.values().stream().filter(e -> e.id == o.id).count());
+   }
+
+   /** What is new for those who look on. */
+   private void show() {
+      for (Map.Entry<String, Eye> e : this.eyes.entrySet()) {
+         Eye eye = e.getValue();
+         Show s = this.shows.get(eye.id);
+         Person p = this.people.get(eye.id);
+         boolean over = p == null || p.over;
+         // All that was before, for who comes later: in pieces that fit.
+         for (int i = 0; i < 4; i++) {
+            byte[] more = s == null ? new byte[0] : s.acts.bytes(eye.sent, MOST_ACTS);
+            eye.sent += more.length;
+            boolean all = s == null || eye.sent >= s.acts.size();
+            double at = all && s != null ? s.at : Double.NaN;
+            if (more.length == 0 && (Double.isNaN(at) || at == eye.at) && over == eye.over) {
+               break;
+            }
+
+            eye.at = at;
+            eye.over = over && all;
+            int score = s == null ? 0 : s.score;
+            double exact = s == null ? 1.0 : s.exact;
+            int combo = s == null ? 0 : s.combo;
+            if (e.getKey().isEmpty()) {
+               if (this.seat != null) {
+                  this.seat.hear(more, at, score, exact, combo, eye.over);
+               }
+            } else {
+               JsonObject o = of("acts");
+               o.addProperty("id", eye.id);
+               o.addProperty("n", eye.n);
+               o.addProperty("d", Base64.getEncoder().encodeToString(more));
+               if (!Double.isNaN(at)) {
+                  o.addProperty("t", at);
+               }
+
+               o.addProperty("s", score);
+               o.addProperty("e", exact);
+               o.addProperty("c", combo);
+               o.addProperty("o", eye.over);
+               this.line.page("nia.say", e.getKey(), o);
+            }
+
+            if (all) {
+               break;
+            }
+         }
+      }
+   }
+
    /** Anybody may put a song in line. */
    public synchronized void add(Song s) {
       if (this.own) {
-         this.put(new Song(s.key, s.title, s.artist, s.version, s.lanes, s.set, s.secs, this.host));
+         this.put(s.from(this.host));
       } else if (this.state == State.IN) {
          JsonObject o = of("add");
          o.add("song", s.write());
@@ -482,6 +695,7 @@ public final class Rooms {
       this.now = this.songs.remove(0);
       this.goes = false;
       this.round++;
+      this.newShow();
       this.loadAt = this.clock.getAsLong();
       for (Person p : this.people.values()) {
          p.plays = p.has;
@@ -511,8 +725,13 @@ public final class Rooms {
       }
    }
 
-   /** How it goes here. {@code over}: that was all, or given up. */
-   public synchronized void live(int score, double exact, int combo, boolean over) {
+   /**
+    * How it goes here.
+    *
+    * @param over that was all, or given up
+    * @param acts all that was pressed so far, up to the place {@code at} in the song
+    */
+   public synchronized void live(int score, double exact, int combo, boolean over, Acts acts, double at) {
       Person p = this.people.get(this.me);
       if (this.now == null || p == null || !p.plays || p.over) {
          return;
@@ -526,15 +745,56 @@ public final class Rooms {
       if (over || t - this.liveAt >= LIVE_MS) {
          this.liveAt = t;
          p.over = over;
-         if (!this.own) {
-            JsonObject o = of("live");
-            o.addProperty("s", score);
-            o.addProperty("e", exact);
-            o.addProperty("c", combo);
-            o.addProperty("o", over);
-            this.up(o);
-         }
+         byte[] more;
+         do {
+            more = acts.bytes(this.toldActs, MOST_ACTS);
+            this.toldActs += more.length;
+            boolean all = this.toldActs >= acts.size();
+            if (this.own) {
+               this.keep(p, more, all ? at : Double.NaN);
+            } else {
+               JsonObject o = of("live");
+               o.addProperty("s", score);
+               o.addProperty("e", exact);
+               o.addProperty("c", combo);
+               o.addProperty("o", over && all);
+               o.addProperty("d", Base64.getEncoder().encodeToString(more));
+               if (all) {
+                  o.addProperty("t", at);
+               }
+
+               this.up(o);
+            }
+         } while (this.toldActs < acts.size() && more.length > 0);
       }
+   }
+
+   private void keep(Person p, byte[] more, double at) {
+      Show s = this.shows.computeIfAbsent(p.id, i -> new Show());
+      s.acts.join(more);
+      if (!Double.isNaN(at)) {
+         s.at = at;
+         s.score = p.score;
+         s.exact = p.exact;
+         s.combo = p.combo;
+      }
+   }
+
+   private static byte[] acts(JsonObject o) {
+      JsonElement e = o.get("d");
+      if (e == null || !e.isJsonPrimitive() || e.getAsString().length() > MOST_ACTS * 2) {
+         return new byte[0];
+      }
+
+      try {
+         return Base64.getDecoder().decode(e.getAsString());
+      } catch (IllegalArgumentException bad) {
+         return new byte[0];
+      }
+   }
+
+   private static double place(JsonObject o) {
+      return o.has("t") ? real(o, "t", -60_000.0, 2.0E7) : Double.NaN;
    }
 
    /** Sends somebody out. */
@@ -717,7 +977,7 @@ public final class Rooms {
             Song s = d.get("song") instanceof JsonObject o ? Song.read(o) : null;
             // Room for the others, too.
             if (s != null && this.songs.stream().filter(o -> o.by.equals(p.name)).count() < 10) {
-               this.put(new Song(s.key, s.title, s.artist, s.version, s.lanes, s.set, s.secs, p.name));
+               this.put(s.from(p.name));
             }
          }
          case "take" -> {
@@ -733,12 +993,14 @@ public final class Rooms {
             }
          }
          case "set" -> p.set = true;
+         case "eye" -> this.looksOn(link, number(d, "id", 0, Integer.MAX_VALUE) == id ? 0 : number(d, "id", 0, Integer.MAX_VALUE), number(d, "n", 0, Integer.MAX_VALUE));
          case "live" -> {
             if (this.now != null && p.plays && !p.over) {
-               p.score = number(d, "s", 0, 1_000_000);
+               p.score = number(d, "s", 0, MOST_SCORE);
                p.exact = real(d, "e", 0.0, 1.0);
                p.combo = number(d, "c", 0, 100_000);
                p.over = yes(d, "o");
+               this.keep(p, acts(d), place(d));
                p.heard = this.clock.getAsLong();
             }
          }
@@ -777,6 +1039,7 @@ public final class Rooms {
       this.askedAt.remove(link);
       Integer id = this.links.remove(link);
       if (id != null) {
+         this.looksOn(link, 0, 0);
          this.people.remove(id);
          this.dirty = true;
          this.revision++;
@@ -823,6 +1086,7 @@ public final class Rooms {
             e.addProperty("e", Math.round(p.exact * 10000.0) / 10000.0);
             e.addProperty("c", p.combo);
             e.addProperty("o", p.over);
+            e.addProperty("y", p.eyes);
             t.add(e);
          }
       }
@@ -885,6 +1149,11 @@ public final class Rooms {
                this.revision++;
             }
          }
+      }
+
+      if (!this.eyes.isEmpty() && t - this.eyesAt >= LIVE_MS) {
+         this.eyesAt = t;
+         this.show();
       }
 
       if (this.dirty) {
@@ -972,6 +1241,11 @@ public final class Rooms {
                this.onTable(d);
             }
          }
+         case "acts" -> {
+            if (this.seat != null && number(d, "id", 0, Integer.MAX_VALUE) == this.seat.id && number(d, "n", 0, Integer.MAX_VALUE) == this.seat.n) {
+               this.seat.hear(acts(d), place(d), number(d, "s", 0, MOST_SCORE), real(d, "e", 0.0, 1.0), number(d, "c", 0, 100_000), yes(d, "o"));
+            }
+         }
          default -> {
          }
       }
@@ -1003,10 +1277,13 @@ public final class Rooms {
       if (next != null && (this.now == null || r != this.round)) {
          this.people.values().forEach(p -> {
             p.plays = p.over = p.set = false;
+            p.eyes = 0;
             p.score = p.combo = 0;
             p.exact = 1.0;
          });
          this.liveAt = 0L;
+         this.seat = null;
+         this.toldActs = 0;
       }
 
       this.now = next;
@@ -1020,6 +1297,7 @@ public final class Rooms {
          Person p = this.people.get(number(e, "id", 1, Integer.MAX_VALUE));
          if (p != null) {
             p.plays = true;
+            p.eyes = number(e, "y", 0, MOST_PEOPLE);
             boolean over = yes(e, "o");
             if (p.id == this.me && this.now != null && !over) {
                // Known better here.
@@ -1027,7 +1305,7 @@ public final class Rooms {
             }
 
             p.over = over;
-            p.score = number(e, "s", 0, 1_000_000);
+            p.score = number(e, "s", 0, MOST_SCORE);
             p.exact = real(e, "e", 0.0, 1.0);
             p.combo = number(e, "c", 0, 100_000);
          }

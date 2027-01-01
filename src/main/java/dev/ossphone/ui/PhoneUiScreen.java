@@ -7,7 +7,6 @@ import dev.ossphone.OssPhone;
 import dev.ossphone.os.PhoneOS;
 import dev.ossphone.render.PhoneRenderer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -295,7 +294,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    @Override
    public boolean keyPressed(KeyEvent event) {
       Minecraft mc = Minecraft.getInstance();
-      if (OssPhone.DEVICE.takeKey(event)) {
+      if (OssPhone.device().takeKey(event)) {
          return true;
       } else if (os().plays(event.key())) {
          // Before the phone's own keys: a lane may well be on one of them.

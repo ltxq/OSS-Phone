@@ -118,7 +118,7 @@ final class QuickReply {
       float fw = w - 32.0F - 56.0F;
       Font f = os.fonts.thai(20.0F);
       if (this.sentAt != 0L) {
-         Ui.center(g, os.fonts.semibold(20.0F), Ui.SECONDARY, Comms.get().verified(note.with()) ? "Sent" : "Goes out when they are online", x + w * 0.5F, top + 32.0F);
+         Ui.center(g, os.fonts.semibold(20.0F), Ui.SECONDARY, Comms.get().goesOutNow(note.with()) ? "Sent" : "Goes out when they are online", x + w * 0.5F, top + 32.0F);
       } else {
          g.setColor(Ui.RAISED);
          g.fill(Ui.round(left, top, fw, 48.0F, 24.0F));

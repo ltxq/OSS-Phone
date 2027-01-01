@@ -47,7 +47,7 @@ function page() {
     call(id, stream, options) { w.media = new Media(id); w.callOptions = options; w.media.peerConnection = new Pc(null, null); return w.media; }
   }
   const ctx = {
-    Peer, RTCPeerConnection: class extends Pc {}, console, performance: { now: () => 0 }, MediaStream: Stream,
+    Peer, RTCPeerConnection: class extends Pc {}, console, TextEncoder, performance: { now: () => 0 }, MediaStream: Stream,
     setTimeout: (f, ms) => { w.timers.push({ f, ms }); return w.timers.length; }, clearTimeout: (i) => { if (i) w.timers[i - 1] = null; },
     setInterval: () => 0, clearInterval() {},
     AudioContext: class { createOscillator() { return { frequency: {}, connect() {}, start() {}, stop() {} }; } createGain() { return { gain: { setValueAtTime() {} }, connect() {} }; } close() { return Promise.resolve(); } },
@@ -471,4 +471,40 @@ test('strangers may come by way of a server, which hides the address: the game d
   const mc = new Media('ann');
   w.peer.emit('call', mc);
   assert.equal(w.told('incoming').length, 0);
+});
+
+// ------------------------------------------------------------ Air: players close by
+
+const lastAir = (w) => w.told('air').at(-1);
+
+test('air: a line of our own that is not there does not count as nobody', () => {
+  const w = page();
+  w.pp.airStart('air1', 'air2');
+  const second = w.peer;
+  second.open = false;
+  w.pp.airSay('them', 'x', 'air2');
+  assert.deepStrictEqual({ ...lastAir(w) }, { t: 'air', s: 'late', from: 'them' });
+});
+
+test('air: never more notes than the network takes, nor longer ones', () => {
+  const w = page();
+  w.pp.airStart('air1');
+  const n = w.dialed.length;
+  w.pp.airSay('them', '"'.repeat(3000), '');
+  assert.strictEqual(w.dialed.length, n);
+  for (let i = 0; i < 30; i++) w.pp.airSay('them', 'x', '');
+  assert.strictEqual(w.dialed.length, n + 15);
+  assert.strictEqual(lastAir(w).s, 'late');
+});
+
+test('air: through a portal the names that stay keep their connection', () => {
+  const w = page();
+  w.pp.airStart('air1', 'world1');
+  const old = w.peer;
+  let gone = 0;
+  old.destroy = () => { gone++; };
+  w.pp.airStart('air1', 'world2');
+  assert.strictEqual(gone, 1);
+  assert.strictEqual(w.peer.id, 'world2');
+  assert.deepStrictEqual({ ...lastAir(w) }, { t: 'air', s: 'on', id: 'air1' });
 });

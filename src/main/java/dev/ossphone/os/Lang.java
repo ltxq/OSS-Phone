@@ -100,7 +100,7 @@ public final class Lang {
             }
          }
 
-         return new Table(to, Locale.of(to), exact, byText, lines, new ConcurrentHashMap<>());
+         return new Table(to, Locale.forLanguageTag(to), exact, byText, lines, new ConcurrentHashMap<>());
       }
    }
 

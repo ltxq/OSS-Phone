@@ -1,8 +1,8 @@
 package dev.ossphone.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import dev.ossphone.OssPhone;
+import dev.ossphone.mc.Mc;
 import dev.ossphone.os.PhoneOS;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -20,8 +20,8 @@ import org.lwjgl.system.MemoryUtil;
  * finished frames, with mipmaps and linear filtering so the small in-hand view is smooth too.
  */
 public final class ScreenCanvas {
-   public static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(OssPhone.ID, "phone_screen");
-   public static final Identifier WHITE = Identifier.fromNamespaceAndPath(OssPhone.ID, "white");
+   public static final Identifier TEXTURE = Mc.id(OssPhone.ID, "phone_screen");
+   public static final Identifier WHITE = Mc.id(OssPhone.ID, "white");
    /** Drawing scales (texture pixels per logical pixel); the nearest to the on-screen size is used. */
    private static final float[] SCALES = new float[]{0.75F, 1.0F, 1.25F, 1.5F, 1.75F, 2.0F};
    private static final int MIP_LEVELS = 4;
@@ -56,8 +56,8 @@ public final class ScreenCanvas {
          return 60;
       }
 
-      /** The worker's thread; the pixels are only good until it returns. */
-      void picture(int[] argb, int w, int h);
+      /** The worker's thread; the pixels are only good until it returns. Their highest byte says nothing. */
+      void picture(int[] rgb, int w, int h);
    }
 
    private volatile Watcher watcher;
@@ -90,6 +90,8 @@ public final class ScreenCanvas {
    /** The worker's: the last picture, to find what changed, and the frames there are. */
    private int[] before;
    private int beforeW;
+   /** The same picture for the graphics card, with its smaller copies. */
+   private Levels made;
    private final java.util.List<Frame> frames = new java.util.ArrayList<>();
    private final java.util.BitSet changed = new java.util.BitSet();
    /** Rows that got lost on their way would stay wrong until they change again, so all of them are sent once more after a while. */
@@ -249,7 +251,8 @@ public final class ScreenCanvas {
                int w = Math.round(PhoneOS.W * scale);
                int h = Math.round(PhoneOS.H * scale);
                if (image == null || image.getWidth() != w || image.getHeight() != h) {
-                  image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                  // Nothing shows through a screen, and Java paints on a picture that knows it up to a third faster.
+                  image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
                }
 
                Graphics2D g = image.createGraphics();
@@ -294,6 +297,7 @@ public final class ScreenCanvas {
             OssPhone.LOGGER.error("Phone screen failed to draw", var15);
             // Not known what of it was handed over: all of it next time.
             this.before = null;
+            this.made = null;
             this.sleepQuietly(200L);
          }
 
@@ -368,7 +372,14 @@ public final class ScreenCanvas {
          this.frames.add(frame);
       }
 
-      fill(frame, src, runs(frame.stale, h));
+      if (this.made == null || this.made.w != w || this.made.h != h) {
+         this.made = new Levels(w, h, MIP_LEVELS);
+         this.made.update(this.before, new int[]{0, h});
+      } else {
+         this.made.update(src, runs(this.changed, h));
+      }
+
+      fill(frame, this.made, runs(frame.stale, h));
       frame.stale.clear();
       frame.news.clear();
       frame.news.or(this.changed);
@@ -405,6 +416,7 @@ public final class ScreenCanvas {
    private void letGo() {
       this.forced = true;
       this.before = null;
+      this.made = null;
       for (AtomicReference<Frame> r : java.util.List.of(this.ready, this.spare)) {
          Frame f = r.getAndSet(null);
          if (f != null) {
@@ -421,55 +433,16 @@ public final class ScreenCanvas {
       }
    }
 
-   /** Copies ARGB pixels of these rows into the RGBA level 0 and box-filters the smaller levels. */
-   private static void fill(Frame frame, int[] src, int[] runs) {
-      NativeImage top = frame.levels[0];
-      int w = frame.w;
-      int h = frame.h;
-      IntBuffer out = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(top), w * h);
-
-      for (int r = 0; r < runs.length; r += 2) {
-         for (int i = runs[r] * w, end = runs[r + 1] * w; i < end; i++) {
-            int v = src[i];
-            // NativeImage is RGBA in memory: as a little-endian int that is ABGR, so swap red and blue.
-            out.put(i, v & 0xFF00FF00 | (v & 0xFF) << 16 | v >>> 16 & 0xFF);
-         }
-      }
-
-      for (int l = 1; l < MIP_LEVELS; l++) {
-         NativeImage a = frame.levels[l - 1];
-         NativeImage b = frame.levels[l];
-         int aw = a.getWidth();
-         int ah = a.getHeight();
-         int bw = b.getWidth();
-         int bh = b.getHeight();
-         IntBuffer ia = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(a), aw * ah);
-         IntBuffer ib = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(b), bw * bh);
-
+   /** Copies these rows of all levels. */
+   private static void fill(Frame frame, Levels from, int[] runs) {
+      for (int l = 0; l < MIP_LEVELS; l++) {
+         int bw = from.wide(l);
+         IntBuffer out = MemoryUtil.memIntBuffer(dev.ossphone.mc.Mc.address(frame.levels[l]), bw * from.high(l));
          for (int r = 0; r < runs.length; r += 2) {
-            for (int y = runs[r] >> l, end = levelEnd(runs[r + 1], h, bh, l); y < end; y++) {
-               int y0 = Math.min(ah - 1, y * 2) * aw;
-               int y1 = Math.min(ah - 1, y * 2 + 1) * aw;
-
-               for (int x = 0; x < bw; x++) {
-                  int x0 = Math.min(aw - 1, x * 2);
-                  int x1 = Math.min(aw - 1, x * 2 + 1);
-                  ib.put(y * bw + x, avg(ia.get(y0 + x0), ia.get(y0 + x1), ia.get(y1 + x0), ia.get(y1 + x1)));
-               }
-            }
+            int first = (runs[r] >> l) * bw;
+            out.put(first, from.dots(l), first, from.end(runs[r + 1], l) * bw - first);
          }
       }
-   }
-
-   /** The row after the last one, in a smaller level. */
-   public static int levelEnd(int to, int h, int levelH, int level) {
-      return to >= h ? levelH : Math.min(levelH, to >> level);
-   }
-
-   private static int avg(int a, int b, int c, int d) {
-      int lo = ((a & 0x00FF00FF) + (b & 0x00FF00FF) + (c & 0x00FF00FF) + (d & 0x00FF00FF) + 0x00020002) >>> 2 & 0x00FF00FF;
-      int hi = ((a >>> 8 & 0x00FF00FF) + (b >>> 8 & 0x00FF00FF) + (c >>> 8 & 0x00FF00FF) + (d >>> 8 & 0x00FF00FF) + 0x00020002) >>> 2 & 0x00FF00FF;
-      return lo | hi << 8;
    }
 
    private static boolean whiteMade;
@@ -515,7 +488,9 @@ public final class ScreenCanvas {
       int[] black = new int[blank.w * blank.h];
       java.util.Arrays.fill(black, 0xFF000000);
       int[] all = {0, blank.h};
-      fill(blank, black, all);
+      Levels dark = new Levels(blank.w, blank.h, MIP_LEVELS);
+      dark.update(black, all);
+      fill(blank, dark, all);
       this.texture.upload(blank.w, blank.h, blank.levels, all);
       blank.close();
       this.texture.register(TEXTURE);

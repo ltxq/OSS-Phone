@@ -11,7 +11,6 @@ import dev.ossphone.headphones.Headphones;
 import dev.ossphone.mc.Mc;
 import dev.ossphone.headphones.Strand;
 import dev.ossphone.headphones.Wearer;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
@@ -20,7 +19,6 @@ import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.Items;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -32,7 +30,7 @@ import org.joml.Vector3f;
  * pixels of the skin from the neck: x to the player's left, y up, z ahead.
  */
 public final class HeadRender {
-   private static final Identifier MARK = Identifier.fromNamespaceAndPath(OssPhone.ID, "headphone_mark.png");
+   private static final Identifier MARK = Mc.id(OssPhone.ID, "headphone_mark.png");
    private static final float PI = (float)Math.PI;
    /** Millimetres of the phone in one unit of it: put away it is 5.1 pixels long. */
    private static final float UNIT = PhoneModel.HEIGHT / 5.1F;
@@ -325,7 +323,7 @@ public final class HeadRender {
       }
 
       to.send(queue);
-      if (look.clip() && level < 2) {
+      if (look.marked() && level < 2) {
          mark(queue, root, who, parts[Cord.HEAD], light);
       }
    }
@@ -482,7 +480,7 @@ public final class HeadRender {
    private static Matrix4f rim(Matrix4f ear, boolean left, float degrees) {
       double a = Math.toRadians(degrees);
       return new Matrix4f(ear).scale(1.0F, 1.0F, left ? 1.0F : -1.0F)
-         .translate(1.02F, HeadShapes.RY * 0.94F * (float)Math.sin(a), HeadShapes.RZ * 0.94F * (float)Math.cos(a))
+         .translate(1.02F, HeadShapes.RY * 0.98F * (float)Math.sin(a), HeadShapes.RZ * 0.98F * (float)Math.cos(a))
          .rotateX(-(float)Math.atan2(Math.sin(a) / HeadShapes.RY, Math.cos(a) / HeadShapes.RZ))
          .rotateZ(PI / 2.0F);
    }
@@ -509,9 +507,16 @@ public final class HeadRender {
             Matrix4f o = new Matrix4f(m).scale(1.0F, HeadShapes.RY, HeadShapes.RZ);
             to.put(g.cushion, o, e.tip, 0.2F, plain);
             to.put(g.cup, o, e.bud, 0.9F, plain);
-            to.put(g.ring, o, e.tip, 0.8F, plain);
+            to.put(g.groove, o, HeadPaint.mix(e.bud, 0x000000, 0.55F), 0.0F, plain);
             to.put(g.lid, o, e.bud, 0.9F, plain);
-            to.put(g.hinge, new Matrix4f(m).translate(HeadShapes.DEEP - 0.1F, 0.0F, 0.0F), s.part, 0.8F, plain);
+            if (level == 0) {
+               // The holes of the microphone, low on the plate.
+               for (int k = 0; k < 14; k++) {
+                  float z = (k % 7 - 3) * 0.11F;
+                  to.put(g.dot, new Matrix4f(m).translate(1.505F - 0.3F * z * z, -1.68F - k / 7 * 0.11F + 0.12F * z * z, z).rotateZ(-0.5F).scale(1.0F, 0.6F, 0.6F), 0x0C0D10, 0.0F, plain);
+               }
+            }
+
             if (level < 2) {
                // Three buttons and a light in front on the right, the charging port under the left.
                if (left) {
@@ -579,14 +584,17 @@ public final class HeadRender {
       }
    }
 
-   /** Our mark in the middle of the metal lids: dark on light metal, light on dark. */
+   /** Our mark in the middle of the discs or the cups: dark on light metal, light on dark. */
    private static void mark(SubmitNodeCollector queue, Matrix4f root, Wearer who, Matrix4f head, int light) {
+      boolean over = who.look.over();
+      float out = (over ? HeadShapes.DEEP : HeadShapes.FACE) + 0.02F;
+      float half = over ? 0.85F : 0.76F;
       for (int i = 0; i < 2; i++) {
          boolean left = i == 0;
-         int c = who.look.clip.ear(left).bud;
+         int c = who.look.set().ear(left).bud;
          double lin = 0.21 * Math.pow((c >> 16 & 255) / 255.0, 2.2) + 0.72 * Math.pow((c >> 8 & 255) / 255.0, 2.2) + 0.07 * Math.pow((c & 255) / 255.0, 2.2);
          int ink = lin < 0.17 ? 0xEEC9CDD3 : 0xEE4E4E50;
-         Matrix4f m = new Matrix4f(root).mul(ear(who, head, left)).translate(HeadShapes.FACE + 0.02F, 0.0F, 0.0F).scale(1.0F, 0.76F, 0.76F);
+         Matrix4f m = new Matrix4f(root).mul(ear(who, head, left)).translate(out, 0.0F, 0.0F).scale(1.0F, half, half);
          PoseStack at = new PoseStack();
          at.mulPose(m);
          queue.order(1).submitCustomGeometry(at, RenderTypes.text(MARK), (entry, vc) -> {

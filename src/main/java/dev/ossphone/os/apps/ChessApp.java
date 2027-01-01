@@ -232,6 +232,7 @@ public final class ChessApp implements PhoneApp {
       if (chess().match() == null) {
          this.pieces = new Pieces();
          Pieces.rest();
+         this.floor = null;
          synchronized (this.boards) {
             if (!this.carving) {
                this.boards[0] = this.boards[1] = null;
@@ -297,8 +298,10 @@ public final class ChessApp implements PhoneApp {
             this.letGo();
          }
 
-         g.setPaint(new GradientPaint(0.0F, 0.0F, new Color(0x2A2430), 0.0F, PhoneOS.H, new Color(0x120F16)));
-         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+         if (this.page != Page.HOME) {
+            dark(g);
+         }
+
          switch (this.page) {
             case HOME -> this.home(g, os, chess);
             case FRIENDS -> this.friends(g, os);
@@ -316,9 +319,39 @@ public final class ChessApp implements PhoneApp {
       }
    }
 
-   private void home(Graphics2D g, PhoneOS os, Chess chess) {
-      Pieces.prepare();
-      this.prepare(g, os);
+   private static void dark(Graphics2D g) {
+      Ui.fade(g, 0, PhoneOS.H, new Color(0x2A2430), new Color(0x120F16));
+   }
+
+   /** What stands still behind the menu, made once in the size it is needed in. */
+   private BufferedImage floor;
+
+   private void floor(Graphics2D g) {
+      AffineTransform t = g.getTransform();
+      double k = t.getScaleX();
+      if (t.getShearX() != 0.0 || k <= 0.0 || k != t.getScaleY()) {
+         this.paintFloor(g);
+         return;
+      }
+
+      int w = (int)Math.ceil(PhoneOS.W * k);
+      int h = (int)Math.ceil(PhoneOS.H * k);
+      if (this.floor == null || this.floor.getWidth() != w || this.floor.getHeight() != h) {
+         this.floor = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+         Graphics2D own = this.floor.createGraphics();
+         own.setRenderingHints(g.getRenderingHints());
+         own.scale(k, k);
+         this.paintFloor(own);
+         own.dispose();
+      }
+
+      g.setTransform(AffineTransform.getTranslateInstance(Math.round(t.getTranslateX()), Math.round(t.getTranslateY())));
+      g.drawImage(this.floor, 0, 0, null);
+      g.setTransform(t);
+   }
+
+   private void paintFloor(Graphics2D g) {
+      dark(g);
       // A board that runs away from the player, with two pieces on it.
       Shape clip = g.getClip();
       float top = 700.0F;
@@ -345,6 +378,12 @@ public final class ChessApp implements PhoneApp {
       g.setClip(clip);
       g.setPaint(new RadialGradientPaint(330.0F, 900.0F, 260.0F, new float[]{0.0F, 1.0F}, new Color[]{new Color(255, 214, 150, 60), new Color(255, 214, 150, 0)}));
       g.fillRect(0, 600, PhoneOS.W, PhoneOS.H - 600);
+   }
+
+   private void home(Graphics2D g, PhoneOS os, Chess chess) {
+      Pieces.prepare();
+      this.prepare(g, os);
+      this.floor(g);
       // They come up from below.
       double t = Fx.since(this.pageAt);
       double in = Fx.over(t / 0.7);

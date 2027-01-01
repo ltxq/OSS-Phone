@@ -7,11 +7,19 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 
 /**
- * Shows a picture of a 3D game as large as the screen, softly. Java's own way does it on one thread, and that took longer
+ * Shows a picture of a 3D game, a page or a video as large as the screen, softly. Java's own way does it on one thread, and that took longer
  * than painting the game did. Works on its own copy, which then only has to be put down dot for dot.
  */
 public final class Enlarger {
    private BufferedImage large;
+
+   /** The same somewhere else than in the corner: a page or a video, which comes anew with every picture. */
+   public void draw(Graphics2D g, BufferedImage image, int x, int y, int w, int h) {
+      AffineTransform t = g.getTransform();
+      g.translate(x, y);
+      this.draw(g, image, w, h);
+      g.setTransform(t);
+   }
 
    /** Draws an opaque picture (TYPE_INT_RGB) over 0, 0 to w, h, as g is scaled and turned now. */
    public void draw(Graphics2D g, BufferedImage image, int w, int h) {

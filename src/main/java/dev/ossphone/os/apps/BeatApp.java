@@ -3,11 +3,15 @@ package dev.ossphone.os.apps;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.ossphone.SafeFile;
+import dev.ossphone.beat.Acts;
 import dev.ossphone.beat.Chart;
+import dev.ossphone.beat.Mod;
+import dev.ossphone.beat.Mods;
 import dev.ossphone.beat.Play;
 import dev.ossphone.beat.Rooms;
 import dev.ossphone.beat.Shelf;
 import dev.ossphone.beat.Skin;
+import dev.ossphone.beat.Tempo;
 import dev.ossphone.music.BeatSound;
 import dev.ossphone.music.MusicPlayer;
 import dev.ossphone.os.Device;
@@ -26,7 +30,6 @@ import java.awt.Composite;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
@@ -48,12 +51,12 @@ import java.util.concurrent.Executors;
 
 /** NiaMania: press the keys as the notes of a song come down to the line. The songs are files the player puts in. */
 public final class BeatApp implements PhoneApp {
-   private static final Color GROUND = new Color(0x1A0B24);
+   static final Color GROUND = new Color(0x1A0B24);
    private static final Color SOFT = new Color(0xC9A9DE);
-   private static final Color PLATE = new Color(0x34184A);
+   static final Color PLATE = new Color(0x34184A);
    private static final Color RAISED = new Color(0x4A2466);
    private static final Color PINK = new Color(0xFF3D7F);
-   private static final Color SUN = new Color(0xFFC93D);
+   static final Color SUN = new Color(0xFFC93D);
    private static final Color[] MARKS = {new Color(0xFF7FAA), SUN, new Color(0x7DF0A2), new Color(0x8FB4FF), new Color(0x9A86AA)};
    private static final String[] WORDS = {"PERFECT", "GREAT", "GOOD", "OK", "MISS"};
    private static final String[] SHAPES = {"Slanted", "Bar", "Circle", "Diamond", "Arrow"};
@@ -75,6 +78,7 @@ public final class BeatApp implements PhoneApp {
    private static final float ROW = 122.0F;
    /** Quiet before the first note, and when a pause ends. */
    private static final double LEAD = 2200.0;
+   private static final long FALL_NANOS = 1_150_000_000L;
    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> Thread.ofPlatform().daemon(true).name("ossphone-beat").unstarted(r));
 
@@ -82,9 +86,9 @@ public final class BeatApp implements PhoneApp {
    /** From one row that is slid to the next. */
    private static final float SLIDE = 94.0F;
 
-   private enum Page { SHELF, SONG, PLAY, SETTINGS, SKINS, ROOMS, MAKE, ROOM }
+   private enum Page { SHELF, SONG, MODS, PLAY, SETTINGS, SKINS, ROOMS, MAKE, ROOM }
 
-   private enum Stage { WAITS, RUNS, PAUSED, OVER }
+   private enum Stage { WAITS, RUNS, PAUSED, FALLS, OVER }
 
    private static final class Saved {
       /** Before 0.9.1 the speed, the volume and the click had few steps: only read when the finer ones are not there. */
@@ -109,11 +113,12 @@ public final class BeatApp implements PhoneApp {
       /** Only songs with so many lanes, or 0. */
       int only;
       Set<String> loved = new HashSet<>();
+      String mods = "";
       /** When a song was played last. */
       Map<String, Long> played = new HashMap<>();
    }
 
-   private final Hits hits = new Hits();
+   final Hits hits = new Hits();
    private final BeatSound sound = new BeatSound();
    /** The song of the room that is heard now, by its key; empty: none. */
    private String heard = "";
@@ -129,8 +134,45 @@ public final class BeatApp implements PhoneApp {
    private Shelf.Level level;
    private Play play;
    private Stage stage = Stage.WAITS;
-   private boolean watch;
    private boolean record;
+   /** Everything that was pressed in this go, for others who look on; and up to where what was let pass by is counted. */
+   private Acts acts = new Acts();
+   private double stepped;
+   /** Somebody else plays, and is looked at. */
+   private BeatSeat seat;
+   private Mods mods;
+   private Tempo tempo = Tempo.PLAIN;
+   private final BeatModsPage modsPage = new BeatModsPage(this);
+   private final BeatVeil veil = new BeatVeil();
+   private final BeatStamps stamps = new BeatStamps();
+   /** How wide a letter of a size is. */
+   private final Map<Object, Float> wide = new java.util.HashMap<>();
+
+   // What their pictures depend on.
+   private record Head(int lane, int lanes, float w, int shape, int surface, int paint, int size) {
+   }
+
+   private record Burst(Head of, int step) {
+   }
+
+   private record Glow(Color look, float w) {
+   }
+
+   private record Key(Head of, char letter, boolean on) {
+   }
+
+   private record Words(String text, float size, Color ink) {
+   }
+   /** When it was lost. */
+   private long fellAt;
+   /** The song's beats, where something is played to them, and the one that was last. */
+   private double[] pulses = new double[0];
+   private int pulse;
+   /** How fast the song runs to follow the player, how far off they were lately, and when that was looked at. */
+   private double follows = 1.0;
+   private double strays;
+   private int strayed;
+   private long followedAt;
    private volatile String note = "";
    private volatile long noteAt;
    private final java.util.concurrent.atomic.AtomicInteger busy = new java.util.concurrent.atomic.AtomicInteger();
@@ -277,6 +319,21 @@ public final class BeatApp implements PhoneApp {
       }
    }
 
+   /** What is chosen for the next go. */
+   Mods mods() {
+      if (this.mods == null) {
+         this.mods = Mods.read(this.cfg().mods);
+      }
+
+      return this.mods;
+   }
+
+   void keepMods() {
+      this.cfg().mods = this.mods().toString();
+      this.save();
+      this.revision++;
+   }
+
    private String keysOf(int lanes) {
       String own = this.cfg().keys.get(String.valueOf(lanes));
       return own != null && own.length() == lanes ? own : USUAL[lanes - 1];
@@ -300,6 +357,7 @@ public final class BeatApp implements PhoneApp {
          this.giveUp();
       }
 
+      this.lookAway();
       this.pause();
       if (this.page != Page.PLAY) {
          this.sound.stop();
@@ -419,7 +477,7 @@ public final class BeatApp implements PhoneApp {
    /** Out of a song that others still play. */
    private void giveUp() {
       if (this.play != null) {
-         source.get().live(this.play.score(), this.play.exact(), this.play.combo, true);
+         source.get().live(this.play.score(), this.play.exact(), this.play.combo, true, this.acts, this.stepped);
       }
 
       this.online = false;
@@ -430,6 +488,177 @@ public final class BeatApp implements PhoneApp {
       java.util.Arrays.fill(this.down, false);
       this.mouseLane = -1;
       this.revision++;
+   }
+
+   private static boolean seen(Rooms r, Rooms.Person p) {
+      return r.now() != null && r.goes() && p.plays && !p.over && p.id != r.me();
+   }
+
+   /** Somebody in the room plays: from here on it is seen how. */
+   private void lookOn(int id) {
+      Rooms r = source.get();
+      // From one to another in the same song: it goes on sounding.
+      boolean on = this.seat != null && this.page == Page.PLAY && this.stage == Stage.RUNS;
+      if (this.online) {
+         this.giveUp();
+      }
+
+      Rooms.Seat s = r.watch(id);
+      if (s == null) {
+         return;
+      }
+
+      Mods m = Mods.read(s.song.mods());
+      Shelf.Level l = this.shelf.read() ? this.shelf.level(s.song.key()) : null;
+      Play p = null;
+      try {
+         p = l == null ? null : Shelf.play(l, m);
+      } catch (IOException | RuntimeException e) {
+         // Then only what is pressed is to be seen.
+      }
+
+      boolean blank = p == null;
+      if (on && this.seat.blank == blank) {
+         this.play = blank ? Play.shown(s.song.lanes(), m) : p;
+         this.seat = new BeatSeat(s, blank, this.play.chart.lanes);
+         java.util.Arrays.fill(this.down, false);
+         this.veil.reset();
+         return;
+      }
+
+      this.picking = false;
+      this.typing = false;
+      this.setting = -1;
+      this.scroll = 0.0F;
+      this.seat = new BeatSeat(s, blank, blank ? s.song.lanes() : p.chart.lanes);
+      if (blank) {
+         this.sound.stop();
+         this.largeOf = null;
+         this.large = null;
+         this.begin(Play.shown(s.song.lanes(), m), BeatSeat.tempo(m));
+      } else {
+         this.song = this.shelf.song(l);
+         this.picture(this.song);
+         this.level = l;
+         MusicPlayer.get().pause();
+         this.begin(p, p.mods.tempo(p.chart));
+         this.sound.load(l.music(), this.tempo, p.mods.keepsPitch(), p.mods.has(Mod.NIGHTCORE) ? this.pulses : null);
+      }
+   }
+
+   private void lookAway() {
+      if (this.seat != null) {
+         source.get().watch(0);
+         this.seat = null;
+         this.sound.stop();
+         this.play = null;
+         this.page = Page.ROOM;
+         this.scroll = 0.0F;
+         java.util.Arrays.fill(this.down, false);
+         this.revision++;
+      }
+   }
+
+   /** The next one who plays, to the left or the right. */
+   private void lookBeside(int by) {
+      Rooms r = source.get();
+      List<Rooms.Person> all = r.people().stream().filter(p -> seen(r, p)).toList();
+      if (all.isEmpty()) {
+         return;
+      }
+
+      int i = 0;
+      while (i < all.size() && all.get(i).id != this.seat.of.id) {
+         i++;
+      }
+
+      int to = i == all.size() ? 0 : Math.floorMod(i + by, all.size());
+      if (to != i) {
+         this.lookOn(all.get(to).id);
+      }
+   }
+
+   private void lookStep() {
+      BeatSeat s = this.seat;
+      if (this.stage == Stage.WAITS) {
+         double to = s.target(this.tempo.rate(Math.max(0.0, this.stood)));
+         if (!this.ready(this.play.chart.lanes) || Double.isNaN(to)) {
+            return;
+         }
+
+         if (this.waits && s.ended(this.stood)) {
+            this.say("That player stopped playing");
+            this.lookAway();
+            return;
+         }
+
+         if (!s.blank && this.sound.state() == BeatSound.State.FAILED) {
+            this.say("The song's sound can't be played");
+            this.lookAway();
+            return;
+         }
+
+         if (this.waits && (s.blank || this.sound.state() == BeatSound.State.READY || this.sound.state() == BeatSound.State.PLAYING)) {
+            if (this.back == null || !s.blank && this.stood < 0.0) {
+               this.back = null;
+               this.lay(this.play.chart.lanes);
+            }
+
+            this.waits = false;
+            this.stood = to;
+            if (!s.blank) {
+               this.sound.play(to);
+               return;
+            }
+         }
+
+         if (s.blank || this.sound.state() == BeatSound.State.PLAYING) {
+            this.stage = Stage.RUNS;
+         }
+      }
+
+      if (this.stage != Stage.RUNS) {
+         return;
+      }
+
+      if (s.blank) {
+         s.run(this.tempo.from());
+      }
+
+      double now = this.now(System.nanoTime());
+      s.feed(this.play, now, this.tempo, this.down, lane -> {
+         this.flash[lane] = System.nanoTime();
+         this.click();
+      });
+      if (!s.blank) {
+         this.sounds(now);
+      }
+
+      if (this.play.failed()) {
+         this.fall(now);
+      } else if (s.blank ? s.ended(now) : this.play.over() && now > this.play.chart.length() + 1000.0) {
+         this.stage = Stage.OVER;
+         this.stood = now;
+         java.util.Arrays.fill(this.down, false);
+      } else if (!this.play.over() && s.ended(now)) {
+         this.say("That player stopped playing");
+         this.lookAway();
+      } else if (!this.play.over() && s.starved(now) || s.target(this.rate(now)) - now > 6000.0) {
+         // Their line is slow: it goes on when there is something to be seen again.
+         this.stood = now;
+         this.sound.stop();
+         this.stage = Stage.WAITS;
+         this.waits = true;
+      }
+   }
+
+   private void fall(double now) {
+      this.stood = now;
+      this.stage = Stage.FALLS;
+      this.fellAt = System.nanoTime();
+      this.sound.fall(FALL_NANOS / 1.0E9);
+      java.util.Arrays.fill(this.down, false);
+      this.mouseLane = -1;
    }
 
    /** What happened in the room since the last picture. */
@@ -443,6 +672,7 @@ public final class BeatApp implements PhoneApp {
             this.giveUp();
          }
 
+         this.lookAway();
          if (this.page == Page.ROOM) {
             this.page = Page.ROOMS;
             this.scroll = 0.0F;
@@ -468,15 +698,15 @@ public final class BeatApp implements PhoneApp {
       Rooms.Song now = r.now();
       if (now != null && r.round() != this.round) {
          this.round = r.round();
+         this.lookAway();
          Shelf.Level l = this.shelf.level(now.key());
          if (l != null && !r.goes() && r.table().stream().anyMatch(p -> p.id == r.me())) {
             this.song = this.shelf.song(l);
             this.picture(this.song);
-            this.watch = false;
             this.picking = false;
             this.typing = false;
             this.setting = -1;
-            this.begin(l);
+            this.begin(l, Mods.read(now.mods()));
             this.online = this.page == Page.PLAY && this.play != null;
          }
       }
@@ -534,8 +764,13 @@ public final class BeatApp implements PhoneApp {
    }
 
    private void begin(Shelf.Level l) {
+      this.begin(l, this.mods());
+   }
+
+   private void begin(Shelf.Level l, Mods with) {
+      Play p;
       try {
-         this.play = new Play(Shelf.chart(l), this.watch);
+         p = Shelf.play(l, with);
       } catch (IOException | RuntimeException e) {
          this.say("This song can't be read");
          return;
@@ -543,31 +778,68 @@ public final class BeatApp implements PhoneApp {
 
       MusicPlayer.get().pause();
       this.level = l;
-      this.page = Page.PLAY;
-      if (!this.watch) {
+      Mods m = p.mods;
+      if (!m.watch()) {
          this.cfg().played.put(this.song.id(), System.currentTimeMillis());
          this.save();
       }
 
+      this.begin(p, m.tempo(p.chart));
+      this.sound.load(l.music(), this.tempo, m.keepsPitch(), m.has(Mod.NIGHTCORE) ? this.pulses : null);
+   }
+
+   private void begin(Play p, Tempo tempo) {
+      Mods m = p.mods;
+      this.play = p;
+      this.tempo = tempo;
+      this.page = Page.PLAY;
+      this.acts = new Acts();
+      this.stepped = Double.NEGATIVE_INFINITY;
       this.stage = Stage.WAITS;
       this.record = false;
       this.back = null;
       java.util.Arrays.fill(this.down, false);
-      double first = this.play.chart.notes.get(0).at();
-      this.stood = Math.min(0.0, first - LEAD);
+      double first = p.chart.notes.isEmpty() ? 0.0 : p.chart.notes.get(0).at();
+      this.stood = Math.min(0.0, first - LEAD * this.tempo.from());
+      this.follows = 1.0;
+      this.strays = 0.0;
+      this.strayed = 0;
+      this.pulse = 0;
+      this.pulses = m.has(Mod.NIGHTCORE) || m.has(Mod.MUTED) ? this.play.chart.pulses() : new double[0];
+      this.veil.reset();
+      this.stamps.clear();
+      this.wide.clear();
       this.resumeAt = Double.NEGATIVE_INFINITY;
       java.util.Arrays.fill(this.litAt, 0L);
-      this.sound.load(l.music());
       // The skin may not be read yet: then the song waits for it.
       this.waits = true;
       this.lay(this.play.chart.lanes);
    }
 
    private double now(long nanos) {
-      return this.stage == Stage.RUNS ? this.sound.at(nanos) - this.cfg().delay : this.stood;
+      if (this.stage != Stage.RUNS) {
+         return this.stood;
+      }
+
+      if (this.seat != null && this.seat.blank) {
+         return this.seat.place();
+      }
+
+      double at = this.sound.at(nanos);
+      return at - this.cfg().delay * this.sound.rateAt(at);
+   }
+
+   /** How fast the song runs there. */
+   private double rate(double at) {
+      return this.stage == Stage.RUNS && (this.seat == null || !this.seat.blank) ? this.sound.rateAt(at) : this.tempo.rate(at);
    }
 
    private void pause() {
+      if (this.seat != null) {
+         this.lookAway();
+         return;
+      }
+
       if (this.online) {
          // The others do not wait.
          if (System.nanoTime() - this.backAt < 3_000_000_000L) {
@@ -594,11 +866,17 @@ public final class BeatApp implements PhoneApp {
       this.stage = Stage.WAITS;
       this.waits = false;
       this.resumeAt = this.stood;
-      this.stood -= LEAD * 0.8;
-      this.sound.play(this.stood + this.cfg().delay);
+      this.stood -= LEAD * 0.8 * this.tempo.rate(this.stood);
+      this.follows = 1.0;
+      this.sound.play(this.stood + this.cfg().delay * this.tempo.rate(this.stood));
    }
 
    private void leave() {
+      if (this.seat != null) {
+         this.lookAway();
+         return;
+      }
+
       if (this.online) {
          this.giveUp();
          return;
@@ -612,6 +890,11 @@ public final class BeatApp implements PhoneApp {
    }
 
    private void step() {
+      if (this.seat != null && this.stage != Stage.FALLS) {
+         this.lookStep();
+         return;
+      }
+
       if (this.online && this.waits && this.stage == Stage.WAITS) {
          if (this.sound.state() == BeatSound.State.FAILED) {
             this.say("The song's sound can't be played");
@@ -635,24 +918,68 @@ public final class BeatApp implements PhoneApp {
          this.stage = Stage.RUNS;
       }
 
+      if (this.stage == Stage.FALLS && System.nanoTime() - this.fellAt > FALL_NANOS) {
+         this.stage = Stage.OVER;
+      }
+
       if (this.stage != Stage.RUNS) {
          return;
       }
 
-      double now = this.now(System.nanoTime());
+      double now = Acts.exact(this.now(System.nanoTime()));
       if (now < this.resumeAt) {
          return;
       }
 
+      this.play.rate(this.rate(now));
       this.play.step(now);
+      this.stepped = Math.max(this.stepped, now);
+      this.sounds(now);
       if (this.online) {
-         source.get().live(this.play.score(), this.play.exact(), this.play.combo, this.play.over());
+         source.get().live(this.play.score(), this.play.exact(), this.play.combo, this.play.over(), this.acts, this.stepped);
       }
 
-      if (this.play.over() && now > this.play.chart.length() + 1300.0) {
+      if (this.play.failed()) {
+         this.fall(now);
+      } else if (this.play.over() && now > this.play.chart.length() + 1300.0) {
          this.stage = Stage.OVER;
          this.stood = now;
-         this.record = !this.watch && this.shelf().done(this.level, this.play);
+         this.record = !this.play.watch && this.shelf().done(this.level, this.play);
+      }
+   }
+
+   /** What mods do to the song on the way. */
+   private void sounds(double now) {
+      Mods m = this.play.mods;
+      if (m.has(Mod.MUTED)) {
+         // In steps, so that the page is not asked at every note.
+         this.sound.soft(1.0F - Math.min(20, this.play.combo / 5) / 20.0F);
+         int i = java.util.Arrays.binarySearch(this.pulses, now);
+         int past = i < 0 ? -i - 1 : i + 1;
+         if (past > this.pulse && this.play.combo >= 10) {
+            Device.get().sound("block.note_block.hat", 0.35F * this.cfg().loud / 100.0F, 0.9F);
+         }
+
+         this.pulse = past;
+      }
+
+      if (m.has(Mod.ADAPTIVE)) {
+         int hit = this.play.marks[0] + this.play.marks[1] + this.play.marks[2] + this.play.marks[3];
+         if (hit != this.strayed) {
+            this.strayed = hit;
+            this.strays += (this.play.lastOff - this.strays) * 0.25;
+         }
+
+         long t = System.nanoTime();
+         if (t - this.followedAt > 400_000_000L) {
+            this.followedAt = t;
+            // A player who is 25 ms early all the time makes it a tenth faster in some seconds.
+            double to = Math.max(0.5, Math.min(2.0, this.follows * (1.0 - this.strays * 0.0004)));
+            if (Math.abs(to - this.follows) > 0.002) {
+               this.follows = to;
+               this.sound.rate(to);
+            }
+         }
       }
    }
 
@@ -663,15 +990,26 @@ public final class BeatApp implements PhoneApp {
    }
 
    private void lane(int lane, boolean on, long nanos) {
-      if (this.page != Page.PLAY || lane < 0 || lane >= this.play.chart.lanes || this.down[lane] == on) {
+      if (this.page != Page.PLAY || this.seat != null || lane < 0 || lane >= this.play.chart.lanes || this.down[lane] == on) {
          return;
       }
 
       this.down[lane] = on;
-      double now = this.now(nanos);
-      if (this.stage != Stage.RUNS || this.watch || now < this.resumeAt) {
+      double now = Acts.exact(this.now(nanos));
+      if (this.stage != Stage.RUNS || this.play.watch || now < this.resumeAt) {
          return;
       }
+
+      if (this.online) {
+         if (this.stepped > now) {
+            // Pressed just before the last picture, but heard of after it.
+            this.acts.add(Acts.STEP, this.stepped);
+         }
+
+         this.acts.add(lane * 2 + (on ? 1 : 0), now);
+      }
+
+      this.play.rate(this.rate(now));
 
       if (!on) {
          this.play.up(lane, now);
@@ -683,7 +1021,7 @@ public final class BeatApp implements PhoneApp {
 
    @Override
    public int[] keys() {
-      if (this.page != Page.PLAY || this.stage == Stage.OVER || this.stage == Stage.PAUSED) {
+      if (this.page != Page.PLAY || this.seat != null || this.stage == Stage.OVER || this.stage == Stage.PAUSED || this.stage == Stage.FALLS) {
          return null;
       }
 
@@ -908,6 +1246,10 @@ public final class BeatApp implements PhoneApp {
             }
          }
          case SONG -> this.shelfPage();
+         case MODS -> {
+            this.page = Page.SONG;
+            this.scroll = 0.0F;
+         }
          case ROOMS -> {
             if (source.get().state() != Rooms.State.OUT) {
                source.get().leave();
@@ -1048,16 +1390,16 @@ public final class BeatApp implements PhoneApp {
 
    // ------------------------------------------------------------------ drawing
 
-   private static Font strong(float size) {
+   static Font strong(float size) {
       return LETTERS.strong(size);
    }
 
-   private static Font plain(float size) {
+   static Font plain(float size) {
       return LETTERS.plain(size);
    }
 
    /** A box that leans; {@code x} and {@code w} are at half its height. */
-   private static Shape slant(float x, float y, float w, float h) {
+   static Shape slant(float x, float y, float w, float h) {
       float d = h * LEAN * 0.5F;
       java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
       p.moveTo(x + d, y);
@@ -1089,6 +1431,7 @@ public final class BeatApp implements PhoneApp {
       switch (this.page) {
          case SHELF -> this.shelf(g, os);
          case SONG -> this.song(g, os);
+         case MODS -> this.most = this.modsPage.draw(g, this.scroll, this.picking, () -> this.back(os));
          case SETTINGS -> this.settings(g, os);
          case SKINS -> this.skins(g, os);
          case PLAY -> this.game(g, os);
@@ -1127,7 +1470,7 @@ public final class BeatApp implements PhoneApp {
       this.hits.add(cx - 32.0F, cy - 30.0F, 64.0F, 60.0F, run);
    }
 
-   private void round(Graphics2D g, float cx, float cy, Icons.Glyph glyph, Runnable run) {
+   void round(Graphics2D g, float cx, float cy, Icons.Glyph glyph, Runnable run) {
       this.round(g, cx, cy, glyph, PLATE, Color.WHITE, run);
    }
 
@@ -1146,7 +1489,7 @@ public final class BeatApp implements PhoneApp {
       g.fill(slant(on ? x + 40.0F : x + 4.0F, y + 4.0F, 28.0F, 26.0F));
    }
 
-   private void head(Graphics2D g, String title, Runnable back) {
+   void head(Graphics2D g, String title, Runnable back) {
       this.round(g, 50.0F, 112.0F, Icons.CHEVRON_LEFT, back);
       String s = Lang.t(title);
       Ui.text(g, Ui.smaller(g, strong(34.0F), s, 330.0F), Color.WHITE, s, 100.0F, 124.0F);
@@ -1417,11 +1760,42 @@ public final class BeatApp implements PhoneApp {
       Font by = plain(16.0F);
       Ui.text(g, by, new Color(0xFFE3EC), Ui.fit(g, by, Lang.f("Notes by {}", s.mapper()), 452.0F), 26.0F, 322.0F);
       float y = 352.0F;
+      // In a room nobody can have it play by itself.
+      float w = this.picking ? 464.0F : 276.0F;
+      Mods mods = this.picking ? this.mods().shared() : this.mods();
       g.setColor(PLATE);
-      g.fill(slant(24.0F, y, 464.0F, 58.0F));
-      Ui.text(g, strong(20.0F), Color.WHITE, "Watch it play by itself", 46.0F, y + 37.0F);
-      this.toggle(g, 398.0F, y + 12.0F, this.watch);
-      this.hits.add(24.0F, y, 464.0F, 58.0F, () -> this.watch = !this.watch);
+      g.fill(slant(24.0F, y, w, 58.0F));
+      g.setColor(mods.none() ? RAISED : SUN);
+      g.fill(slant(24.0F, y, 12.0F, 58.0F));
+      Font mf = strong(21.0F);
+      String word = Lang.t("Mods");
+      Ui.text(g, mf, Color.WHITE, word, 52.0F, y + 37.0F);
+      float used = 62.0F + Ui.width(g, mf, word);
+      Lang.names(() -> Ui.right(g, mf, SUN, Ui.fit(g, mf, mods.codes(), w - used - 22.0F), 24.0F + w - 36.0F, y + 37.0F));
+      Icons.CHEVRON_RIGHT.draw(g, 24.0F + w - 18.0F, y + 29.0F, 18.0F, Color.WHITE);
+      this.hits.add(24.0F, y, w, 58.0F, () -> {
+         this.page = Page.MODS;
+         this.scroll = 0.0F;
+      });
+      if (!this.picking) {
+         boolean watch = this.mods().watch();
+         g.setColor(PLATE);
+         g.fill(slant(312.0F, y, 176.0F, 58.0F));
+         String auto = Lang.t("Auto");
+         Ui.text(g, Ui.smaller(g, strong(20.0F), auto, 74.0F), Color.WHITE, auto, 326.0F, y + 37.0F);
+         this.toggle(g, 406.0F, y + 12.0F, watch);
+         this.hits.add(312.0F, y, 176.0F, 58.0F, () -> {
+            if (watch) {
+               this.mods().remove(Mod.AUTO);
+               this.mods().remove(Mod.CINEMA);
+            } else {
+               this.mods().set(Mod.AUTO, 0.0);
+            }
+
+            this.keepMods();
+         });
+      }
+
       List<Integer> kinds = s.levels().stream().map(Shelf.Level::lanes).distinct().sorted().toList();
       this.lanesBar(g, kinds, this.songLanes, 24.0F, 424.0F, n -> this.songLanes = n);
       List<Shelf.Level> levels = s.levels().stream().filter(l -> this.songLanes == 0 || l.lanes() == this.songLanes).toList();
@@ -1450,7 +1824,11 @@ public final class BeatApp implements PhoneApp {
          Shelf.Best b = this.shelf.best(l);
          if (b != null) {
             Ui.right(g, strong(40.0F), color(b.exact), Play.grade(b.exact), 466.0F, ly + 45.0F);
-            Ui.right(g, plain(15.0F), SOFT, String.format(Locale.ROOT, "%.2f%%", b.exact * 100.0), 466.0F, ly + 68.0F);
+            Ui.right(g, plain(15.0F), SOFT, String.format(Locale.ROOT, "%.2f%%", b.exact * 100.0), 466.0F, ly + 65.0F);
+            if (b.mods != null) {
+               Font cf = strong(13.0F);
+               Lang.names(() -> Ui.right(g, cf, SUN, Ui.fit(g, cf, Mods.read(b.mods).codes(), 200.0F), 462.0F, ly + 81.0F));
+            }
          }
 
          this.hit(24.0F, ly, 464.0F, 86.0F, () -> {
@@ -1505,7 +1883,7 @@ public final class BeatApp implements PhoneApp {
    }
 
    /** A line to slide on, and signs for one step. */
-   private void slider(Graphics2D g, String title, String value, double from, double to, double step, double now, float y, java.util.function.DoubleConsumer set) {
+   void slider(Graphics2D g, String title, String value, double from, double to, double step, double now, float y, java.util.function.DoubleConsumer set) {
       g.setColor(PLATE);
       g.fill(slant(24.0F, y, 464.0F, 84.0F));
       String s = Lang.t(title);
@@ -1845,9 +2223,24 @@ public final class BeatApp implements PhoneApp {
          float up = this.flat() ? this.high(lane) : w * 0.16F;
          float low = this.flat() ? y - this.high(lane) * 0.5F : y;
          g.setColor(Ui.alpha(c, held ? 190 : 115));
-         g.fill(new Rectangle2D.Float(this.laneX[lane] + w * 0.2F, end - up, w * 0.6F, Math.max(0.0F, low - end + up)));
+         bar(g, this.laneX[lane] + w * 0.2F, end - up, w * 0.6F, Math.max(0.0F, low - end + up));
       }
 
+      float x = this.laneX[lane];
+      this.stamps.put(g, this.look(lane, lanes), x, y, 12.0F, w * 0.6F + 8.0F, w + 12.0F, w * 0.5F + 8.0F, 1.0F, q -> {
+         q.translate(-x, 0.0);
+         this.head(q, lane, lanes, 0.0F);
+      });
+   }
+
+   /** All that the look of a note of ours depends on. */
+   private Head look(int lane, int lanes) {
+      Saved c = this.cfg();
+      return new Head(lane, lanes, this.laneW[lane], c.shape, c.surface, c.paint, c.size);
+   }
+
+   private void head(Graphics2D g, int lane, int lanes, float y) {
+      Color c = this.paint(lane, lanes);
       Shape s = this.shape(lane, lanes, y, 1.0F);
       if (this.cfg().surface == 2) {
          g.setColor(new Color(0x10061A));
@@ -1869,6 +2262,42 @@ public final class BeatApp implements PhoneApp {
       }
    }
 
+   /** A box from dot to dot: no edges to be smoothed. */
+   private static void bar(Graphics2D g, float x, float y, float w, float h) {
+      AffineTransform at = g.getTransform();
+      if (at.getShearX() != 0.0 || at.getShearY() != 0.0) {
+         g.fill(new Rectangle2D.Float(x, y, w, h));
+         return;
+      }
+
+      int x0 = (int)Math.round(at.getTranslateX() + x * at.getScaleX());
+      int y0 = (int)Math.round(at.getTranslateY() + y * at.getScaleY());
+      int x1 = (int)Math.round(at.getTranslateX() + (x + w) * at.getScaleX());
+      int y1 = (int)Math.round(at.getTranslateY() + (y + h) * at.getScaleY());
+      g.setTransform(new AffineTransform());
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.setTransform(at);
+   }
+
+   /** One line of words, in the middle of {@code cx}. */
+   private void word(Graphics2D g, String s, float size, Color ink, float cx, float y, float alpha) {
+      float w = this.wide.computeIfAbsent(new Words(s, size, null), k -> Ui.width(g, strong(size), s));
+      this.stamps.put(g, new Words(s, size, ink), cx - w * 0.5F, y, size * 0.5F, size * 1.3F, w + size * 0.5F, size * 0.6F, alpha, q -> Lang.names(() -> Ui.text(q, strong(size), ink, s, 0.0F, 0.0F)));
+   }
+
+   /** A number, each of its signs a picture that is there already; {@code x} is its left end. */
+   private void number(Graphics2D g, String n, float size, Color ink, float x, float y) {
+      for (int i = 0; i < n.length(); i++) {
+         String s = String.valueOf(n.charAt(i));
+         this.stamps.put(g, new Words(s, size, ink), x, y, size * 0.5F, size * 1.3F, size * 1.5F, size * 0.6F, 1.0F, q -> Lang.names(() -> Ui.text(q, strong(size), ink, s, 0.0F, 0.0F)));
+         x += this.sign(g, s, size);
+      }
+   }
+
+   private float sign(Graphics2D g, String s, float size) {
+      return this.wide.computeIfAbsent(new Words(s, size, null), k -> Ui.width(g, strong(size), s));
+   }
+
    /** The line where notes are hit, and the keys. */
    private void line(Graphics2D g, String keys, java.util.function.IntPredicate lit) {
       int n = keys.length();
@@ -1879,21 +2308,30 @@ public final class BeatApp implements PhoneApp {
 
       for (int i = 0; i < n; i++) {
          boolean on = lit.test(i);
-         Color c = this.paint(i, n);
+         int lane = i;
          float x = this.laneX[i];
-         float w = this.laneW[i];
-         float down = 18.0F;
-         if (!this.flat()) {
-            g.setColor(on ? c : SOFT);
-            g.setStroke(new BasicStroke(3.5F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(this.shape(i, n, this.line, 1.0F));
-            down = Math.min(54.0F, w * 0.5F) + 6.0F;
-         }
-
-         g.setColor(on ? c : RAISED);
-         g.fill(slant(x + 9.0F, this.line + down, w - 18.0F, 100.0F - down));
-         this.cap(g, keys.charAt(i), x + w * 0.5F, this.line + (down + 100.0F) * 0.5F + Math.min(30.0F, w * 0.42F) * 0.36F, Math.min(30.0F, w * 0.42F), on ? GROUND : Color.WHITE);
+         this.stamps.put(g, new Key(this.look(i, n), keys.charAt(i), on), x, this.line, 20.0F, this.laneW[i] * 0.6F + 8.0F, this.laneW[i] + 20.0F, 110.0F, 1.0F, q -> {
+            q.translate(-x, -this.line);
+            this.key(q, lane, n, keys.charAt(lane), on);
+         });
       }
+   }
+
+   private void key(Graphics2D g, int i, int n, char letter, boolean on) {
+      Color c = this.paint(i, n);
+      float x = this.laneX[i];
+      float w = this.laneW[i];
+      float down = 18.0F;
+      if (!this.flat()) {
+         g.setColor(on ? c : SOFT);
+         g.setStroke(new BasicStroke(3.5F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         g.draw(this.shape(i, n, this.line, 1.0F));
+         down = Math.min(54.0F, w * 0.5F) + 6.0F;
+      }
+
+      g.setColor(on ? c : RAISED);
+      g.fill(slant(x + 9.0F, this.line + down, w - 18.0F, 100.0F - down));
+      this.cap(g, letter, x + w * 0.5F, this.line + (down + 100.0F) * 0.5F + Math.min(30.0F, w * 0.42F) * 0.36F, Math.min(30.0F, w * 0.42F), on ? GROUND : Color.WHITE);
    }
 
    // ------------------------------------------------------------------ the lanes, in the look of a skin
@@ -2174,6 +2612,7 @@ public final class BeatApp implements PhoneApp {
       int w = (int)Math.ceil(PhoneOS.W * k);
       int h = (int)Math.ceil(PhoneOS.H * k);
       BufferedImage p = this.large;
+      boolean only = this.play.mods.has(Mod.CINEMA);
       if (this.back == null || this.backOf != p || this.back.getWidth() != w) {
          this.backOf = p;
          this.back = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
@@ -2184,12 +2623,12 @@ public final class BeatApp implements PhoneApp {
          b.fillRect(0, 0, PhoneOS.W + 1, PhoneOS.H + 1);
          if (p != null) {
             b.drawImage(p, 0, 0, null);
-            b.setColor(new Color(16, 6, 26, 150));
+            b.setColor(new Color(16, 6, 26, only ? 20 : 150));
             b.fillRect(0, 0, PhoneOS.W + 1, PhoneOS.H + 1);
          }
 
-         Skin.Stage s = this.fits(this.laneX.length);
-         for (int i = 0; i < this.laneX.length; i++) {
+         Skin.Stage s = only ? null : this.fits(this.laneX.length);
+         for (int i = 0; i < this.laneX.length && !only; i++) {
             this.ground(b, s, i, 0.0F, PhoneOS.H);
          }
 
@@ -2231,23 +2670,134 @@ public final class BeatApp implements PhoneApp {
       }
 
       this.behind(g);
-      Play p = this.play;
-      Chart c = p.chart;
       long nanos = System.nanoTime();
       double now = this.now(nanos);
+      if (this.play.mods.has(Mod.CINEMA)) {
+         this.cinema(g, now);
+      } else {
+         this.lanes(g, nanos, now);
+      }
+
+      if (this.stage == Stage.FALLS) {
+         // It gets dark while all falls, until the page with the marks is there.
+         float k = Math.min(1.0F, (nanos - this.fellAt) / (float)FALL_NANOS);
+         g.setColor(new Color(26, 11, 36, (int)(238.0F * k * k)));
+         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      }
+
+      switch (this.stage) {
+         case PAUSED -> this.paused(g);
+         case OVER -> this.over(g);
+         case FALLS -> {
+         }
+         default -> {
+            if (this.seat != null) {
+               this.looking(g);
+            } else {
+               this.round(g, PhoneOS.W - 50.0F, 112.0F, (q, cx, cy, z, ink) -> {
+                  q.setColor(ink);
+                  q.fill(slant(cx - 9.0F, cy - 10.0F, 6.0F, 20.0F));
+                  q.fill(slant(cx + 3.0F, cy - 10.0F, 6.0F, 20.0F));
+               }, this::pause);
+            }
+
+            if (this.stage == Stage.WAITS) {
+               boolean bad = this.sound.state() == BeatSound.State.FAILED;
+               Ui.center(g, strong(26.0F), Color.WHITE, bad ? "The song's sound can't be played" : "Getting ready\u2026", PhoneOS.W * 0.5F, 520.0F);
+            }
+         }
+      }
+   }
+
+   private static final Icons.Glyph EYE = (g, cx, cy, s, c) -> {
+      java.awt.geom.Path2D.Float p = new java.awt.geom.Path2D.Float();
+      p.moveTo(cx - s * 0.5F, cy);
+      p.quadTo(cx, cy - s * 0.62F, cx + s * 0.5F, cy);
+      p.quadTo(cx, cy + s * 0.62F, cx - s * 0.5F, cy);
+      p.closePath();
+      g.setColor(c);
+      g.setStroke(new BasicStroke(s * 0.1F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(p);
+      g.fill(new java.awt.geom.Ellipse2D.Float(cx - s * 0.15F, cy - s * 0.15F, s * 0.3F, s * 0.3F));
+   };
+
+   private static final Icons.Glyph CROSS = (g, cx, cy, s, c) -> {
+      g.setColor(c);
+      g.setStroke(new BasicStroke(3.4F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.draw(new java.awt.geom.Line2D.Float(cx - 8.0F, cy - 8.0F, cx + 8.0F, cy + 8.0F));
+      g.draw(new java.awt.geom.Line2D.Float(cx - 8.0F, cy + 8.0F, cx + 8.0F, cy - 8.0F));
+   };
+
+   /** Whose go it is, the way to the others, and out. */
+   private void looking(Graphics2D g) {
+      this.round(g, PhoneOS.W - 50.0F, 112.0F, CROSS, this::lookAway);
+      Rooms r = source.get();
+      boolean others = r.people().stream().filter(p -> seen(r, p)).count() > 1L;
+      float y = 1002.0F;
+      g.setColor(Ui.alpha(GROUND, 235));
+      g.fill(slant(96.0F, y, 320.0F, 46.0F));
+      g.setColor(SUN);
+      g.fill(slant(96.0F, y, 8.0F, 46.0F));
+      Font f = strong(21.0F);
+      String name = Ui.fit(g, f, this.seat.of.name, 200.0F);
+      float w = Ui.width(g, f, name);
+      EYE.draw(g, 256.0F - w * 0.5F - 8.0F, y + 23.0F, 26.0F, SUN);
+      Lang.names(() -> Ui.text(g, f, Color.WHITE, name, 256.0F - w * 0.5F + 14.0F, y + 30.0F));
+      if (others) {
+         this.round(g, 58.0F, y + 23.0F, Icons.CHEVRON_LEFT, () -> this.lookBeside(-1));
+         this.round(g, 454.0F, y + 23.0F, Icons.CHEVRON_RIGHT, () -> this.lookBeside(1));
+      }
+
+      if (this.seat.blank) {
+         String s = Lang.t("You don't have this song, so it can't be heard");
+         Ui.center(g, Ui.smaller(g, plain(16.0F), s, 300.0F), SOFT, s, 240.0F, 166.0F);
+      }
+   }
+
+   /** Only the picture, with the song's name and how far it is. */
+   private void cinema(Graphics2D g, double now) {
+      if (!this.runs()) {
+         return;
+      }
+
+      g.setPaint(new GradientPaint(0.0F, 760.0F, Ui.alpha(GROUND, 0), 0.0F, PhoneOS.H, GROUND));
+      g.fillRect(0, 760, PhoneOS.W, PhoneOS.H - 760);
+      Font tf = strong(34.0F);
+      Font bf = plain(20.0F);
+      Lang.names(() -> {
+         Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, this.song.title(), 440.0F), 36.0F, 950.0F);
+         Ui.text(g, bf, SOFT, Ui.fit(g, bf, this.song.artist(), 440.0F), 34.0F, 982.0F);
+      });
+      double part = Math.max(0.0, Math.min(1.0, now / Math.max(1.0, this.play.chart.length())));
+      g.setColor(RAISED);
+      g.fill(slant(36.0F, 1006.0F, 440.0F, 6.0F));
+      g.setColor(PINK);
+      g.fill(slant(36.0F, 1006.0F, (float)(440.0 * part), 6.0F));
+   }
+
+   private void lanes(Graphics2D g, long nanos, double now) {
+      Play p = this.play;
+      Chart c = p.chart;
       Skin.Stage s = this.laneX.length == c.lanes ? this.fits(c.lanes) : null;
       // From the top to the line in this many milliseconds.
-      double fall = 1250.0 / (1.0 + (this.cfg().pace - 1.0) * 0.28);
+      double fall = 1250.0 / (1.0 + (this.cfg().pace - 1.0) * 0.28) * this.rate(now);
       String keys = this.keysOf(c.lanes);
       boolean[] lit = new boolean[c.lanes];
       for (int i = 0; i < c.lanes; i++) {
          List<Play.State> lane = p.lanes.get(i);
          int next = p.next(i);
          boolean busy = next < lane.size() && lane.get(next).held();
-         lit[i] = this.down[i] || this.watch && busy;
-         if (this.watch && next > 0 && p.lastAt > now - 60.0 && lane.get(next - 1).note.at() > now - 60.0) {
+         lit[i] = this.down[i] || p.watch && busy;
+         if (p.watch && next > 0 && p.lastAt > now - 60.0 && lane.get(next - 1).note.at() > now - 60.0) {
             this.flash[i] = nanos;
          }
+      }
+
+      // Where a mod covers the notes, only they are covered: the line, the keys and the light come after them.
+      boolean veiled = BeatVeil.any(p.mods);
+      if (veiled) {
+         this.notes(g, s, p, now, fall, nanos);
+         this.veil.draw(g, p, this.back, this.laneX[0], this.laneX[c.lanes - 1] + this.laneW[c.lanes - 1], this.line);
       }
 
       for (int i = 0; i < c.lanes; i++) {
@@ -2270,8 +2820,10 @@ public final class BeatApp implements PhoneApp {
             continue;
          } else if (s == null && this.cfg().flash == 1) {
             Color look = this.paint(i, c.lanes);
-            g.setPaint(new GradientPaint(0.0F, this.line - 420.0F, Ui.alpha(look, 0), 0.0F, this.line, Ui.alpha(look, 110)));
-            g.fill(new Rectangle2D.Float(x, this.line - 420.0F, w, 420.0F));
+            this.stamps.put(g, new Glow(look, w), x, this.line, 1.0F, 421.0F, w + 1.0F, 1.0F, 1.0F, q -> {
+               q.setPaint(new GradientPaint(0.0F, -420.0F, Ui.alpha(look, 0), 0.0F, 0.0F, Ui.alpha(look, 110)));
+               q.fill(new Rectangle2D.Float(0.0F, -420.0F, w, 420.0F));
+            });
          }
       }
 
@@ -2283,27 +2835,8 @@ public final class BeatApp implements PhoneApp {
          this.line(g, keys, i -> lit[i]);
       }
 
-      for (int i = 0; i < c.lanes; i++) {
-         List<Play.State> lane = p.lanes.get(i);
-         for (int k = p.next(i); k < lane.size(); k++) {
-            Play.State n = lane.get(k);
-            float y = this.line - (float)((n.note.at() - now) / fall * this.line);
-            if (y < -80.0F) {
-               break;
-            }
-
-            if (n.over()) {
-               continue;
-            }
-
-            y = n.held() ? this.line : y;
-            float end = n.note.hold() ? Math.min(y, this.line - (float)((n.note.end() - now) / fall * this.line)) : Float.NaN;
-            if (s != null) {
-               this.skinned(g, s.lanes.get(i), i, y, end, s, n.held());
-            } else {
-               this.own(g, i, c.lanes, y, Float.isNaN(end) ? end : Math.max(-60.0F, end), n.held());
-            }
-         }
+      if (!veiled) {
+         this.notes(g, s, p, now, fall, nanos);
       }
 
       if (s != null) {
@@ -2329,19 +2862,43 @@ public final class BeatApp implements PhoneApp {
       if (this.runs()) {
          this.numbers(g, s, p, now);
       }
+   }
 
-      switch (this.stage) {
-         case PAUSED -> this.paused(g);
-         case OVER -> this.over(g);
-         default -> {
-            this.round(g, PhoneOS.W - 50.0F, 112.0F, (q, cx, cy, z, ink) -> {
-               q.setColor(ink);
-               q.fill(slant(cx - 9.0F, cy - 10.0F, 6.0F, 20.0F));
-               q.fill(slant(cx + 3.0F, cy - 10.0F, 6.0F, 20.0F));
-            }, this::pause);
-            if (this.stage == Stage.WAITS) {
-               boolean bad = this.sound.state() == BeatSound.State.FAILED;
-               Ui.center(g, strong(26.0F), Color.WHITE, bad ? "The song's sound can't be played" : "Getting ready\u2026", PhoneOS.W * 0.5F, 520.0F);
+   private void notes(Graphics2D g, Skin.Stage s, Play p, double now, double fall, long nanos) {
+      AffineTransform was = g.getTransform();
+      double t = this.stage == Stage.FALLS ? (nanos - this.fellAt) / 1.0E9 : 0.0;
+      for (int i = 0; i < p.chart.lanes; i++) {
+         List<Play.State> lane = p.lanes.get(i);
+         for (int k = p.next(i); k < lane.size(); k++) {
+            Play.State n = lane.get(k);
+            float y = this.line - (float)((n.note.at() - now) / fall * this.line);
+            if (y < -80.0F) {
+               break;
+            }
+
+            if (n.over()) {
+               continue;
+            }
+
+            y = n.held() ? this.line : y;
+            float end = n.note.hold() ? Math.min(y, this.line - (float)((n.note.end() - now) / fall * this.line)) : Float.NaN;
+            if (t > 0.0) {
+               // Lost: each lets go a little after the one below it, and tumbles as it falls.
+               double own = Math.max(0.0, t - (this.line - y) / this.line * 0.3 - i * 37 % 5 * 0.02);
+               double x = this.laneX[i] + this.laneW[i] * 0.5;
+               g.translate(x, y + 1700.0 * own * own);
+               g.rotate(((i * 31 + k * 17) % 7 - 3) * 0.45 * own);
+               g.translate(-x, -y);
+            }
+
+            if (s != null) {
+               this.skinned(g, s.lanes.get(i), i, y, end, s, n.held());
+            } else {
+               this.own(g, i, p.chart.lanes, y, Float.isNaN(end) ? end : Math.max(-60.0F, end), n.held());
+            }
+
+            if (t > 0.0) {
+               g.setTransform(was);
             }
          }
       }
@@ -2380,28 +2937,59 @@ public final class BeatApp implements PhoneApp {
          return;
       }
 
-      Composite was = g.getComposite();
-      g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (1.0F - age) * 0.9F));
-      g.setColor(Color.WHITE);
-      g.setStroke(new BasicStroke(5.0F * (1.0F - age) + 1.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      g.draw(this.shape(lane, lanes, this.line, 1.0F + age * 0.45F));
-      g.setComposite(was);
+      // It grows in steps too small to be seen.
+      int step = (int)(age * 24.0F);
+      float grown = step / 24.0F;
+      float x = this.laneX[lane];
+      float w = this.laneW[lane];
+      this.stamps.put(g, new Burst(this.look(lane, lanes), step), x, this.line, w * 0.5F + 8.0F, w + 8.0F, w * 1.5F + 8.0F, w + 8.0F, (1.0F - age) * 0.9F, q -> {
+         q.translate(-x, 0.0);
+         q.setColor(Color.WHITE);
+         q.setStroke(new BasicStroke(5.0F * (1.0F - grown) + 1.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+         q.draw(this.shape(lane, lanes, 0.0F, 1.0F + grown * 0.45F));
+      });
    }
 
    private void numbers(Graphics2D g, Skin.Stage s, Play p, double now) {
       double part = Math.max(0.0, Math.min(1.0, now / Math.max(1.0, p.chart.length())));
       g.setColor(RAISED);
-      g.fill(new Rectangle2D.Float(0.0F, 66.0F, PhoneOS.W, 5.0F));
+      bar(g, 0.0F, 66.0F, PhoneOS.W, 5.0F);
       g.setColor(PINK);
-      g.fill(new Rectangle2D.Float(0.0F, 66.0F, (float)(PhoneOS.W * part), 5.0F));
-      Ui.text(g, strong(33.0F), Color.WHITE, String.format(Locale.ROOT, "%07d", p.score()), 24.0F, 112.0F);
-      Ui.text(g, strong(20.0F), SUN, String.format(Locale.ROOT, "%.2f%%", p.exact() * 100.0), 20.0F, 140.0F);
+      bar(g, 0.0F, 66.0F, (float)(PhoneOS.W * part), 5.0F);
+      this.number(g, String.format(Locale.ROOT, "%07d", p.score()), 33.0F, Color.WHITE, 24.0F, 112.0F);
+      this.number(g, String.format(Locale.ROOT, "%.2f%%", p.exact() * 100.0), 20.0F, SUN, 20.0F, 140.0F);
       if (this.online) {
          this.place(g, p);
+         Rooms r = source.get();
+         int eyes = r.people().stream().filter(o -> o.id == r.me()).mapToInt(o -> o.eyes).sum();
+         if (eyes > 0) {
+            EYE.draw(g, 32.0F, 220.0F, 24.0F, SOFT);
+            Ui.text(g, strong(18.0F), SOFT, String.valueOf(eyes), 50.0F, 227.0F);
+         }
+      }
+
+      if (!p.mods.none()) {
+         Font cf = strong(17.0F);
+         Lang.names(() -> Ui.right(g, cf, SUN, Ui.fit(g, cf, p.mods.codes(), 210.0F), 484.0F, 162.0F));
+      }
+
+      if (p.mods.has(Mod.LIFE)) {
+         float full = 150.0F;
+         float left = full * (float)p.life();
+         g.setColor(RAISED);
+         g.fill(slant(206.0F, 96.0F, full, 14.0F));
+         g.setColor(p.life() < 0.3 ? PINK : MARKS[2]);
+         if (left > 1.0F) {
+            g.fill(slant(206.0F, 96.0F, left, 14.0F));
+         }
+
+         for (int i = 0; i < p.lives(); i++) {
+            Icons.HEART.draw(g, 372.0F + i * 24.0F, 103.0F, 18.0F, PINK);
+         }
       }
 
       float cx = PhoneOS.W * 0.5F;
-      double age = now - p.lastAt;
+      double age = (now - p.lastAt) / this.rate(now);
       boolean fresh = p.last != null && age >= 0.0 && age < 600.0;
       float comboY = 400.0F;
       if (s != null) {
@@ -2427,7 +3015,13 @@ public final class BeatApp implements PhoneApp {
          } else {
             float jump = fresh && p.last != Play.Mark.MISS ? 10.0F * (float)Math.exp(-age / 50.0) : 0.0F;
             // In steps, for what is kept of every font.
-            Ui.center(g, strong(96.0F + Math.round(jump / 2.0F) * 2.0F), Color.WHITE, n, cx, comboY + 20.0F);
+            float size = 96.0F + Math.round(jump / 2.0F) * 2.0F;
+            float w = 0.0F;
+            for (int i = 0; i < n.length(); i++) {
+               w += this.sign(g, n.substring(i, i + 1), size);
+            }
+
+            this.number(g, n, size, Color.WHITE, cx - w * 0.5F, comboY + 20.0F);
          }
       }
 
@@ -2450,12 +3044,11 @@ public final class BeatApp implements PhoneApp {
       } else {
          float size = 42.0F + Math.round(4.0F * (float)Math.exp(-age / 45.0)) * 2.0F;
          wordY = s != null ? comboY + 90.0F : wordY;
-         float at = wordY;
-         Lang.names(() -> Ui.center(g, strong(size), Ui.alpha(MARKS[m], (int)(255 * a)), WORDS[m], cx, at));
+         this.word(g, WORDS[m], size, MARKS[m], cx, wordY, a);
       }
 
       if (s == null && p.last != Play.Mark.PERFECT && p.last != Play.Mark.MISS && Math.abs(p.lastOff) > 0.5) {
-         Ui.center(g, strong(18.0F), Ui.alpha(Color.WHITE, (int)(200 * a)), p.lastOff < 0.0 ? "Early" : "Late", cx, wordY + 30.0F);
+         this.word(g, Lang.t(p.lastOff < 0.0 ? "Early" : "Late"), 18.0F, Color.WHITE, cx, wordY + 30.0F, a * 0.8F);
       }
    }
 
@@ -2487,7 +3080,19 @@ public final class BeatApp implements PhoneApp {
    }
 
    private void put(Shelf.Song s, Shelf.Level l) {
-      source.get().add(new Rooms.Song(l.key(), s.title(), s.artist(), l.version(), l.lanes(), l.set(), (int)(l.length() / 1000.0), ""));
+      Mods m = this.mods().shared();
+      int seconds;
+      try {
+         // As long as it takes with them, and only those that do something in it.
+         Play p = Shelf.play(l, m);
+         m = p.mods;
+         seconds = (int)(m.tempo(p.chart).time(0.0, p.chart.length()) / 1000.0);
+      } catch (IOException | RuntimeException e) {
+         this.say("This song can't be read");
+         return;
+      }
+
+      source.get().add(new Rooms.Song(l.key(), s.title(), s.artist(), l.version(), l.lanes(), l.set(), seconds, "", m.toString()));
       this.picking = false;
       this.sound.stop();
       this.page = Page.ROOM;
@@ -2671,6 +3276,20 @@ public final class BeatApp implements PhoneApp {
          Ui.text(g, strong(20.0F), SOFT, "Playing now", 30.0F, y + 18.0F);
          y = this.entry(g, now, y + 30.0F, PINK, null, null);
          y = this.board(g, table, y, Rooms.MOST_PEOPLE) + 8.0F;
+         // The best of those who still play; a tap on a row looks at that one.
+         Rooms.Person best = table.stream().filter(p -> seen(r, p)).findFirst().orElse(null);
+         if (best != null) {
+            float by = y;
+            g.setColor(SUN);
+            g.fill(slant(116.0F, by, 280.0F, 54.0F));
+            String s = Lang.t("Watch");
+            Font f = Ui.smaller(g, strong(23.0F), s, 190.0F);
+            float w = Ui.width(g, f, s);
+            EYE.draw(g, 256.0F - w * 0.5F - 10.0F, by + 27.0F, 28.0F, GROUND);
+            Ui.text(g, f, GROUND, s, 256.0F - w * 0.5F + 14.0F, by + 35.0F);
+            this.hit(110.0F, by, 292.0F, 54.0F, () -> this.lookOn(best.id));
+            y += 72.0F;
+         }
       }
 
       Ui.text(g, strong(20.0F), SOFT, "Up next", 30.0F, y + 18.0F);
@@ -2735,7 +3354,8 @@ public final class BeatApp implements PhoneApp {
       }
 
       Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, s.title(), 340.0F - x), 56.0F + x, y + 32.0F));
-      String about = s.lanes() + "K  \u00B7  " + s.version() + "  \u00B7  " + time(s.secs() * 1000.0) + (s.by().isEmpty() ? "" : "  \u00B7  " + s.by());
+      String mods = s.mods().isEmpty() ? "" : Mods.read(s.mods()).codes() + "  \u00B7  ";
+      String about = mods + s.lanes() + "K  \u00B7  " + s.version() + "  \u00B7  " + time(s.secs() * 1000.0) + (s.by().isEmpty() ? "" : "  \u00B7  " + s.by());
       Lang.names(() -> Ui.text(g, bf, SOFT, Ui.fit(g, bf, about, 340.0F - x), 52.0F + x, y + 57.0F));
       if (first != null) {
          Icons.ARROW_UP.draw(g, 416.0F, y + 37.0F, 22.0F, SUN);
@@ -2767,15 +3387,26 @@ public final class BeatApp implements PhoneApp {
    }
 
    private float board(Graphics2D g, List<Rooms.Person> table, float y, int most) {
-      int me = source.get().me();
+      Rooms r = source.get();
+      int me = r.me();
       for (int i = 0; i < Math.min(most, table.size()); i++) {
          Rooms.Person p = table.get(i);
          float py = y + i * 56.0F;
+         boolean seen = seen(r, p);
+         if (seen) {
+            this.hit(24.0F, py, 464.0F, 48.0F, () -> this.lookOn(p.id));
+         }
+
          g.setColor(p.id == me ? RAISED : PLATE);
          g.fill(slant(24.0F, py, 464.0F, 48.0F));
          Ui.center(g, strong(24.0F), i == 0 ? SUN : Color.WHITE, String.valueOf(i + 1), 52.0F, py + 33.0F);
          Font f = strong(20.0F);
-         Lang.names(() -> Ui.text(g, f, p.over ? SOFT : Color.WHITE, Ui.fit(g, f, p.name, 170.0F), 80.0F, py + 32.0F));
+         float x = seen ? 112.0F : 80.0F;
+         if (seen) {
+            EYE.draw(g, 92.0F, py + 24.0F, 24.0F, SUN);
+         }
+
+         Lang.names(() -> Ui.text(g, f, p.over ? SOFT : Color.WHITE, Ui.fit(g, f, p.name, 250.0F - x), x, py + 32.0F));
          Ui.right(g, plain(16.0F), SOFT, String.format(Locale.ROOT, "%.2f%%", p.exact * 100.0), 344.0F, py + 31.0F);
          Ui.right(g, strong(23.0F), i == 0 ? SUN : Color.WHITE, String.format(Locale.ROOT, "%07d", p.score), 466.0F, py + 33.0F);
       }
@@ -2824,20 +3455,26 @@ public final class BeatApp implements PhoneApp {
       Ui.center(g, strong(270.0F), SUN, p.grade(), 128.0F, 360.0F);
       float x = 246.0F;
       Font tf = strong(26.0F);
-      Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, this.song.title(), 230.0F), x + 14.0F, 190.0F));
+      Lang.names(() -> Ui.text(g, tf, Color.WHITE, Ui.fit(g, tf, this.seat != null ? this.seat.of.song.title() : this.song.title(), 230.0F), x + 14.0F, 190.0F));
       Font vf = plain(18.0F);
-      Lang.names(() -> Ui.text(g, vf, new Color(0xFFE3EC), Ui.fit(g, vf, this.level.version(), 230.0F), x + 9.0F, 218.0F));
+      Lang.names(() -> Ui.text(g, vf, new Color(0xFFE3EC), Ui.fit(g, vf, this.seat != null ? this.seat.of.name : this.level.version(), 230.0F), x + 9.0F, 218.0F));
       Ui.text(g, strong(52.0F), Color.WHITE, String.format(Locale.ROOT, "%07d", p.score()), x, 284.0F);
       Ui.text(g, strong(28.0F), Color.WHITE, String.format(Locale.ROOT, "%.2f%%", p.exact() * 100.0), x - 5.0F, 322.0F);
-      String under = this.watch ? "It played by itself" : this.record ? "New record!" : p.marks[4] == 0 ? "Not one missed!" : "";
+      String under = p.failed() ? "Failed" : this.seat != null ? "" : p.watch ? "It played by itself" : this.record ? "New record!" : p.marks[4] == 0 ? "Not one missed!" : "";
       if (!under.isEmpty()) {
          String s = Lang.t(under);
          Ui.text(g, Ui.smaller(g, strong(23.0F), s, 230.0F), SUN, s, x - 11.0F, 362.0F);
       }
 
-      if (this.online) {
+      if (!p.mods.none()) {
+         Font cf = strong(18.0F);
+         String codes = p.mods.codes() + "   " + String.format(Locale.ROOT, "%.2f\u00D7", p.mods.worth());
+         Lang.names(() -> Ui.right(g, cf, Color.WHITE, Ui.fit(g, cf, codes, 440.0F), 478.0F, 389.0F));
+      }
+
+      if (this.online || this.seat != null) {
          this.board(g, source.get().table(), 424.0F, 9);
-         this.button(g, "To the Room", 96.0F, 960.0F, 320.0F, true, this::giveUp);
+         this.button(g, "To the Room", 96.0F, 960.0F, 320.0F, true, this::leave);
          return;
       }
 
@@ -2859,7 +3496,7 @@ public final class BeatApp implements PhoneApp {
 
       int off = (int)Math.round(p.off());
       float y = 780.0F;
-      if (!this.watch && Math.abs(off) >= 5 && p.longest >= 10) {
+      if (!p.watch && Math.abs(off) >= 5 && p.longest >= 10) {
          String s = Lang.f(off < 0 ? "You press {} ms early on average." : "You press {} ms late on average.", Math.abs(off));
          Ui.center(g, Ui.smaller(g, plain(18.0F), s, 440.0F), SOFT, s, PhoneOS.W * 0.5F, y + 10.0F);
          this.button(g, "Set the Sound to That", 96.0F, y + 26.0F, 320.0F, false, () -> {
@@ -2883,13 +3520,13 @@ public final class BeatApp implements PhoneApp {
 
    @Override
    public boolean moving() {
-      return this.runs();
+      return this.runs() || this.page == Page.PLAY && this.stage == Stage.FALLS || this.page == Page.MODS && this.modsPage.moving();
    }
 
    @Override
    public int stateHash() {
       int h = source.get().revision() * 127 + this.hits.revision() * 31 + this.revision + this.busy.get() * 7 + Math.round(this.scroll) * 131 + this.page.ordinal() * 17 + this.stage.ordinal();
-      if (this.runs()) {
+      if (this.moving()) {
          h = h * 31 + (int)(System.nanoTime() / 4_000_000L);
       }
 

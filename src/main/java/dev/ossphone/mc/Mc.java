@@ -129,6 +129,48 @@ public final class Mc {
    private Mc() {
    }
 
+   /** A name of the game ("textures/..."), or one with its owner before a colon. */
+   public static Identifier id(String name) {
+      //? if >=1.21 {
+      return Identifier.parse(name);
+      //?} else {
+      /*return new Identifier(name);
+      *///?}
+   }
+
+   public static Identifier id(String of, String name) {
+      //? if >=1.21 {
+      return Identifier.fromNamespaceAndPath(of, name);
+      //?} else {
+      /*return new Identifier(of, name);
+      *///?}
+   }
+
+   //? if <1.21 {
+   /*public static String name(net.minecraft.core.Holder<?> what) {
+      return what.unwrapKey().map(k -> k.location().toString()).orElse("[unregistered]");
+   }
+
+   public static void mul(PoseStack to, org.joml.Quaternionf q) {
+      to.mulPose(q);
+   }
+
+   /^* Here the game would leave the directions of the surfaces as they are. ^/
+   public static void mul(PoseStack to, Matrix4f m) {
+      to.mulPoseMatrix(m);
+      org.joml.Matrix3f n = new org.joml.Matrix3f(m);
+      float size = (float)Math.cbrt(Math.abs(n.determinant()));
+      to.last().normal().mul(n.normal().scale(size));
+   }
+
+   /^*
+    * While the world is drawn: how the camera is turned. Later versions draw it along the world's own axes and leave the
+    * turning to the graphics card; the phone is made for that, see {@link SubmitNodeCollector}.
+    ^/
+   public static Matrix4f turned;
+   *///?}
+
+   //? if >=1.21 {
    public static net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry<net.minecraft.network.RegistryFriendlyByteBuf> packetsToServer() {
       //? if >=26 {
       return net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.serverboundPlay();
@@ -144,6 +186,7 @@ public final class Mc {
       /*return net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playS2C();
       *///?}
    }
+   //?}
 
    public static InputConstants.Type keyboard() {
       //? if >=26.3 {
@@ -407,7 +450,11 @@ public final class Mc {
       *///?} else {
       /*renderer.setPanoramicMode(true);
       try {
+         //? if >=1.21 {
          renderer.renderLevel(mc.getDeltaTracker());
+         //?} else {
+         /^renderer.renderLevel(mc.getFrameTime(), net.minecraft.util.Util.getNanos(), new PoseStack());
+         ^///?}
       } finally {
          renderer.setPanoramicMode(false);
          renderer.setRenderBlockOutline(true);
@@ -440,7 +487,7 @@ public final class Mc {
    public static KeyMapping key(String name, int code) {
       //? if >=1.21.9 {
       if (category == null) {
-         category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("ossphone", "main"));
+         category = KeyMapping.Category.register(id("ossphone", "main"));
       }
       //?}
 
@@ -448,6 +495,15 @@ public final class Mc {
       return KeyMappingHelper.registerKeyMapping(new KeyMapping(name, keyboard(), code, category));
       //?} else {
       /*return KeyBindingHelper.registerKeyBinding(new KeyMapping(name, keyboard(), code, category));
+      *///?}
+   }
+
+   /** How far the game is between two of its steps. */
+   public static float part(Minecraft mc, boolean still) {
+      //? if >=1.21 {
+      return mc.getDeltaTracker().getGameTimeDeltaPartialTick(still);
+      //?} else {
+      /*return mc.getFrameTime();
       *///?}
    }
 
@@ -470,7 +526,7 @@ public final class Mc {
     * near 0.05 and far 100, as GameRenderer.renderLevel sets it.
     ^/
    public static Matrix4f handProjection(Minecraft mc) {
-      float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+      float partialTick = part(mc, true);
       float fov = ((dev.ossphone.mixin.GameRendererAccessor)mc.gameRenderer).ossphone$fov(mc.gameRenderer.getMainCamera(), partialTick, false);
       Window window = mc.getWindow();
       return new Matrix4f().perspective(fov * net.minecraft.util.Mth.DEG_TO_RAD, (float)window.getWidth() / window.getHeight(), 0.05F, 100.0F);
@@ -478,7 +534,7 @@ public final class Mc {
    *///?} else {
    /*/^* The projection the hands are drawn with: the hand field of view (70, narrowed underwater and while dying). ^/
    public static Matrix4f handProjection(Minecraft mc) {
-      float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+      float partialTick = part(mc, true);
       return mc.gameRenderer.getProjectionMatrix(((dev.ossphone.mixin.GameRendererAccessor)mc.gameRenderer).ossphone$fov(mc.gameRenderer.getMainCamera(), partialTick, false));
    }
    *///?}
@@ -704,7 +760,7 @@ public final class Mc {
    public static void copyMiddle(RenderTarget from, TextureTarget to) {
       if (middlePipeline == null) {
          middlePipeline = RenderPipeline.builder()
-            .withLocation(Identifier.fromNamespaceAndPath("ossphone", "pipeline/middle"))
+            .withLocation(id("ossphone", "pipeline/middle"))
             //? if >=26.4 {
             /*.withVertexShader("core/screentriangle")
             *///?} elif >=1.21.6 {
@@ -713,20 +769,20 @@ public final class Mc {
             /*.withVertexShader("core/blit_screen")
             *///?}
             //? if >=26.3 {
-            .withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/middle_263"))
+            .withFragmentShader(id("ossphone", "core/middle_263"))
             .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.IN_SAMPLER)
             .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
             .withColorTargetState(com.mojang.renderpearl.api.pipeline.ColorTargetState.DEFAULT)
             //?} elif >=26.2 {
-            /*.withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/middle"))
+            /*.withFragmentShader(id("ossphone", "core/middle"))
             .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.IN_SAMPLER)
             .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
             *///?} elif >=1.21.6 {
-            /*.withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/middle"))
+            /*.withFragmentShader(id("ossphone", "core/middle"))
             .withSampler("InSampler")
             .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.EMPTY, com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLES)
             *///?} else {
-            /*.withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/middle_150"))
+            /*.withFragmentShader(id("ossphone", "core/middle_150"))
             .withSampler("InSampler")
             .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION, com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS)
             *///?}
@@ -744,7 +800,7 @@ public final class Mc {
    public static void copyDepth(RenderTarget from, TextureTarget to) {
       if (depthPipeline == null) {
          depthPipeline = RenderPipeline.builder()
-            .withLocation(Identifier.fromNamespaceAndPath("ossphone", "pipeline/depth"))
+            .withLocation(id("ossphone", "pipeline/depth"))
             //? if >=26.4 {
             /*.withVertexShader("core/screentriangle")
             *///?} elif >=1.21.6 {
@@ -753,20 +809,20 @@ public final class Mc {
             /*.withVertexShader("core/blit_screen")
             *///?}
             //? if >=26.3 {
-            .withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/depth_263"))
+            .withFragmentShader(id("ossphone", "core/depth_263"))
             .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.IN_SAMPLER)
             .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
             .withColorTargetState(com.mojang.renderpearl.api.pipeline.ColorTargetState.DEFAULT)
             //?} elif >=26.2 {
-            /*.withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/depth_262"))
+            /*.withFragmentShader(id("ossphone", "core/depth_262"))
             .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.IN_SAMPLER)
             .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
             *///?} elif >=1.21.6 {
-            /*.withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/depth"))
+            /*.withFragmentShader(id("ossphone", "core/depth"))
             .withSampler("InSampler")
             .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.EMPTY, com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLES)
             *///?} else {
-            /*.withFragmentShader(Identifier.fromNamespaceAndPath("ossphone", "core/depth_150"))
+            /*.withFragmentShader(id("ossphone", "core/depth_150"))
             .withSampler("InSampler")
             .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION, com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS)
             *///?}

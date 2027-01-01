@@ -90,21 +90,26 @@ public final class Look {
       });
    }
 
-   /** @param r radius in real pixels; lx, ly: where the lamp is, seen from the ball */
-   private BufferedImage sphere(int n, double[] q, double r, double lx, double ly, BufferedImage into) {
+   /** @param r radius in real pixels; lx, ly: where the lamp is, seen from the ball; turn: see below */
+   private BufferedImage sphere(int n, double[] q, double r, double lx, double ly, int turn, BufferedImage into) {
       double w = q[0];
       double a = q[1];
       double b = q[2];
       double e = q[3];
       double[] m = {1 - 2 * (b * b + e * e), 2 * (a * b + w * e), 2 * (a * e - w * b), 2 * (a * b - w * e), 1 - 2 * (a * a + e * e), 2 * (b * e + w * a), 2 * (a * e + w * b), 2 * (b * e - w * a), 1 - 2 * (a * a + b * b)};
-      return this.sphere(n, m, r, new double[]{lx, ly, 0.8, lx * 0.55, ly * 0.55, 0.943}, rgb(SHINE), into);
+      return this.sphere(n, m, r, new double[]{lx, ly, 0.8, lx * 0.55, ly * 0.55, 0.943}, rgb(SHINE), turn, 0.0, 0.0, into);
    }
 
-   private BufferedImage sphere(int n, double[] m, double r, double[] lamp, int[] back, BufferedImage into) {
+   /**
+    * @param turn a quarter to the left (1) or to the right (-1), as it must lie in the picture to be upright on a screen
+    *    turned the other way
+    * @param right how far beside the middle of the picture it is, less than half a dot; down: and below it
+    */
+   private BufferedImage sphere(int n, double[] m, double r, double[] lamp, int[] back, int turn, double right, double down, BufferedImage into) {
       double lx = lamp[0];
       double ly = lamp[1];
       double lz = lamp[2];
-      int d = (int)Math.ceil(2 * r) + 2;
+      int d = across(r);
       BufferedImage img = into != null && into.getWidth() == d ? into : new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
       int[] px = ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
       if (img == into) {
@@ -116,11 +121,12 @@ public final class Look {
       boolean dots = n == 0 || n >= SECOND;
       int[] tex = dots || plain ? null : this.digit(n, z);
       int[] base = rgb(color(n).getRGB());
-      double mid = d / 2.0;
+      double midX = d / 2.0 + (turn == 0 ? right : turn > 0 ? -down : down);
+      double midY = d / 2.0 + (turn == 0 ? down : turn > 0 ? right : -right);
       java.util.function.IntConsumer row = j -> {
          for (int i = 0; i < d; i++) {
-            double nx = (i + 0.5 - mid) / r;
-            double ny = (j + 0.5 - mid) / r;
+            double nx = (i + 0.5 - midX) / r;
+            double ny = (j + 0.5 - midY) / r;
             double l = Math.sqrt(nx * nx + ny * ny);
             double cover = Math.max(0.0, Math.min(1.0, (1.0 - l) * r + 0.5));
             if (cover == 0.0) {
@@ -148,17 +154,17 @@ public final class Look {
             }
 
             if (dots) {
-               if (ox * ox + oy * oy < 0.0256 && oz > 0 || ox * ox + oz * oz < 0.0169) {
-                  cr = n == 0 ? 214 : cr * 0.45;
-                  cg = n == 0 ? 60 : cg * 0.4;
-                  cb = n == 0 ? 52 : cb * 0.4;
+               double in = Math.max(oz > 0 ? 0.16 - Math.sqrt(ox * ox + oy * oy) : -1.0, 0.13 - Math.sqrt(ox * ox + oz * oz));
+               double k = Math.max(0.0, Math.min(1.0, in * r + 0.5));
+               if (k > 0.0) {
+                  cr += ((n == 0 ? 214 : cr * 0.45) - cr) * k;
+                  cg += ((n == 0 ? 60 : cg * 0.4) - cg) * k;
+                  cb += ((n == 0 ? 52 : cb * 0.4) - cb) * k;
                }
             } else if (!plain) {
                double s = Math.sqrt(ox * ox + oy * oy);
                if (s < 0.5) {
-                  int tx = (int)Math.floor((0.5 + (oz > 0 ? ox : -ox) * 0.96) * z);
-                  int ty = (int)Math.floor((0.5 + oy * 0.96) * z);
-                  double v = tx >= 0 && tx < z && ty >= 0 && ty < z ? tex[ty * z + tx] / 255.0 : 1.0;
+                  double v = ink(tex, z, (0.5 + (oz > 0 ? ox : -ox) * 0.96) * z - 0.5, (0.5 + oy * 0.96) * z - 0.5);
                   double k = Math.min(1.0, (0.5 - s) * r);
                   cr += (250 * v + 14 * (1 - v) - cr) * k;
                   cg += (249 * v + 14 * (1 - v) - cg) * k;
@@ -175,7 +181,7 @@ public final class Look {
             double sp = 255 * (h90 * 0.8 + h14 * 0.09);
             double k = 0.3 + 0.78 * light;
             double rim = (1 - nz) * (1 - nz) * 0.16;
-            px[j * d + i] = (int)(255 * cover) << 24 | byteOf(cr * k + sp + back[0] * rim) << 16 | byteOf(cg * k + sp + back[1] * rim) << 8 | byteOf(cb * k + sp + back[2] * rim);
+            px[turn == 0 ? j * d + i : turn > 0 ? (d - 1 - i) * d + j : i * d + d - 1 - j] = (int)(255 * cover) << 24 | byteOf(cr * k + sp + back[0] * rim) << 16 | byteOf(cg * k + sp + back[1] * rim) << 8 | byteOf(cb * k + sp + back[2] * rim);
          }
       };
       if (d > 44) {
@@ -186,6 +192,25 @@ public final class Look {
          }
       }
       return img;
+   }
+
+   /** How white a number is there, 0 to 1, between its dots too. */
+   private static double ink(int[] tex, int z, double x, double y) {
+      int l = (int)Math.floor(x);
+      int t = (int)Math.floor(y);
+      if (l < 0 || t < 0 || l > z - 2 || t > z - 2) {
+         return 1.0;
+      }
+
+      double a = x - l;
+      double b = y - t;
+      int o = t * z + l;
+      return ((tex[o] * (1.0 - a) + tex[o + 1] * a) * (1.0 - b) + (tex[o + z] * (1.0 - a) + tex[o + z + 1] * a) * b) / 255.0;
+   }
+
+   /** How wide the picture of a ball is. */
+   private static int across(double r) {
+      return (int)Math.ceil(2 * r) + 2;
    }
 
    private static int byteOf(double v) {
@@ -212,14 +237,14 @@ public final class Look {
       double r = Table.R * K * s;
       double sink = b.out ? 1.0 - 0.35 * b.gone : 1.0;
       if (b.out) {
-         stampFading(g, this.sphere(face, b.lie, r * sink, -0.46, 0.38, null), b, (float)(1.0 - b.gone));
+         stampFading(g, this.sphere(face, b.lie, r * sink, -0.46, 0.38, 0, null), b, (float)(1.0 - b.gone));
          return;
       }
 
       long key = (b.turned * 31L + face) * 1000003L + Math.round(r * 64);
       if (this.rolling[b.n] == null || this.drawn[b.n] != key) {
          // The lamp is at the top left of the screen turned sideways.
-         this.rolling[b.n] = this.sphere(face, b.lie, r, -0.46, 0.38, this.rolling[b.n]);
+         this.rolling[b.n] = this.sphere(face, b.lie, r, -0.46, 0.38, 0, this.rolling[b.n]);
          this.drawn[b.n] = key;
       }
 
@@ -245,29 +270,17 @@ public final class Look {
          this.stills.clear();
       }
 
-      BufferedImage img = this.stills.computeIfAbsent(new Still(n, (int)Math.round(r * s * 16), 0, 0, Math.signum(g.getTransform().getShearX()) + ""), k -> turned(this.sphere(n, UPRIGHT, r * s, -0.38, -0.46, null), g.getTransform()));
+      BufferedImage img = this.stills.computeIfAbsent(new Still(n, (int)Math.round(r * s * 16), 0, 0, Math.signum(g.getTransform().getShearX()) + ""), k -> this.sphere(n, UPRIGHT, r * s, -0.38, -0.46, turn(g.getTransform()), null));
       stamp(g, img, x, y);
    }
 
-   /** The picture as it must lie in the image so that it is upright after the turn that t makes. */
-   private static BufferedImage turned(BufferedImage img, AffineTransform t) {
-      if (Math.abs(t.getShearX()) < 1.0E-9) {
-         return img;
-      }
-
-      int d = img.getWidth();
-      boolean left = t.getShearX() > 0;
-      BufferedImage to = new BufferedImage(d, d, BufferedImage.TYPE_INT_ARGB);
-      int[] from = ((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
-      int[] px = ((java.awt.image.DataBufferInt)to.getRaster().getDataBuffer()).getData();
-      for (int j = 0; j < d; j++) {
-         for (int i = 0; i < d; i++) {
-            px[(left ? d - 1 - i : i) * d + (left ? j : d - 1 - j)] = from[j * d + i];
-         }
-      }
-
-      return to;
+   /** How a picture must lie so that it is upright after the turn that t makes. */
+   private static int turn(AffineTransform t) {
+      return Math.abs(t.getShearX()) < 1.0E-9 ? 0 : t.getShearX() > 0.0 ? 1 : -1;
    }
+
+   /** The pictures of the balls in the hall, by their size: each is painted over as soon as it has been put down. */
+   private final Map<Integer, BufferedImage> used = new HashMap<>();
 
    /**
     * A ball in the hall: {@code m} takes a direction seen by the camera (right, down, towards it) to the ball's own.
@@ -276,14 +289,29 @@ public final class Look {
    void solid(Graphics2D g, int face, double[] m, double x, double y, double r, double[] light, Color back, double fine) {
       AffineTransform t = g.getTransform();
       double s = scale(g);
-      BufferedImage img = turned(this.sphere(face, m, r * s * fine, light, rgb(back.getRGB()), null), t);
+      double wide = r * s * fine;
+      int d = across(wide);
+      double[] p = {x, y};
+      t.transform(p, 0, p, 0, 1);
+      int[] shine = rgb(back.getRGB());
+      if (this.used.size() > 60) {
+         this.used.clear();
+      }
+
       if (fine >= 1.0) {
-         stamp(g, img, x, y);
+         // Painted where it really is, between the dots, and then put down dot for dot: sharper than moved afterwards, and quicker.
+         long left = Math.round(p[0] - d / 2.0);
+         long top = Math.round(p[1] - d / 2.0);
+         BufferedImage img = this.sphere(face, m, wide, light, shine, turn(t), p[0] - d / 2.0 - left, p[1] - d / 2.0 - top, this.used.get(d));
+         this.used.put(d, img);
+         g.setTransform(AffineTransform.getTranslateInstance(left, top));
+         g.drawImage(img, 0, 0, null);
+         g.setTransform(t);
          return;
       }
 
-      double[] p = {x, y};
-      t.transform(p, 0, p, 0, 1);
+      BufferedImage img = this.sphere(face, m, wide, light, shine, turn(t), 0.0, 0.0, this.used.get(d));
+      this.used.put(d, img);
       double k = 1.0 / fine;
       Object how = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);

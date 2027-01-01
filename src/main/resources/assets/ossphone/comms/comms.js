@@ -1596,9 +1596,16 @@
 
   const QUIET = { iceServers: [], iceTransportPolicy: 'relay' };
   const NOTE_MAX = 12000;
+  // The signaling server cuts a line that sends more than 16 notes in ten seconds, or one of more than some 4060 bytes
+  // (measured on 0.peerjs.com, 2027-01-01). The game keeps to less; this is for whatever slips through.
+  const AIR_MOST = 15;
+  const AIR_WINDOW = 10500;
+  const AIR_LONGEST = 4000;
+  // The same for every connection of this page: a name that we still hold ourselves is given to us again at once.
+  const airToken = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   let airId = null;
   let airPeer = null;
-  // The names this player goes by here, one for each way to be found: { id, peer, timer, wait }. The first is airId.
+  // The names this player goes by here, one for each way to be found: { id, peer, timer, wait, sent }. The first is airId.
   let airs = [];
   /** transfer id -> { peer, timer } */
   const moves = new Map();
@@ -1610,12 +1617,22 @@
   }
 
   function airStart(id, ...also) {
-    if (id === airId && airPeer && !airPeer.destroyed && airs.map((a) => a.id).join() === [id, ...also].join()) return;
-    airStop();
+    // Names that stay keep their connection: through a portal only one of them changes.
+    const old = airs;
+    airs = [id, ...also].map((name) => old.find((a) => a.id === name) || { id: name, peer: null, timer: null, wait: 2000, sent: [] });
     airId = id;
-    airs = [id, ...also].map((name) => ({ id: name, peer: null, timer: null, wait: 2000 }));
-    if (relayOn) toGame({ t: 'air', s: 'on', id });
-    airs.forEach(airConnect);
+    airPeer = airs[0].peer;
+    old.filter((a) => !airs.includes(a)).forEach(airEnd);
+    if (relayOn || (airPeer && airPeer.open)) toGame({ t: 'air', s: 'on', id });
+    airs.forEach((a) => { if (!a.peer && !a.timer) airConnect(a); });
+  }
+
+  function airEnd(a) {
+    clearTimeout(a.timer);
+    a.timer = null;
+    const p = a.peer;
+    a.peer = null;
+    if (p) { try { p.destroy(); } catch (e) {} }
   }
 
   function airStop() {
@@ -1623,12 +1640,7 @@
     airs = [];
     airId = null;
     airPeer = null;
-    for (const a of old) {
-      clearTimeout(a.timer);
-      const p = a.peer;
-      a.peer = null;
-      if (p) { try { p.destroy(); } catch (e) {} }
-    }
+    old.forEach(airEnd);
   }
 
   // Found under a second name too (the id a server made up): whoever comes there is told the real one.
@@ -1671,20 +1683,23 @@
   }
 
   function airConnect(a) {
-    const first = a === airs[0];
-    const p = a.peer = new Peer(a.id, hostOptions(QUIET));
-    if (first) airPeer = p;
+    a.timer = null;
+    a.sent = [];
+    const p = a.peer = new Peer(a.id, { ...hostOptions(QUIET), token: airToken });
+    if (a === airs[0]) airPeer = p;
     const again = () => {
       if (p !== a.peer) return;
+      const first = a === airs[0];
       if (first && !relayOn) toGame({ t: 'air', s: 'off' });
       a.peer = null;
       if (first) airPeer = null;
       try { p.destroy(); } catch (e) {}
       clearTimeout(a.timer);
       a.timer = setTimeout(() => { if (airs.includes(a) && !a.peer) airConnect(a); }, a.wait);
-      a.wait = Math.min(60000, a.wait * 2);
+      // Not longer: as long as it is gone nobody sees this player's phone, nor they anybody's.
+      a.wait = Math.min(15000, a.wait * 2);
     };
-    p.on('open', () => { if (p === a.peer) { a.wait = 2000; if (first) toGame({ t: 'air', s: 'on', id: p.id }); } });
+    p.on('open', () => { if (p === a.peer) { a.wait = 2000; if (a === airs[0]) toGame({ t: 'air', s: 'on', id: p.id }); } });
     p.on('connection', (conn) => {
       const note = conn.metadata && conn.metadata.air;
       if (p === a.peer && typeof note === 'string' && note.length <= NOTE_MAX) toGame({ t: 'air', s: 'note', from: conn.peer, note });
@@ -1705,7 +1720,12 @@
   function airSay(to, note, from) {
     const a = from ? airs.find((o) => o.id === from) : airs[0];
     const p = a && a.peer;
-    if (!p || !p.open) { toGame({ t: 'air', s: 'nobody', from: to }); return; }
+    // Our own line is missing or has to rest: that says nothing about whether they are there.
+    const now = performance.now();
+    if (a) a.sent = a.sent.filter((t) => now - t < AIR_WINDOW);
+    if (!p || !p.open || a.sent.length >= AIR_MOST) { toGame({ t: 'air', s: 'late', from: to }); return; }
+    if (new TextEncoder().encode(JSON.stringify(note)).length > AIR_LONGEST) { log('air: a note too long for the network'); return; }
+    a.sent.push(now);
     const conn = p.connect(to, { metadata: { air: note }, serialization: 'json' });
     if (!conn) return;
     conn.on('error', () => {});

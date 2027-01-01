@@ -47,6 +47,8 @@ public final class Shelf {
       public double exact;
       public int row;
       public boolean full;
+      /** With which mods; null: none, or from before there were any. */
+      public String mods;
    }
 
    /** One chart as the list needs it; its notes are read when it is played. */
@@ -349,8 +351,11 @@ public final class Shelf {
       this.songs = this.songs.stream().filter(o -> o != s).toList();
    }
 
-   public static Chart chart(Level l) throws IOException {
-      return Chart.read(Files.readString(l.file, StandardCharsets.UTF_8));
+   /** A go at it with these mods, as far as they do something there. */
+   public static Play play(Level l, Mods mods) throws IOException {
+      Chart c = Chart.read(Files.readString(l.file, StandardCharsets.UTF_8), mods.lanes());
+      Mods m = mods.fit(c).dealt(new java.util.Random());
+      return new Play(m.chart(c), m);
    }
 
    /** Slow. The song's picture, w x h, cut to fit. */
@@ -423,6 +428,7 @@ public final class Shelf {
          b.score = p.score();
          b.exact = p.exact();
          b.row = p.longest;
+         b.mods = p.mods.none() ? null : p.mods.toString();
          b.full = p.marks[Play.Mark.MISS.ordinal()] == 0;
          this.bests().put(l.key, b);
          try {

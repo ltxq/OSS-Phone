@@ -196,7 +196,7 @@ public final class Wearer {
             for (int z = 0; z < 8 && !on; z++) {
                float a = Math.max(0.0F, Math.abs(8.0F - e.up - y - 0.5F) - 0.5F) / (HeadShapes.RY * s.size);
                float b = Math.max(0.0F, Math.abs(4.0F - e.front - z - 0.5F) - 0.5F) / (HeadShapes.RZ * s.size);
-               on = a * a + b * b < 1.0F && this.outer(left, y, z);
+               on = Math.pow(a, HeadShapes.SQUARE) + Math.pow(b, HeadShapes.SQUARE) < 1.0 && this.outer(left, y, z);
             }
          }
       } else if (l.clip()) {

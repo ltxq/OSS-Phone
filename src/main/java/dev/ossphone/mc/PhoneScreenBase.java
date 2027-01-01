@@ -52,7 +52,11 @@ public abstract class PhoneScreenBase extends Screen {
 
    //? if <26 {
    /*@Override
+   //? if >=1.21 {
    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+   //?} else {
+   /^public void renderBackground(GuiGraphics graphics) {
+   ^///?}
    }
    *///?}
 
@@ -155,4 +159,16 @@ public abstract class PhoneScreenBase extends Screen {
    //?}
    }
    //?}
+
+   //? if <1.21 {
+   /*@Override
+   public final boolean mouseScrolled(double x, double y, double vertical) {
+      return this.mouseScrolled(x, y, 0.0, vertical);
+   }
+
+   /^* As later versions ask it. ^/
+   public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+      return false;
+   }
+   *///?}
 }

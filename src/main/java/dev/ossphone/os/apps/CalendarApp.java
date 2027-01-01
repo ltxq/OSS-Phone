@@ -17,10 +17,7 @@ import java.awt.Graphics2D;
 import java.awt.geom.Ellipse2D;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.format.DateTimeFormatter;
-import java.time.format.TextStyle;
 import java.util.List;
-import java.util.Locale;
 
 /** Month view with the events of a day; those that are told beforehand are looked after by {@link Reminders}. */
 public final class CalendarApp implements PhoneApp {

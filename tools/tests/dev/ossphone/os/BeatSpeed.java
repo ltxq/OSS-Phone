@@ -18,7 +18,11 @@ import java.util.Arrays;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-/** How long NiaMania takes for its pictures in a busy song, drawn like the phone's screen. Give a skin, or "-", and the scale. */
+/**
+ * How long NiaMania takes for its pictures in a busy song, drawn like the phone's screen. Give a skin, or "-", and the
+ * scale; then a file for the last picture or "-", the lanes, how many notes come in a second, and the shape and the
+ * surface of one's own notes. With -Dwhere=1 it says what takes the time.
+ */
 public final class BeatSpeed {
    private static BeatApp app;
 
@@ -34,6 +38,29 @@ public final class BeatSpeed {
       b.put("RIFF".getBytes()).putInt(36 + n * 2).put("WAVEfmt ".getBytes()).putInt(16).putShort((short)1).putShort((short)1).putInt(22050).putInt(44100).putShort((short)2).putShort((short)16);
       b.put("data".getBytes()).putInt(n * 2);
       return b.array();
+   }
+
+   private static String crowd(int lanes, int each) {
+      StringBuilder s = new StringBuilder("osu file format v14\n[General]\nAudioFilename: song.wav\nMode: 3\n[Metadata]\nTitle:Crowd\nArtist:x\nCreator:x\nVersion:x\n[Difficulty]\nCircleSize:" + lanes + "\nOverallDifficulty:5\nSliderMultiplier:1\n[TimingPoints]\n0,500,4,2,0,50,1,0\n[HitObjects]\n");
+      java.util.Random r = new java.util.Random(4);
+      // Chords of up to all lanes, and one in six is held.
+      double step = 1000.0 * (lanes + 1) / 2.0 / each;
+      double[] free = new double[lanes];
+      for (double t = 1500.0; t < 12_500.0; t += step) {
+         int n = 1 + r.nextInt(lanes);
+         for (int i = 0; i < n; i++) {
+            int l = r.nextInt(lanes);
+            if (free[l] >= t) {
+               continue;
+            }
+
+            boolean hold = r.nextInt(6) == 0;
+            free[l] = t + (hold ? step * 2.5 : 0.0);
+            s.append((l * 2 + 1) * 256 / lanes).append(",192,").append((int)t).append(hold ? ",128,0," + (int)free[l] + ":0:0:0:0:\n" : ",1,0,0:0:0:0:\n");
+         }
+      }
+
+      return s.toString();
    }
 
    private static String chart() {
@@ -69,7 +96,7 @@ public final class BeatSpeed {
       Path osz = home.resolve("busy.osz");
       try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(osz))) {
          z.putNextEntry(new ZipEntry("a.osu"));
-         z.write(chart().getBytes(StandardCharsets.UTF_8));
+         z.write((a.length > 4 ? crowd(Integer.parseInt(a[3]), Integer.parseInt(a[4])) : chart()).getBytes(StandardCharsets.UTF_8));
          z.closeEntry();
          z.putNextEntry(new ZipEntry("song.wav"));
          z.write(wav(21));
@@ -79,13 +106,13 @@ public final class BeatSpeed {
       PhoneOS os = new PhoneOS();
       Path data = Files.createDirectories(Device.get().dataDir().resolve("niamania"));
       String skin = a[0].equals("-") ? "" : Skin.add(data.resolve("skins"), Path.of(a[0])).id();
-      Files.writeString(data.resolve("settings.json"), new com.google.gson.Gson().toJson(java.util.Map.of("pace", 6.0, "loud", 0, "click", 0, "skin", skin)));
+      Files.writeString(data.resolve("settings.json"), new com.google.gson.Gson().toJson(java.util.Map.of("pace", Double.parseDouble(System.getProperty("pace", "6")), "loud", 0, "click", 0, "skin", skin, "shape", a.length > 5 ? Integer.parseInt(a[5]) : 0, "surface", a.length > 6 ? Integer.parseInt(a[6]) : 0)));
       Method u = PhoneOS.class.getDeclaredMethod("unlock");
       u.setAccessible(true);
       u.invoke(os);
       os.setInstalled("niamania", true);
       os.openApp("niamania");
-      BufferedImage b = new BufferedImage(Math.round(PhoneOS.W * scale), Math.round(PhoneOS.H * scale), BufferedImage.TYPE_INT_ARGB);
+      BufferedImage b = new BufferedImage(Math.round(PhoneOS.W * scale), Math.round(PhoneOS.H * scale), BufferedImage.TYPE_INT_RGB);
       for (int i = 0; i < 150; i++) {
          draw(os, b, scale);
          Thread.sleep(5L);
@@ -100,10 +127,10 @@ public final class BeatSpeed {
       shelf.scan();
       Shelf.Song song = shelf.songs().get(0);
       of(BeatApp.class, "song").set(app, song);
-      of(BeatApp.class, "watch").set(app, true);
-      Method begin = BeatApp.class.getDeclaredMethod("begin", Shelf.Level.class);
+      Method begin = BeatApp.class.getDeclaredMethod("begin", Shelf.Level.class, dev.ossphone.beat.Mods.class);
       begin.setAccessible(true);
-      begin.invoke(app, song.levels().get(0));
+      begin.invoke(app, song.levels().get(0), dev.ossphone.beat.Mods.of(dev.ossphone.beat.Mod.AUTO));
+      where();
       int[] before = new int[b.getWidth() * b.getHeight()];
       int[] now = ((DataBufferInt)b.getRaster().getDataBuffer()).getData();
       long[] took = new long[20000];
@@ -111,12 +138,16 @@ public final class BeatSpeed {
       long rows = 0L;
       var threads = (com.sun.management.ThreadMXBean)java.lang.management.ManagementFactory.getThreadMXBean();
       long bytes = 0L;
+      long busy = 0L;
       for (int i = 0; i < 20000 && !of(BeatApp.class, "stage").get(app).toString().equals("OVER"); i++) {
          boolean runs = of(BeatApp.class, "stage").get(app).toString().equals("RUNS");
          long had = threads.getCurrentThreadAllocatedBytes();
+         long cpu = threads.getCurrentThreadCpuTime();
          long t = System.nanoTime();
          draw(os, b, scale);
          t = System.nanoTime() - t;
+         // Whatever else the computer does is not in it.
+         busy += runs ? threads.getCurrentThreadCpuTime() - cpu : 0L;
          if (runs) {
             bytes += threads.getCurrentThreadAllocatedBytes() - had;
             took[n++] = t;
@@ -140,12 +171,53 @@ public final class BeatSpeed {
       }
 
       Arrays.sort(s);
-      System.out.printf("%s x%.2f: %d pictures, middle %.2f ms, 99%% %.2f, 99.9%% %.2f, slowest %.1f, over 7 ms: %d, %d KB each, %.0f%% of the rows are new%n", a[0].equals("-") ? "own" : "skin", scale, n, s[n / 2] / 1.0E6, s[n * 99 / 100] / 1.0E6, s[n * 999 / 1000] / 1.0E6, s[n - 1] / 1.0E6, over, bytes / n / 1024, 100.0 * rows / n / b.getHeight());
-      if (a.length > 2) {
+      System.out.printf("%s x%.2f: %d pictures, %.2f ms of work each, middle %.2f ms, 99%% %.2f, 99.9%% %.2f, slowest %.1f, over 7 ms: %d, %d KB each, %.0f%% of the rows are new%n", a[0].equals("-") ? "own" : "skin", scale, n, busy / 1.0E6 / n, s[n / 2] / 1.0E6, s[n * 99 / 100] / 1.0E6, s[n * 999 / 1000] / 1.0E6, s[n - 1] / 1.0E6, over, bytes / n / 1024, 100.0 * rows / n / b.getHeight());
+      SEEN.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(26).forEach(e -> System.out.printf("  %3d%% %s%n", e.getValue() * 100 / Math.max(1, samples), e.getKey()));
+      if (a.length > 2 && !a[2].equals("-")) {
          javax.imageio.ImageIO.write(b, "png", new java.io.File(a[2]));
       }
 
       System.exit(0);
+   }
+
+   private static final java.util.Map<String, Integer> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+   private static volatile boolean drawing;
+   private static volatile int samples;
+
+   /** Looks every other millisecond at where the drawing is. */
+   private static void where() {
+      if (System.getProperty("where") == null) {
+         return;
+      }
+
+      Thread main = Thread.currentThread();
+      Thread t = new Thread(() -> {
+         while (true) {
+            try {
+               Thread.sleep(2L);
+            } catch (InterruptedException e) {
+               return;
+            }
+
+            if (!drawing) {
+               continue;
+            }
+
+            java.util.Set<String> in = new java.util.LinkedHashSet<>();
+            for (StackTraceElement e : main.getStackTrace()) {
+               if (e.getClassName().startsWith("dev.ossphone.") && !e.getClassName().endsWith("BeatSpeed")) {
+                  in.add(e.getClassName().replaceAll(".*\\.", "") + "." + e.getMethodName() + ":" + e.getLineNumber());
+               }
+            }
+
+            if (!in.isEmpty()) {
+               samples++;
+               in.forEach(s -> SEEN.merge(s, 1, Integer::sum));
+            }
+         }
+      });
+      t.setDaemon(true);
+      t.start();
    }
 
    private static void draw(PhoneOS os, BufferedImage b, float scale) {
@@ -157,7 +229,9 @@ public final class BeatSpeed {
       g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
       g.scale(scale, scale);
+      drawing = true;
       os.render(g, -1000.0F, -1000.0F);
+      drawing = false;
       g.dispose();
    }
 }

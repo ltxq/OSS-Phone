@@ -1,7 +1,6 @@
 package dev.ossphone.render;
 
 import dev.ossphone.mc.Mc;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ossphone.OssConfig;
@@ -237,7 +236,7 @@ public final class PhoneRenderer {
 
          beforeOver();
          // A shake is a very small tilt to and fro, so the hand shakes along with the phone.
-         float shake = dev.ossphone.OssPhone.DEVICE.shaking() * (float)Math.sin(System.nanoTime() / 1.0E9 * 75.0) * 0.7F;
+         float shake = dev.ossphone.OssPhone.device().shaking() * (float)Math.sin(System.nanoTime() / 1.0E9 * 75.0) * 0.7F;
          HOLD.cover(cfg.cover(false), cfg.cover(true));
          HOLD.solve(shaken(upright, shake), shaken(sideways, shake), OS.rotation(), zoom, left ? -1 : 1, 1.0F / Math.abs(projection.m00()), 1.0F / Math.abs(projection.m11()));
          HeadRender.over(HOLD, left, zoom);

@@ -81,6 +81,21 @@ public final class Icons {
       g.draw(Ui.arc(cx, cy - size * 0.05F, size * 0.32F, 180.0F, 180.0F));
       g.draw(new Line2D.Float(cx, cy + size * 0.27F, cx, cy + size * 0.48F));
    };
+   /** An arrow back to the left, and round. */
+   public static final Glyph REPLY = (g, cx, cy, size, c) -> {
+      g.setColor(c);
+      g.setStroke(stroke(size * 0.11F));
+      Path2D.Float p = new Path2D.Float();
+      p.moveTo(cx - size * 0.1F, cy - size * 0.38F);
+      p.lineTo(cx - size * 0.42F, cy - size * 0.08F);
+      p.lineTo(cx - size * 0.1F, cy + size * 0.22F);
+      g.draw(p);
+      Path2D.Float q = new Path2D.Float();
+      q.moveTo(cx - size * 0.4F, cy - size * 0.08F);
+      q.lineTo(cx + size * 0.1F, cy - size * 0.08F);
+      q.quadTo(cx + size * 0.42F, cy - size * 0.06F, cx + size * 0.42F, cy + size * 0.36F);
+      g.draw(q);
+   };
    public static final Glyph PLUS = (g, cx, cy, size, c) -> {
       g.setColor(c);
       g.setStroke(stroke(size * 0.12F));

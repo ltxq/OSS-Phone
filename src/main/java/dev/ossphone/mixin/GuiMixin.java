@@ -1,7 +1,9 @@
 package dev.ossphone.mixin;
 
 import dev.ossphone.render.PhoneRenderer;
+//? if >=1.21 {
 import net.minecraft.client.DeltaTracker;
+//?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -30,7 +32,10 @@ public abstract class GuiMixin {
    *///?} elif >=26 {
    @Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true, require = 0)
    private void ossphone$hideCrosshair(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
-   //?} else {
+   //?} elif <1.21 {
+   /*@Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true, require = 0)
+   private void ossphone$hideCrosshair(GuiGraphics graphics, CallbackInfo ci) {
+   *///?} else {
    /*@Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true, require = 0)
    private void ossphone$hideCrosshair(GuiGraphics graphics, DeltaTracker delta, CallbackInfo ci) {
    *///?}
@@ -46,7 +51,10 @@ public abstract class GuiMixin {
    *///?} elif >=26 {
    @Inject(method = "extractHotbarAndDecorations", at = @At("HEAD"), cancellable = true, require = 0)
    private void ossphone$hideHotbar(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
-   //?} else {
+   //?} elif <1.21 {
+   /*@Inject(method = {"renderHotbar", "renderPlayerHealth", "renderVehicleHealth", "renderExperienceBar", "renderJumpMeter", "renderSelectedItemName"}, at = @At("HEAD"), cancellable = true, require = 0)
+   private void ossphone$hideHotbar(CallbackInfo ci) {
+   *///?} else {
    /*@Inject(method = "renderHotbarAndDecorations", at = @At("HEAD"), cancellable = true, require = 0)
    private void ossphone$hideHotbar(GuiGraphics graphics, DeltaTracker delta, CallbackInfo ci) {
    *///?}
@@ -62,7 +70,14 @@ public abstract class GuiMixin {
    *///?} elif >=26 {
    @Inject(method = "extractHotbarAndDecorations", at = @At("TAIL"), require = 0)
    private void ossphone$alerts(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
-   //?} else {
+   //?} elif <1.21 {
+   /*@Inject(method = "render", at = @At("TAIL"), require = 0)
+   private void ossphone$alerts(GuiGraphics graphics, float partialTick, CallbackInfo ci) {
+      if (PhoneRenderer.hideHotbar() || net.minecraft.client.Minecraft.getInstance().options.hideGui) {
+         return;
+      }
+
+   *///?} else {
    /*@Inject(method = "renderHotbarAndDecorations", at = @At("TAIL"), require = 0)
    private void ossphone$alerts(GuiGraphics graphics, DeltaTracker delta, CallbackInfo ci) {
    *///?}

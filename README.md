@@ -2,7 +2,7 @@
 
 # OSS Phone
 
-A client-side Fabric mod for Minecraft 26.1 to 26.4.1 (Java 25) and 1.21 to 1.21.11 (Java 21): a 3D smartphone you hold in your hand, running its own
+A client-side Fabric mod for Minecraft 26.1 to 26.4.1 (Java 25), 1.21 to 1.21.11 (Java 21) and 1.20.1 (Java 17): a 3D smartphone you hold in your hand, running its own
 little phone OS: home screen, apps, a short-video feed, and free peer-to-peer voice/video calls and chat
 between players.
 
@@ -22,17 +22,26 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 - **F1** to **F12**, and F3 with another key, do what they do without the phone, also those of other mods. After F1 or F5,
   which leave no phone to click on, it stays in your hand; **J** brings you back to it
 - Settings ▸ Case & Strap: the phone comes to the middle of the screen, to be turned round and dressed. A smooth case or
-  one with bumpers at the corners, clear to solid, in any color; up to 12 stickers under or on the case (built in, words,
+  one with bumpers at the corners, clear to solid, in any color, plain or printed with a pattern; up to 12 stickers under or on the case (built in, words,
   or your own pictures); and a strap, ready made or strung bead by bead, hanging down or worn round the wrist. Several
   looks can be kept. Players within 100 blocks who have this version too see it. A key to look at the back of the phone
   can be set in the game's controls (none at first).
-- Settings ▸ Headphones: in-ear, clip-on or over the ears, in your colors, fitted by dragging them on your head. Those with a
+- Settings ▸ Headphones: in-ear, clip-on or over the ears, in your colors, with an engraved logo or without, fitted by dragging them on your head. Those with a
   cord are plugged into the phone when music plays (Spotify's app, or the phone's own Music), and the phone goes where you
   want it on your clothes when you put it away. Players near you who have this version too see them, as they see the phone
   in your hand (Settings ▸ Hold Phone In, "Who sees it in my hand")
 - "Stiffness" sets how much the headphones' cord and the strap swing: 0% freely, 100% hardly at all
 - Settings ▸ Reset & Repair: when TokTok, MeTube, Browser, Music or Translate no longer work, "Repair Apps" closes their hidden
   browsers and empties them (you sign in again). "Reset All Settings" keeps messages, friends, photos and scores.
+- Settings ▸ Phone Check says at a glance whether the internet, the hidden browser, calls, seeing each other, saving and the
+  apps work, and what to do where one does not. "Problems" under it lists what went wrong, with a report to copy or to open as
+  an issue on GitHub; names, messages and keys are left out of it, and nothing is sent by itself
+- Settings ▸ Backup puts settings, friends, messages, notes, scores, the home screen, cases and headphones into one file (songs,
+  maps and videos too, if you like) and brings them back, also on another computer. Keep the file to yourself: your messages
+  and the key your friends know you by are in it. What was on the phone before is put aside, not deleted
+- Settings ▸ About looks at GitHub now and then for a newer version for your Minecraft and says so; it downloads nothing and
+  can be turned off
+- The first time, a few pages let you pick a language, a look, a color and a case. All of it can be changed later
 - The side button (click it on the phone, or give "Lock" a key in the game's controls) turns the screen off and locks it; the
   first touch only wakes it. There is no passcode. Settings ▸ Screen Lock also locks it whenever you put it away
 - Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
@@ -56,10 +65,10 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
 
 ## Apps
 - **Phone**: recent calls, contacts, network status; voice and video calls; delete calls, block people;
-  groups of up to 8 friends to call all together
+  groups of up to 8 friends to call or write to all together
 - **Contacts**: ask players to be friends by their Minecraft name, or with one tap from the players on your server; give them
   another name. They get a request and have to accept it. Until then neither can call or message the other
-- **Messages**: chat with text, emoji, photos and voice messages, and put an emoji on a message; messages are kept on your computer and delivered when both players are online. A green dot marks friends who are online now, a gray one those who are not. A message or a chat can be deleted on your side
+- **Messages**: chat with text, emoji, photos and voice messages, put an emoji on a message, and answer a certain one; you see when the other is writing. Groups have a chat of their own (everybody in it needs 1.0.0 or newer). Messages are kept on your computer and delivered when both players are online. A green dot marks friends who are online now, a gray one those who are not. A message or a chat can be deleted on your side
 - **Camera**: photos, selfies, portraits with a blurred background, panoramas, bursts (hold the shutter), videos with the
   sounds of the game (and your own voice, with the microphone button: off until you press it) and time-lapses; zoom up to 10x with the mouse wheel, flash, timer, HDR, filters, and a stamp with
   the place and the in-game time. Videos are MP4 files of up to 3 minutes and need the same Chrome or Edge as calls
@@ -128,7 +137,14 @@ TokTok sign-in: they are moved to the new names on first start. Remove the old `
   dealt out to four. The keys (D F J K for four lanes), how fast the notes fall and how late your sound comes can be set;
   after a song it says how early or late you press, and can set that itself. Best scores are kept, and a song can also play
   by itself. Pick the shape, finish, colors and size of the notes and what flashes on a hit, or put in a skin file you have
-  (`.osk`): its notes, keys, lights, words and numbers are used on the lanes. Songs and skins stay on your computer. Not affiliated with osu! or ppy
+  (`.osk`): its notes, keys, lights, words and numbers are used on the lanes. Songs and skins stay on your computer.
+  Mods make a go easier, harder or stranger, alone or several together: notes that vanish or come late, blinds, a flashlight,
+  a faster or slower song, a life bar, sudden death, shuffled or mirrored lanes and more; each says what it does, and the score
+  is multiplied to match. In a room a song is played with the mods of whoever put it in line. Who does not play can
+  watch the others live, also from the middle of a song and without having it. Not affiliated with osu! or ppy
+- **Brain Box** (Store > Games): eight short games for the head in one app: sudoku, 2048, falling blocks, mines, pairs, adding
+  up to ten, mazes, and repeating a melody of lights. Each has levels and keeps your bests and the game you left; the first
+  page counts the days in a row you played
 - **Chess** (Store > Games): against the bot (Easy, Normal, Hard; as White or Black, with moves to take back) or a friend
   from Contacts, whichever Minecraft version they play. Tap or drag a piece; the dots show where it may go. A friend needs
   OSS Phone 0.7.0-beta.6 or newer; the game waits if one of you drops out
@@ -238,7 +254,8 @@ offer to download Chrome. TokTok, calls and signing in to YouTube always need Ch
   0.7.0-beta.5 or newer, and Air not switched off. It takes about a second to show.
 
 ## Build
-Works with every Minecraft from 26.1 to 26.4.1 and from 1.21 to 1.21.11; each has its own jar. Needs JDK 25 (the 1.21 jars target Java 21); where there is none,
+Works with every Minecraft from 26.1 to 26.4.1, from 1.21 to 1.21.11, and with 1.20.1; each has its own jar. Needs JDK 25 (the jars for 1.21 target Java 21, that
+for 1.20.1 Java 17); where there is none,
 `python3 tools/setup_build.py` downloads it into `libs-cp/`. Set `JDK` to your JDK's `bin` folder if it is not at
 `C:/Program Files/Java/jdk-25/bin`. Gradle, with Fabric Loom and [Stonecutter](https://stonecutter.kikugie.dev), gets
 everything else by itself:
@@ -282,12 +299,18 @@ turns that version's lines on and the others off:
 - Drawing changed in 26.2 (26.1.2 draws like 1.21.11), names in 26, 1.21.11 and 26.4. Going back: 1.21.9 collects what is
   to be drawn (`mc/SubmitNodeCollector` draws at once before), 1.21.6 has other buffers, before 1.21.5 the mod draws with OpenGL
   itself (`mc/Gl`, `mc/GlShape`), and before 1.21.2 there are no render states (`mc/state/AvatarRenderState`).
-- Fabric's library for in-game tests begins with 1.21.4; `build.gradle` gives that one to the older versions too.
+- 1.20.1 is played with Java 17, so shared code uses nothing newer: no patterns in `switch`, no `getLast`. Virtual threads and the
+  emoji test come from `mc/Quick` and `mc/Emojis` there. Corners are ended by hand (`mc/Corner`), and the world is drawn already turned
+  by the camera: `SubmitNodeCollector.inWorld` takes that off and puts it back when something is drawn.
+- Fabric's library for in-game tests begins with 1.21.4; `build.gradle` gives that one to the older versions too, except 1.20.1,
+  which has none of these tests.
 - 26.4 no longer tells the players of a server the world's seed: maps are then kept by the server's address alone, and phones
   nearby find each other by the world's spawn point.
 - `render/PhoneModel`, `PhoneMesh`: the phone body; `render/PhoneRenderer`: first-person drawing, the up/zoom
   animation, mapping the mouse to the screen; `render/ScreenCanvas`: the display texture;
   `render/SelfieCam`: the front camera for video calls, `render/BehindCam`: what is behind the player in them
+- `Backup`, `Troubles` with `TroubleTap` (what the log says of the phone), `Updates`: the pages in Settings for them are in `os/apps`;
+  `os/Welcome`: the first pages; `brain/`: Brain Box, a `Table` for each game and its rules beside it
 - `render/HandPhone`: the phone in the hands of players' bodies; what others hold comes from `air/Air` (`heldBy`)
 - `camera/`: what the camera app needs from the game (frames, depth, zoom), looks, videos and their sound
 - `os/PhoneOS`: home screen, status bar, island, app switching; apps in `os/apps`; `os/CallScreen`: calls
@@ -302,7 +325,7 @@ turns that version's lines on and the others off:
 - `pool/`: Cue Sports: how balls move (`Table`), the games (`Mode`), rules and turns (`Game`, `Rules`), the bot (`Bot`), its
   pictures (`Look`), the 3D hall of the first page (`Hall`), the lessons (`Lesson`, `Coach`), and asking and playing friends (`Pool`, over the link of `comms/`). Both phones work out every shot themselves, so `Table`
   must give the same numbers on every computer; `platform/talk.sh` compares them between two versions
-- `beat/`: NiaMania: reading a song's notes (`Chart`), one go at it with its score (`Play`), and the songs that were put in
+- `beat/`: NiaMania: reading a song's notes (`Chart`), one go at it with its score (`Play`), the mods (`Mod`, `Mods`, how fast a song runs: `Tempo`), and the songs that were put in
   (`Shelf`), and the looks of others (`Skin`, read out of its file). `music/BeatSound` plays them in a hidden page and knows to the millisecond what is heard. No code, picture or
   sound of another game is in it
 - `chess/`: rules (`Board`), the bot (`Bot`), a game as it goes (`Match`), the pieces (`Pieces`), and asking and playing

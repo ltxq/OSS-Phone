@@ -234,4 +234,16 @@ public abstract class GameRendererMixin {
       }
    }
    *///?}
+
+   //? if <1.21 {
+   /*@Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V"))
+   private void ossphone$world(float partialTick, long until, PoseStack pose, CallbackInfo ci) {
+      Mc.turned = new org.joml.Matrix4f(pose.last().pose());
+   }
+
+   @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V", shift = At.Shift.AFTER))
+   private void ossphone$worldDone(float partialTick, long until, PoseStack pose, CallbackInfo ci) {
+      Mc.turned = null;
+   }
+   *///?}
 }

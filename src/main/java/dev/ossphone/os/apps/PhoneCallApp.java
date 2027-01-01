@@ -17,12 +17,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.geom.Ellipse2D;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.client.multiplayer.PlayerInfo;
 
@@ -32,8 +27,6 @@ import net.minecraft.client.multiplayer.PlayerInfo;
  */
 public final class PhoneCallApp implements PhoneApp {
    private static final Color ACCENT = Ui.BLUE;
-   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-   private static final Lang.Dates DAY = new Lang.Dates("d MMM");
    private static final float LIST_TOP = 230.0F;
    private static final float LIST_BOTTOM = 950.0F;
    private static final float CALL_ROW = 76.0F;
@@ -155,7 +148,7 @@ public final class PhoneCallApp implements PhoneApp {
             Trust trust = r.account ? Trust.ACCOUNT : store.nameTaken(id, r.name) ? Trust.SAME_NAME : AccountProof.offline(id) ? Trust.OFFLINE : Trust.UNPROVEN;
             Font sf = os.fonts.regular(17.0F);
             Ui.text(g, sf, trust.color, Ui.fit(g, sf, trust.label, PhoneOS.W - Ui.MARGIN * 2 - 64), Ui.MARGIN + 64, y + 58);
-            Ui.right(g, sf, Ui.SECONDARY, when(r.at), PhoneOS.W - Ui.MARGIN, y + 34);
+            Ui.right(g, sf, Ui.SECONDARY, MessagesApp.when(r.at), PhoneOS.W - Ui.MARGIN, y + 34);
             float w = (PhoneOS.W - Ui.MARGIN * 2 - 64 - 16) / 3.0F;
             float x = Ui.MARGIN + 64;
             this.choice(g, os, x, y + 70, w, "Accept", ACCENT, Color.WHITE, () -> comms().acceptFriend(id));
@@ -197,6 +190,28 @@ public final class PhoneCallApp implements PhoneApp {
 
    // ------------------------------------------------------------ what can be done with somebody
 
+   private static volatile boolean groupAsked;
+   private static String groupTo;
+   private static boolean groupNew;
+
+   /** Opens Phone ▸ Groups: one of them, all ({@code id} null), or a new one. */
+   static void openGroup(PhoneOS os, String id, boolean fresh) {
+      groupTo = id;
+      groupNew = fresh;
+      groupAsked = true;
+      os.openApp("phone");
+   }
+
+   private void goToGroup() {
+      if (groupAsked && !this.contactsOnly) {
+         groupAsked = false;
+         this.detail = null;
+         this.asking = false;
+         this.tab = 2;
+         this.groups.show(groupTo, groupNew);
+      }
+   }
+
    static void rename(PhoneOS os, CommsStore store, UUID id) {
       CommsStore.Contact c = store.contact(id);
       if (c != null) {
@@ -237,11 +252,6 @@ public final class PhoneCallApp implements PhoneApp {
    }
 
    // ------------------------------------------------------------ pieces
-
-   private static String when(long millis) {
-      var t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
-      return t.toLocalDate().equals(LocalDate.now()) ? t.format(TIME) : DAY.format(t);
-   }
 
    static void avatar(Graphics2D g, PhoneOS os, String name, float cx, float cy, float r) {
       int hue = Math.abs(name.hashCode()) % 360;
@@ -375,7 +385,7 @@ public final class PhoneCallApp implements PhoneApp {
                (c.video ? Icons.VIDEO : Icons.HANDSET).draw(g, Ui.MARGIN + 10, y + 30, 16.0F, Ui.SECONDARY);
             }
 
-            Ui.right(g, os.fonts.regular(18.0F), Ui.SECONDARY, when(c.at), PhoneOS.W - Ui.MARGIN, y + 44);
+            Ui.right(g, os.fonts.regular(18.0F), Ui.SECONDARY, MessagesApp.when(c.at), PhoneOS.W - Ui.MARGIN, y + 44);
             g.setColor(Ui.SEPARATOR);
             g.fillRect((int)Ui.MARGIN + 30, (int)(y + CALL_ROW - 1), PhoneOS.W - (int)Ui.MARGIN - 30, 1);
             boolean video = c.video;
@@ -902,6 +912,7 @@ public final class PhoneCallApp implements PhoneApp {
          this.groups.reset();
       }
 
+      this.goToGroup();
       // Contacts app with nobody in it yet: go straight to adding by Minecraft name.
       CommsStore store = comms().store();
       if (this.contactsOnly && this.detail == null && store != null && store.contacts().isEmpty() && store.requests().isEmpty()) {

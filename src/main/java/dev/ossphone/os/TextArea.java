@@ -15,25 +15,35 @@ public final class TextArea {
    /** Which part of the text it is, and where its letters begin. */
    private record Line(int from, int to, float[] x, int[] at) {
       float place(int index) {
-         for (int i = 0; i < this.at.length; i++) {
-            if (this.at[i] >= index) {
-               return this.x[i];
-            }
-         }
-
-         return this.x[this.x.length - 1];
+         return TextArea.place(this.x, this.at, index);
       }
 
       int letter(float px) {
-         int best = 0;
-         for (int i = 1; i < this.x.length; i++) {
-            if (Math.abs(this.x[i] - px) < Math.abs(this.x[best] - px)) {
-               best = i;
-            }
-         }
-
-         return this.at[best];
+         return TextArea.letter(this.x, this.at, px);
       }
+   }
+
+   /** Where a place in the text is on its line: the letters begin at x, and are at these places in the text. */
+   public static float place(float[] x, int[] at, int index) {
+      for (int i = 0; i < at.length; i++) {
+         if (at[i] >= index) {
+            return x[i];
+         }
+      }
+
+      return x[x.length - 1];
+   }
+
+   /** The place in the text that is nearest to px. */
+   public static int letter(float[] x, int[] at, float px) {
+      int best = 0;
+      for (int i = 1; i < x.length; i++) {
+         if (Math.abs(x[i] - px) < Math.abs(x[best] - px)) {
+            best = i;
+         }
+      }
+
+      return at[best];
    }
 
    public final TextEdit edit;
@@ -73,7 +83,7 @@ public final class TextArea {
       List<Line> out = new ArrayList<>();
       int start = 0;
       for (String para : text.split("\n", -1)) {
-         BreakIterator words = BreakIterator.getLineInstance(Locale.of("th"));
+         BreakIterator words = BreakIterator.getLineInstance(Locale.forLanguageTag("th"));
          words.setText(para);
          int from = 0;
          do {

@@ -84,7 +84,7 @@ final class Wardrobe {
       w.usedAt = now;
       Outside o = w.outside;
       // Pictures that were still on their way may be here now.
-      if (!w.asked && (o == null || w.near && w.dress == null ? w.madeAt == 0L : o.waiting() && now - w.madeAt > 1_500_000_000L)) {
+      if (!w.asked && (o == null || w.near && w.dress == null ? w.madeAt == 0L || now - w.madeAt > 5_000_000_000L : o.waiting() && now - w.madeAt > 1_500_000_000L)) {
          w.asked = true;
          w.madeAt = now;
          TO_MAKE.add(w);

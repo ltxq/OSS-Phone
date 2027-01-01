@@ -4,14 +4,12 @@ import dev.ossphone.os.Lang;
 import dev.ossphone.OssConfig;
 import dev.ossphone.os.Icons;
 import dev.ossphone.os.Keys;
-import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
-import java.awt.LinearGradientPaint;
 import java.awt.Shape;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
@@ -34,18 +32,8 @@ import java.util.function.IntConsumer;
  * The window in which the phone is dressed: the phone in the middle, the tools on the right, what one can always do
  * along the bottom. Everything here runs on the game's own thread; only the painting is done elsewhere ({@link Pane}).
  */
-public final class Decorator {
-   private static final float SIDE = 308.0F;
-   private static final float IN = 14.0F;
-   private static final Color GLASS = new Color(24, 25, 31, 244);
-   private static final Color LINE = new Color(255, 255, 255, 20);
-   private static final Color CARD = new Color(255, 255, 255, 15);
-   private static final Color FIELD = new Color(255, 255, 255, 24);
-   private static final Color HOVER = new Color(255, 255, 255, 22);
-   private static final Color TEXT = new Color(245, 246, 250);
-   private static final Color SOFT = new Color(235, 236, 245, 158);
+public final class Decorator extends ToolWindow {
    private static final Color FAINT = new Color(235, 236, 245, 92);
-   private static final Color BLUE = new Color(10, 132, 255);
    private static final Color RED = new Color(255, 105, 97);
    private static final int[] SWATCH = {0xFFFFFF, 0x1F2125, 0xEF4D5A, 0xFF8A3D, 0xFFD23F, 0x4FBF73, 0x34B6C4, 0x3D7BFF, 0x8A63F0, 0xFF8FB8};
    private static final String LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&!?+";
@@ -54,10 +42,7 @@ public final class Decorator {
    private final Cases cases = Cases.get();
    private final Random random = new Random();
    public final Stage stage = new Stage();
-   private final Pane panel = new Pane();
-   private final Pane dock = new Pane();
-   private final Pane corner = new Pane();
-   private final List<Pane> panes = List.of(this.panel, this.dock, this.corner);
+   private final Pane dock;
    private Look look;
    private final java.util.ArrayDeque<String> undo = new java.util.ArrayDeque<>();
    private final java.util.ArrayDeque<String> redo = new java.util.ArrayDeque<>();
@@ -69,100 +54,40 @@ public final class Decorator {
    private int newColor = 0xEF6F8E;
    private String letterOn = "cube";
    private int textColor = 0xEF4D5A;
-   private boolean closed;
    private final ConcurrentLinkedQueue<Runnable> later = new ConcurrentLinkedQueue<>();
-   private volatile boolean open = true;
-
    public Decorator() {
+      super("case", FAINT, new Pane());
+      this.dock = this.panes.get(1);
       this.cases.told();
       this.look = this.cases.look().copy();
       // It may have been changed in Settings since.
       this.look.phone = OssConfig.get().color();
       this.stage.enter();
-      Thread t = new Thread(this::paint, "OSS Phone case window");
-      t.setDaemon(true);
-      t.setPriority(Thread.NORM_PRIORITY - 1);
-      t.start();
+      this.start();
    }
 
-   private void paint() {
-      while (this.open) {
-         boolean any = false;
-         for (Pane p : this.panes) {
-            try {
-               any |= p.paint();
-            } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
-               dev.ossphone.comms.Comms.LOGGER.error("OSS Phone: could not paint the case window", e);
-            }
-         }
-
-         if (!any) {
-            synchronized (this.panes) {
-               try {
-                  this.panes.wait(200L);
-               } catch (InterruptedException e) {
-                  return;
-               }
-            }
-         }
+   @Override
+   protected void lay(Pane p, Page page) {
+      if (p == this.panel) {
+         this.panel(page);
+      } else if (p == this.dock) {
+         this.dock(page);
+      } else {
+         this.corner(page);
       }
    }
 
-   public List<Pane> panes() {
-      return this.panes;
-   }
-
-   /** The player is done. */
-   public boolean closed() {
-      return this.closed;
-   }
-
    /** The window goes away. */
+   @Override
    public void close() {
-      this.open = false;
+      super.close();
       this.cases.wear(this.look.copy());
       this.cases.settle();
    }
 
    // ------------------------------------------------------------ the size of the window, and each picture
 
-   private float w = 1100.0F;
-   private float h = 640.0F;
-   private float scale = 1.0F;
    private long blink;
-
-   /** The window's own units for so many pixels: about the same size to the eye on every screen. */
-   public static float scaleFor(int pixelsWide, int pixelsHigh) {
-      return Math.max(0.5F, Math.min(pixelsWide / 1010.0F, pixelsHigh / 590.0F));
-   }
-
-   public void size(int pixelsWide, int pixelsHigh) {
-      float s = scaleFor(pixelsWide, pixelsHigh);
-      float nw = pixelsWide / s;
-      float nh = pixelsHigh / s;
-      if (s != this.scale || nw != this.w || nh != this.h) {
-         this.scale = s;
-         this.w = nw;
-         this.h = nh;
-         this.all();
-      }
-   }
-
-   public float scale() {
-      return this.scale;
-   }
-
-   public float width() {
-      return this.w;
-   }
-
-   public float height() {
-      return this.h;
-   }
-
-   private void all() {
-      this.panes.forEach(p -> p.dirty = true);
-   }
 
    /** Once for every picture. */
    public void frame(double dt) {
@@ -181,14 +106,7 @@ public final class Decorator {
          this.dock.dirty = true;
       }
 
-      if (this.slide != 0.0F) {
-         this.slide *= (float)Math.exp(-dt * 16.0);
-         if (Math.abs(this.slide) < 0.4F) {
-            this.slide = 0.0F;
-         }
-
-         this.panel.dirty = true;
-      }
+      this.glide(dt);
 
       this.layout();
       Dress d = this.cases.dress();
@@ -199,144 +117,17 @@ public final class Decorator {
       }
    }
 
-   private void layout() {
-      boolean any = false;
-      for (Pane p : this.panes) {
-         if (p.dirty) {
-            p.dirty = false;
-            Page page = new Page(p);
-            if (p == this.panel) {
-               this.panel(page);
-            } else if (p == this.dock) {
-               this.dock(page);
-            } else {
-               this.corner(page);
-            }
-
-            this.pages.put(p, page);
-            p.put(page.ops, this.scale);
-            any = true;
-         }
-      }
-
-      if (any) {
-         synchronized (this.panes) {
-            this.panes.notifyAll();
-         }
-      }
-   }
-
    // ------------------------------------------------------------ what can be pressed
 
-   private interface Drag {
-      /** down: the first of them. Where in the thing, 0 to 1. */
-      void at(float x, float y, boolean down);
-   }
-
-   private record Hit(String id, float x, float y, float w, float h, Runnable click, Drag drag) {
-      boolean has(float px, float py) {
-         return px >= this.x && py >= this.y && px < this.x + this.w && py < this.y + this.h;
-      }
-   }
-
-   private final class Page {
-      final Pane pane;
-      final List<Consumer<Graphics2D>> ops = new ArrayList<>();
-      final List<Hit> hits = new ArrayList<>();
-      float y;
-      /** Between these heights things can be pressed: the rest is scrolled away. */
-      float top = -1.0E6F;
-      float bottom = 1.0E6F;
-
-      Page(Pane pane) {
-         this.pane = pane;
-      }
-
-      void op(Consumer<Graphics2D> op) {
-         this.ops.add(op);
-      }
-
-      void hit(String id, float x, float y, float w, float h, Runnable click, Drag drag) {
-         float a = Math.max(y, this.top);
-         float b = Math.min(y + h, this.bottom);
-         if (b > a) {
-            // A slider half scrolled away still counts from its own edge.
-            this.hits.add(new Hit(id, x, drag != null ? y : a, w, drag != null ? h : b - a, click, drag));
-         }
-      }
-
-      void fill(float x, float y, float w, float h, float r, Color c) {
-         this.op(g -> {
-            g.setColor(c);
-            g.fill(Ui.round(x, y, w, h, r));
-         });
-      }
-
-      void ring(float x, float y, float w, float h, float r, float wide, Color c) {
-         this.op(g -> {
-            g.setColor(c);
-            g.setStroke(new BasicStroke(wide));
-            g.draw(Ui.round(x, y, w, h, r));
-         });
-      }
-
-      void text(Font f, Color c, String s, float x, float y) {
-         this.op(g -> Ui.text(g, f, c, s, x, y));
-      }
-
-      void center(Font f, Color c, String s, float x, float y) {
-         this.op(g -> Ui.center(g, f, c, s, x, y));
-      }
-
-      void right(Font f, Color c, String s, float x, float y) {
-         this.op(g -> Ui.right(g, f, c, s, x, y));
-      }
-
-      void picture(BufferedImage p, float x, float y, float size) {
-         this.op(g -> draw(g, p, x, y, size));
-      }
-   }
-
-   private static void draw(Graphics2D g, BufferedImage p, float x, float y, float size) {
-      java.awt.geom.AffineTransform at = java.awt.geom.AffineTransform.getTranslateInstance(x, y);
-      at.scale(size / p.getWidth(), size / p.getWidth());
-      g.drawImage(p, at, null);
-   }
-
-   private final Map<Pane, Page> pages = new java.util.IdentityHashMap<>();
-   private String hot = "";
    private Pane hotPane;
-   private Hit held;
-   private Pane heldPane;
-   private boolean down;
-
-   private boolean hot(String id) {
-      return this.hot.equals(id) && (this.held == null || this.held.id.equals(id));
-   }
-
    private Pane paneAt(float x, float y) {
       for (Pane p : this.panes) {
-         Page q = this.pages.get(p);
-         if (q != null && x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h && (p == this.panel || this.hitAt(p, x, y) != null)) {
+         if (this.over(p, x, y) && (p == this.panel || this.hitAt(p, x, y) != null)) {
             return p;
          }
       }
 
       return null;
-   }
-
-   private Hit hitAt(Pane p, float x, float y) {
-      Page q = this.pages.get(p);
-      Hit out = null;
-      if (q != null) {
-         for (Hit k : q.hits) {
-            if (k.has(x - p.x, y - p.y)) {
-               out = k;
-            }
-         }
-      }
-
-      return out;
    }
 
    // ------------------------------------------------------------ the mouse
@@ -371,7 +162,7 @@ public final class Decorator {
       this.moved = false;
       Pane p = this.paneAt(x, y);
       Hit k = p == null ? null : this.hitAt(p, x, y);
-      if (this.typing != null && (k == null || !k.id.equals("type " + this.typing))) {
+      if (this.typing != null && (k == null || !k.id().equals("type " + this.typing))) {
          this.stopTyping();
       }
 
@@ -380,11 +171,11 @@ public final class Decorator {
             this.held = k;
             this.heldPane = p;
             p.dirty = true;
-            if (k.drag != null) {
-               k.drag.at((x - p.x - k.x) / k.w, (y - p.y - k.y) / k.h, true);
-            } else if (k.id.startsWith("lane ")) {
+            if (k.drag() != null) {
+               k.pull(p, x, y, true);
+            } else if (k.id().startsWith("lane ")) {
                this.doing = THREAD;
-               this.grabbed = Integer.parseInt(k.id.substring(5));
+               this.grabbed = Integer.parseInt(k.id().substring(5));
                this.goesTo = this.grabbed;
             }
          }
@@ -435,9 +226,9 @@ public final class Decorator {
    public void mouse(float x, float y) {
       if (this.down && this.held != null) {
          Pane p = this.heldPane;
-         if (this.held.drag != null) {
+         if (this.held.drag() != null) {
             if (x != this.lastX || y != this.lastY) {
-               this.held.drag.at((x - p.x - this.held.x) / this.held.w, (y - p.y - this.held.y) / this.held.h, false);
+               this.held.pull(p, x, y, false);
             }
          } else if (this.doing == THREAD) {
             this.thread(x, y);
@@ -473,7 +264,7 @@ public final class Decorator {
 
       Pane p = this.paneAt(x, y);
       Hit k = p == null ? null : this.hitAt(p, x, y);
-      String now = k == null ? "" : k.id;
+      String now = k == null ? "" : k.id();
       if (!now.equals(this.hot) || p != this.hotPane) {
          if (this.hotPane != null) {
             this.hotPane.dirty = true;
@@ -543,8 +334,8 @@ public final class Decorator {
          p.dirty = true;
          if (was == THREAD) {
             this.threaded(x, y);
-         } else if (k.click != null && k.has(x - p.x, y - p.y)) {
-            k.click.run();
+         } else if (k.click() != null && k.has(x - p.x, y - p.y)) {
+            k.click().run();
          }
       } else if (was == TURN) {
          this.stage.letGo(System.nanoTime() - this.lastAt > 70_000_000L);
@@ -562,6 +353,7 @@ public final class Decorator {
    }
 
    public void wheel(float x, float y, double by, double across) {
+      this.folds.stay();
       Pane p = this.paneAt(x, y);
       if (p == this.panel) {
          float to = Math.max(0.0F, Math.min(this.longest, this.scrolled() - (float)by * 34.0F));
@@ -1012,13 +804,15 @@ public final class Decorator {
       l.corner = this.color();
       l.solid = this.any(List.of(0.12F, 0.2F, 0.45F, 1.0F, 1.0F));
       l.matte = this.random.nextInt(3) == 0;
+      l.pattern = this.random.nextInt(5) < 2 ? this.any(new ArrayList<>(Patterns.NAMES.keySet())) : "";
+      l.ink = this.color();
       l.strap = this.any(List.of("pearls", "blocks", "candy", "stars", "rope"));
       l.cols = Beads.STRAPS.get(l.strap).colors().clone();
       l.cord = Beads.STRAPS.get(l.strap).cord();
       List<String> arts = new ArrayList<>(Art.NAMES.keySet());
       java.util.Collections.shuffle(arts, this.random);
       l.stickers = new ArrayList<>();
-      int most = 5 + this.random.nextInt(3);
+      int most = (l.pattern.isEmpty() ? 5 : 1) + this.random.nextInt(3);
       for (String a : arts) {
          for (int t = 0; t < 30 && l.stickers.size() < most; t++) {
             float s = 17.0F + this.random.nextFloat() * 17.0F;
@@ -1065,6 +859,12 @@ public final class Decorator {
       return l;
    }
 
+   private static Look printed(Look l, String pattern, int ink) {
+      l.pattern = pattern;
+      l.ink = ink;
+      return l;
+   }
+
    private static final Map<String, Look> READY = new LinkedHashMap<>();
 
    static {
@@ -1074,47 +874,20 @@ public final class Decorator {
       READY.put("Night", ready('s', 0x2A3360, 0x2A3360, 1.0F, true, "stars", "v:moon", 10, 4, 38, 0.1, false, "v:star", -20, 24, 15, 0.2, false, "v:star", -16, -30, 20, -0.2, false, "p:ghost", 12, -46, 28, 0.08, false));
       READY.put("Sunny", ready('s', 0xFFD23F, 0xFFD23F, 0.45F, false, "candy", "v:smile", 0, -10, 40, 0, false, "v:flower", -20, -52, 20, 0.1, false, "v:flower", 21, -50, 17, 0, false));
       READY.put("Plain", ready('s', 0x1F2125, 0x1F2125, 1.0F, true, ""));
+      READY.put("Sweetheart", printed(ready('s', 0xFFD6E4, 0xFFD6E4, 1.0F, false, "pearls"), "hearts", 0xEF4D7A));
+      READY.put("Sea", printed(ready('s', 0xF4F5F7, 0xF4F5F7, 1.0F, false, "candy"), "waves", 0x3AA0FF));
+      READY.put("Meadow", printed(ready('b', 0x7CCB8E, 0x3F7D45, 1.0F, false, "candy"), "flowers", 0xFFFFFF));
+      READY.put("Forest", printed(ready('b', 0x6F7B4F, 0x2F3A26, 1.0F, true, "rope"), "camo", 0x3F4A2C));
+      READY.put("Stone", printed(ready('s', 0xF4F5F7, 0xF4F5F7, 1.0F, false, ""), "marble", 0x8A919B));
+      READY.put("Dusk", printed(ready('s', 0xFF9F6B, 0xFF9F6B, 1.0F, false, "stars"), "fade", 0x5B3FA0));
    }
 
    // ------------------------------------------------------------ letters and small pieces
-
-   private static PhoneOS.Fonts fonts() {
-      return PhoneOS.FONTS.system();
-   }
-
-   private static Font plain(float s) {
-      return fonts().thai(s);
-   }
-
-   private static Font bold(float s) {
-      return fonts().thaiBold(s);
-   }
-
-   private static final Graphics2D RULER = Art.graphics(Art.canvas(1, 1));
 
    private static float wide(Font f, String s) {
       return Ui.width(RULER, f, s);
    }
 
-   private static Icons.Glyph arrow(boolean back) {
-      return (g, cx, cy, size, c) -> {
-         float d = back ? 1.0F : -1.0F;
-         g.setColor(c);
-         g.setStroke(new BasicStroke(size * 0.1F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-         Path2D.Float p = new Path2D.Float();
-         p.moveTo(cx - d * size * 0.1F, cy - size * 0.38F);
-         p.lineTo(cx - d * size * 0.36F, cy - size * 0.14F);
-         p.lineTo(cx - d * size * 0.1F, cy + size * 0.1F);
-         p.moveTo(cx - d * size * 0.32F, cy - size * 0.14F);
-         p.lineTo(cx + d * size * 0.1F, cy - size * 0.14F);
-         p.curveTo(cx + d * size * 0.44F, cy - size * 0.14F, cx + d * size * 0.44F, cy + size * 0.34F, cx + d * size * 0.1F, cy + size * 0.34F);
-         p.lineTo(cx - d * size * 0.12F, cy + size * 0.34F);
-         g.draw(p);
-      };
-   }
-
-   private static final Icons.Glyph UNDO = arrow(true);
-   private static final Icons.Glyph REDO = arrow(false);
    private static final Icons.Glyph MIX = (g, cx, cy, size, c) -> {
       g.setColor(c);
       g.fill(spark(cx - size * 0.08F, cy + size * 0.06F, size * 0.4F));
@@ -1154,31 +927,32 @@ public final class Decorator {
       }
    }
 
-   private void label(Page p, String s, String right) {
-      p.text(bold(12.5F), SOFT, s, 2.0F * IN, p.y + 12.0F);
-      if (right != null) {
-         p.right(plain(12.5F), FAINT, right, SIDE - 2.0F * IN, p.y + 12.0F);
+   @Override
+   protected void act(Runnable then) {
+      this.keep();
+      then.run();
+      this.changed();
+   }
+
+   @Override
+   protected void pull(Runnable then, boolean first) {
+      if (first) {
+         this.keep();
       }
 
-      p.y += 20.0F;
+      then.run();
+      this.wear();
+      this.panel.dirty = true;
+      this.dock.dirty |= this.stringing;
    }
 
-   /** A card behind what {@code inside} puts there. */
-   private void card(Page p, Runnable inside) {
-      float from = p.y;
-      int at = p.ops.size();
-      p.y += 12.0F;
-      inside.run();
-      p.y += 12.0F;
-      float to = p.y;
-      p.ops.add(at, g -> {
-         g.setColor(CARD);
-         g.fill(Ui.round(IN, from, SIDE - 2.0F * IN, to - from, 16.0F));
-      });
-      p.y += 10.0F;
+   private void mixer(Page p, String name, int now, IntConsumer then) {
+      this.mixer(p, name, now, 104.0F, 7.0F, then);
    }
 
-   private static final float WIDE = SIDE - 4.0F * IN;
+   private void slider(Page p, String name, double least, double most, double now, DoubleFunction<String> shown, DoubleConsumer then) {
+      this.slider(p, name, (now - least) / (most - least), shown.apply(now), t -> then.accept(least + (most - least) * t));
+   }
 
    private void choice(Page p, String id, String[] names, int now, IntConsumer then) {
       float x = 2.0F * IN;
@@ -1202,66 +976,7 @@ public final class Decorator {
       p.y += 32.0F;
    }
 
-   private void slider(Page p, String name, double least, double most, double now, DoubleFunction<String> shown, DoubleConsumer then) {
-      p.text(bold(12.5F), SOFT, name, 2.0F * IN, p.y + 12.0F);
-      p.right(bold(12.5F), TEXT, shown.apply(now), SIDE - 2.0F * IN, p.y + 12.0F);
-      float x = 2.0F * IN;
-      float y = p.y + 29.0F;
-      float t = (float)Math.max(0.0, Math.min(1.0, (now - least) / (most - least)));
-      boolean on = this.hot("slide " + name) || this.held != null && this.held.id.equals("slide " + name);
-      p.op(g -> {
-         float at = x + 9.0F + (WIDE - 18.0F) * t;
-         g.setColor(FIELD);
-         g.fill(Ui.round(x, y - 2.5F, WIDE, 5.0F, 2.5F));
-         g.setColor(BLUE);
-         g.fill(Ui.round(x, y - 2.5F, at - x, 5.0F, 2.5F));
-         g.setColor(new Color(0, 0, 0, 70));
-         g.fill(new Ellipse2D.Float(at - 9.5F, y - 8.0F, 19.0F, 19.0F));
-         g.setColor(Color.WHITE);
-         float r = on ? 9.5F : 8.5F;
-         g.fill(new Ellipse2D.Float(at - r, y - r, r * 2.0F, r * 2.0F));
-      });
-      p.hit("slide " + name, x, y - 12.0F, WIDE, 24.0F, null, (fx, fy, down) -> {
-         if (down) {
-            this.keep();
-         }
-
-         then.accept(least + (most - least) * Math.max(0.0, Math.min(1.0, (fx * WIDE - 9.0F) / (WIDE - 18.0F))));
-         this.wear();
-         this.panel.dirty = true;
-         this.dock.dirty |= this.stringing;
-      });
-      p.y += 41.0F;
-   }
-
-   private void toggle(Page p, String name, String hint, boolean on, Runnable then) {
-      float y = p.y;
-      p.text(bold(13.0F), TEXT, name, 2.0F * IN, y + (hint == null ? 18.0F : 13.0F));
-      if (hint != null) {
-         p.text(plain(11.5F), FAINT, hint, 2.0F * IN, y + 28.0F);
-      }
-
-      p.op(g -> {
-         float x = SIDE - 2.0F * IN - 42.0F;
-         float top = y + (hint == null ? 1.0F : 4.0F);
-         g.setColor(on ? new Color(48, 209, 88) : new Color(255, 255, 255, 46));
-         g.fill(Ui.round(x, top, 42.0F, 25.0F, 12.5F));
-         g.setColor(Color.WHITE);
-         g.fill(new Ellipse2D.Float(x + (on ? 19.0F : 2.0F), top + 2.0F, 21.0F, 21.0F));
-      });
-      p.hit("toggle " + name, 2.0F * IN, y, WIDE, hint == null ? 27.0F : 34.0F, () -> {
-         this.keep();
-         then.run();
-         this.changed();
-      }, null);
-      p.y += hint == null ? 27.0F : 34.0F;
-   }
-
    // ---- colors
-
-   /** The color that is being mixed, or null: only one at a time. */
-   private String mixing;
-   private float[] mixed = {0, 0, 0};
 
    private void swatch(Page p, String id, float x, float y, float d, int color, boolean on, Runnable then) {
       boolean hot = this.hot(id);
@@ -1280,9 +995,6 @@ public final class Decorator {
       });
       p.hit(id, x, y, d, d, then, null);
    }
-
-   private static final Color[] WHEEL = {new Color(0xFF453A), new Color(0xFFD60A), new Color(0x30D158), new Color(0x64D2FF), new Color(0x5E5CE6), new Color(0xFF375F), new Color(0xFF453A)};
-   private static final float[] SEVENTHS = {0, 1 / 6F, 2 / 6F, 3 / 6F, 4 / 6F, 5 / 6F, 1};
 
    private void wheel(Page p, String id, float x, float y, float d, boolean on, Runnable then) {
       p.op(g -> {
@@ -1306,12 +1018,6 @@ public final class Decorator {
       p.hit(id, x, y, d, d, then, null);
    }
 
-   private void open(String id, int color) {
-      this.mixing = id.equals(this.mixing) ? null : id;
-      Color.RGBtoHSB(color >> 16 & 255, color >> 8 & 255, color & 255, this.mixed);
-      this.panel.dirty = true;
-   }
-
    private void colors(Page p, String name, int now, IntConsumer then) {
       this.label(p, name, null);
       float d = (WIDE + 5.0F) / 11.0F - 1.0F;
@@ -1333,65 +1039,6 @@ public final class Decorator {
 
       p.y += d;
       this.mixer(p, name, now, then);
-   }
-
-   private void mixer(Page p, String name, int now, IntConsumer then) {
-      if (!name.equals(this.mixing)) {
-         return;
-      }
-
-      p.y += 12.0F;
-      float x = 2.0F * IN;
-      float y = p.y;
-      float high = 104.0F;
-      float hue = this.mixed[0];
-      float sat = this.mixed[1];
-      float bright = this.mixed[2];
-      p.op(g -> {
-         Shape s = Ui.round(x, y, WIDE, high, 10.0F);
-         g.setColor(Color.getHSBColor(hue, 1.0F, 1.0F));
-         g.fill(s);
-         g.setPaint(new GradientPaint(x, 0, Color.WHITE, x + WIDE, 0, new Color(255, 255, 255, 0)));
-         g.fill(s);
-         g.setPaint(new GradientPaint(0, y, new Color(0, 0, 0, 0), 0, y + high, Color.BLACK));
-         g.fill(s);
-         g.setPaint(new LinearGradientPaint(x, 0, x + WIDE, 0, SEVENTHS, new Color[]{Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED}));
-         g.fill(Ui.round(x, y + high + 10.0F, WIDE, 14.0F, 7.0F));
-         knob(g, x + 8.0F + (WIDE - 16.0F) * sat, y + 8.0F + (high - 16.0F) * (1.0F - bright), 7.0F, new Color(now));
-         knob(g, x + 7.0F + (WIDE - 14.0F) * hue, y + high + 17.0F, 8.0F, Color.getHSBColor(hue, 1.0F, 1.0F));
-      });
-      Drag done = (fx, fy, down) -> {
-         then.accept(Color.HSBtoRGB(this.mixed[0], this.mixed[1], this.mixed[2]) & 0xFFFFFF);
-         this.wear();
-         this.all();
-      };
-      p.hit("mix " + name, x, y, WIDE, high, null, (fx, fy, down) -> {
-         if (down) {
-            this.keep();
-         }
-
-         this.mixed[1] = Math.max(0.0F, Math.min(1.0F, (fx * WIDE - 8.0F) / (WIDE - 16.0F)));
-         this.mixed[2] = 1.0F - Math.max(0.0F, Math.min(1.0F, (fy * high - 8.0F) / (high - 16.0F)));
-         done.at(fx, fy, down);
-      });
-      p.hit("hue " + name, x, y + high + 5.0F, WIDE, 24.0F, null, (fx, fy, down) -> {
-         if (down) {
-            this.keep();
-         }
-
-         this.mixed[0] = Math.max(0.0F, Math.min(0.999F, (fx * WIDE - 7.0F) / (WIDE - 14.0F)));
-         done.at(fx, fy, down);
-      });
-      p.y += high + 24.0F;
-   }
-
-   private static void knob(Graphics2D g, float x, float y, float r, Color c) {
-      g.setColor(new Color(0, 0, 0, 80));
-      g.fill(new Ellipse2D.Float(x - r - 1.0F, y - r, r * 2.0F + 2.0F, r * 2.0F + 2.0F));
-      g.setColor(Color.WHITE);
-      g.fill(new Ellipse2D.Float(x - r, y - r, r * 2.0F, r * 2.0F));
-      g.setColor(c);
-      g.fill(new Ellipse2D.Float(x - r + 2.0F, y - r + 2.0F, r * 2.0F - 4.0F, r * 2.0F - 4.0F));
    }
 
    /** Round wells for several colors in a row; the one that is open has its mixer below. */
@@ -1468,16 +1115,9 @@ public final class Decorator {
 
    // ------------------------------------------------------------ the panel on the right
 
-   private final Map<String, Float> scrolls = new java.util.HashMap<>();
-   private float longest;
-   private float slide;
-
-   private String place() {
+   @Override
+   protected String place() {
       return this.stringing ? this.bead >= 0 ? "bead" : "tray " + this.tray : this.tab;
-   }
-
-   private float scrolled() {
-      return this.scrolls.getOrDefault(this.place(), 0.0F);
    }
 
    private void show(String tab) {
@@ -1641,12 +1281,14 @@ public final class Decorator {
          int color = l.color;
          int corner = l.corner;
          float solid = l.solid;
-         p.op(g -> back(g, x + one * 0.5F, y + 44.0F, 66.0F, phone, kind, color, corner, solid, null, null));
+         float pop = this.folds.pop("style " + kind);
+         p.op(g -> back(g, x + one * 0.5F, y + 44.0F, 66.0F * pop, phone, kind, color, corner, solid, null, null));
          p.center(bold(12.5F), on ? TEXT : SOFT, names[i], x + one * 0.5F, y + 97.0F);
          p.hit("style " + kind, x, y, one, 108.0F, () -> {
             if (this.look.style != kind) {
                this.keep();
                this.look.style = kind;
+               this.folds.pick("style " + kind);
                this.changed();
             }
          }, null);
@@ -1666,6 +1308,7 @@ public final class Decorator {
                this.colors(p, "Corner color", l.corner, c -> this.look.corner = c);
             }
          });
+         this.card(p, () -> this.patterns(p));
       }
 
       this.card(p, () -> {
@@ -1683,6 +1326,72 @@ public final class Decorator {
 
          p.y += d;
       });
+   }
+
+   /** What is printed on the case. */
+   private void patterns(Page p) {
+      Look l = this.look;
+      this.label(p, "Pattern", l.pattern.isEmpty() ? "No pattern" : Patterns.NAMES.get(l.pattern));
+      List<String> ids = new ArrayList<>(Patterns.NAMES.keySet());
+      ids.add(0, "");
+      int row = 6;
+      float gap = 6.0F;
+      float one = (WIDE - gap * (row - 1)) / row;
+      float high = 46.0F;
+      for (int i = 0; i < ids.size(); i++) {
+         String id = ids.get(i);
+         float x = 2.0F * IN + (one + gap) * (i % row);
+         float y = p.y + (high + gap) * (i / row);
+         boolean on = id.equals(l.pattern);
+         boolean hot = this.hot("pattern " + id);
+         float pop = this.folds.pop("pattern " + id);
+         int color = mixed(OssConfig.swatch(l.phone), l.color, Math.max(0.25F, l.solid)).getRGB();
+         int ink = l.ink;
+         p.op(g -> {
+            java.awt.geom.AffineTransform was = g.getTransform();
+            Shape clip = g.getClip();
+            g.translate(x + one * 0.5F, y + high * 0.5F);
+            g.scale(pop, pop);
+            g.translate(-one * 0.5F, -high * 0.5F);
+            Shape tile = Ui.round(0.0F, 0.0F, one, high, 10.0F);
+            g.setColor(new Color(color));
+            g.fill(tile);
+            if (id.isEmpty()) {
+               Icons.BLOCK.draw(g, one * 0.5F, high * 0.5F, 17.0F, Art.dark(color) ? new Color(255, 255, 255, 170) : new Color(0, 0, 0, 130));
+            } else {
+               g.clip(tile);
+               Graphics2D print = (Graphics2D)g.create();
+               // The fade is seen whole, of the others a piece.
+               print.scale(one / Art.WIDE * (id.equals("fade") ? 1.0 : 1.5), id.equals("fade") ? high / Art.HIGH : one / Art.WIDE * 1.5);
+               Patterns.draw(print, id, ink);
+               print.dispose();
+               g.setClip(null);
+            }
+
+            g.setTransform(was);
+            g.setClip(clip);
+            g.setColor(on ? BLUE : new Color(255, 255, 255, hot ? 110 : 36));
+            g.setStroke(new BasicStroke(on ? 2.4F : 1.0F));
+            g.draw(Ui.round(x - (on ? 1.6F : 0.0F), y - (on ? 1.6F : 0.0F), one + (on ? 3.2F : 0.0F), high + (on ? 3.2F : 0.0F), 11.0F));
+         });
+         p.hit("pattern " + id, x, y, one, high, () -> {
+            if (!id.equals(this.look.pattern)) {
+               this.keep();
+               this.look.pattern = id;
+               this.folds.pick("pattern " + id);
+               this.changed();
+               if (!this.stage.showsBack()) {
+                  this.stage.face(Math.PI);
+               }
+            }
+         }, null);
+      }
+
+      p.y += (high + gap) * ((ids.size() + row - 1) / row) - gap;
+      if (!l.pattern.isEmpty()) {
+         p.y += 14.0F;
+         this.colors(p, "Pattern color", l.ink, c -> this.look.ink = c);
+      }
    }
 
    /** The back of a phone, flat; the sheets of its stickers may be there or not. */
@@ -1996,9 +1705,8 @@ public final class Decorator {
                this.look.cols[i] = c;
             }
          });
-         p.y += 10.0F;
-         this.sizes(p);
       });
+      this.fold(p, "strap", "Fine-tune", () -> this.card(p, () -> this.sizes(p)));
       this.card(p, () -> {
          this.label(p, "Wear it", null);
          this.choice(p, "wear", new String[]{"Hanging", "On the wrist"}, l.worn ? 1 : 0, i -> {
@@ -2070,8 +1778,19 @@ public final class Decorator {
       }
    };
 
-   /** Painting thread only. */
-   private static BufferedImage thumb(String text) {
+   /** The looks that come with the phone, by their names; as {@link Look#write} has them. */
+   public static Map<String, String> ready() {
+      Map<String, String> all = new LinkedHashMap<>();
+      READY.forEach((name, l) -> all.put(name, l.write()));
+      return all;
+   }
+
+   /** What a look looks like from behind, 170 by 300. Any thread. */
+   public static BufferedImage picture(String text) {
+      return thumb(text);
+   }
+
+   private static synchronized BufferedImage thumb(String text) {
       BufferedImage t = THUMBS.get(text);
       Look l = t != null ? null : Look.read(text);
       if (t != null || l == null) {
@@ -2625,17 +2344,4 @@ public final class Decorator {
       return this.look;
    }
 
-   /** The middle of something that can be pressed, or null. */
-   float[] find(String id) {
-      this.layout();
-      for (Map.Entry<Pane, Page> e : this.pages.entrySet()) {
-         for (Hit k : e.getValue().hits) {
-            if (k.id.equals(id)) {
-               return new float[]{e.getKey().x + k.x + k.w * 0.5F, e.getKey().y + k.y + k.h * 0.5F};
-            }
-         }
-      }
-
-      return null;
-   }
 }

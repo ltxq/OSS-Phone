@@ -448,7 +448,7 @@ public final class Spotify {
          return null;
       }
 
-      try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6L)).build()) {
+      try (dev.ossphone.web.Once http = new dev.ossphone.web.Once(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6L)))) {
          HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(8L)).build(), HttpResponse.BodyHandlers.ofByteArray());
          return r.statusCode() == 200 ? r.body() : null;
       }

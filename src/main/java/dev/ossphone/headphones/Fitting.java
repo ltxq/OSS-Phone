@@ -1,11 +1,10 @@
 package dev.ossphone.headphones;
 
 import dev.ossphone.os.Lang;
-import dev.ossphone.cases.Art;
 import dev.ossphone.cases.Pane;
+import dev.ossphone.cases.ToolWindow;
 import dev.ossphone.music.NowPlaying;
 import dev.ossphone.os.Icons;
-import dev.ossphone.os.PhoneOS;
 import dev.ossphone.os.Ui;
 import dev.ossphone.render.FitCam;
 import dev.ossphone.render.HeadRender;
@@ -13,39 +12,20 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.GradientPaint;
-import java.awt.Graphics2D;
-import java.awt.LinearGradientPaint;
-import java.awt.Shape;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleFunction;
 import java.util.function.IntConsumer;
 import org.joml.Vector3f;
 
 /** The window in which headphones are chosen, fitted and coloured, and where the phone goes. The player is seen beside it. */
-public final class Fitting {
+public final class Fitting extends ToolWindow {
    public static final String[] NAMES = {"None", "In-ear", "Clip-on", "Wireless"};
-   private static final float SIDE = 308.0F;
-   private static final float IN = 14.0F;
-   private static final float WIDE = SIDE - 4.0F * IN;
-   private static final Color GLASS = new Color(24, 25, 31, 244);
-   private static final Color LINE = new Color(255, 255, 255, 20);
-   private static final Color CARD = new Color(255, 255, 255, 15);
-   private static final Color FIELD = new Color(255, 255, 255, 24);
-   private static final Color HOVER = new Color(255, 255, 255, 22);
-   private static final Color TEXT = new Color(245, 246, 250);
-   private static final Color SOFT = new Color(235, 236, 245, 158);
    private static final Color FAINT = new Color(235, 236, 245, 110);
-   private static final Color BLUE = new Color(10, 132, 255);
    private static final int[] SWATCH = {0xF4F5F7, 0x17191E, 0xE0564E, 0xFF9F43, 0xFFD23F, 0x53C98A, 0x3AA0FF, 0x7A6CF0, 0xFF8FB8};
    /** Earphone, its ring, the cord, the other parts. */
    private static final int[][] SETS = {{0xF4F5F7, 0xC9CED6, 0xF4F5F7, 0xF4F5F7}, {0x17191E, 0x4A4F5A, 0x17191E, 0x2A2E36}, {0xE0564E, 0x17191E, 0x17191E, 0xE0564E}, {0x3AA0FF, 0xF4F5F7, 0xF4F5F7, 0x3AA0FF}, {0xFF8FB8, 0xF4F5F7, 0xFFD0E0, 0xFF8FB8},
@@ -55,95 +35,45 @@ public final class Fitting {
    private static final String[] SPOTS = {"Front", "Back", "Right side", "Left side", "Right arm", "Left arm"};
 
    private final HeadLook look = Headphones.look();
-   private final Pane panel = new Pane();
-   private final Pane corner = new Pane();
-   private final List<Pane> panes = List.of(this.panel, this.corner);
-   private final Map<Pane, Page> pages = new IdentityHashMap<>();
-   private volatile boolean open = true;
-   private boolean closed;
-   private String tab = "fit";
+   private String tab = "colors";
    private boolean left;
    private boolean changed;
-   private float w = 1100.0F;
-   private float h = 640.0F;
-   private float scale = 1.0F;
+   private final java.util.ArrayDeque<String> undo = new java.util.ArrayDeque<>();
+   private final java.util.ArrayDeque<String> redo = new java.util.ArrayDeque<>();
+   /** As it was when the mouse went down, or the first of some keys. */
+   private String before = "";
+   private long keyAt;
    private NowPlaying.State trying;
    private NowPlaying.Song told;
 
    public Fitting() {
+      super("headphone", FAINT);
       Headphones.fitting(true);
       FitCam.start();
-      Thread t = new Thread(this::paint, "OSS Phone headphone window");
-      t.setDaemon(true);
-      t.setPriority(Thread.NORM_PRIORITY - 1);
-      t.start();
+      this.start();
       this.view();
    }
 
-   private void paint() {
-      while (this.open) {
-         boolean any = false;
-         for (Pane p : this.panes) {
-            try {
-               any |= p.paint();
-            } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
-               dev.ossphone.comms.Comms.LOGGER.error("OSS Phone: could not paint the headphone window", e);
-            }
-         }
-
-         if (!any) {
-            synchronized (this.panes) {
-               try {
-                  this.panes.wait(200L);
-               } catch (InterruptedException e) {
-                  return;
-               }
-            }
-         }
+   @Override
+   protected void lay(Pane p, Page page) {
+      if (p == this.panel) {
+         this.panel(page);
+      } else {
+         this.corner(page);
       }
    }
 
-   public List<Pane> panes() {
-      return this.panes;
+   @Override
+   protected String place() {
+      return this.tab;
    }
 
-   public boolean closed() {
-      return this.closed;
-   }
-
+   @Override
    public void close() {
-      this.open = false;
+      super.close();
       FitCam.stop();
       Headphones.fitting(false);
       Headphones.save();
-   }
-
-   public void size(int pixelsWide, int pixelsHigh) {
-      float s = dev.ossphone.cases.Decorator.scaleFor(pixelsWide, pixelsHigh);
-      float nw = pixelsWide / s;
-      float nh = pixelsHigh / s;
-      if (s != this.scale || nw != this.w || nh != this.h) {
-         this.scale = s;
-         this.w = nw;
-         this.h = nh;
-         this.all();
-      }
-   }
-
-   public float scale() {
-      return this.scale;
-   }
-
-   public float width() {
-      return this.w;
-   }
-
-   public float height() {
-      return this.h;
-   }
-
-   private void all() {
-      this.panes.forEach(p -> p.dirty = true);
    }
 
    /** Once for every picture. */
@@ -155,38 +85,55 @@ public final class Fitting {
          this.panel.dirty = true;
       }
 
+      this.glide(dt);
+
       this.layout();
-   }
-
-   private void layout() {
-      boolean any = false;
-      for (Pane p : this.panes) {
-         if (p.dirty) {
-            p.dirty = false;
-            Page page = new Page(p);
-            if (p == this.panel) {
-               this.panel(page);
-            } else {
-               this.corner(page);
-            }
-
-            this.pages.put(p, page);
-            p.put(page.ops, this.scale);
-            any = true;
-         }
-      }
-
-      if (any) {
-         synchronized (this.panes) {
-            this.panes.notifyAll();
-         }
-      }
    }
 
    /** Something is different now. */
    private void change() {
       this.changed = true;
       this.panel.dirty = true;
+   }
+
+   // ------------------------------------------------------------ undo
+
+   private static final int UNDOS = 60;
+
+   /** Something was done since {@link #before}: one step back leads there. */
+   private void keep() {
+      if (!this.before.isEmpty() && !this.before.equals(this.look.write())) {
+         this.undo.addLast(this.before);
+         if (this.undo.size() > UNDOS) {
+            this.undo.removeFirst();
+         }
+
+         this.redo.clear();
+         this.corner.dirty = true;
+      }
+
+      this.before = "";
+   }
+
+   public void undo(boolean again) {
+      if (this.down && this.held != null && this.held.drag() != null || !this.grip.isEmpty()) {
+         return;
+      }
+
+      this.keyAt = 0L;
+      String to = (again ? this.redo : this.undo).pollLast();
+      if (to == null) {
+         return;
+      }
+
+      (again ? this.undo : this.redo).addLast(this.look.write());
+      this.look.take(HeadLook.read(to));
+      this.before = "";
+      this.mixing = null;
+      Headphones.settle();
+      this.view();
+      this.change();
+      this.all();
    }
 
    // ------------------------------------------------------------ where one looks from
@@ -211,8 +158,11 @@ public final class Fitting {
       }
    }
 
+   private static final List<String> TABS = List.of("colors", "fit", "phone", "music");
+
    private void show(String tab) {
       if (!this.tab.equals(tab)) {
+         this.slide = Math.signum(TABS.indexOf(tab) - TABS.indexOf(this.tab)) * 26.0F;
          this.tab = tab;
          this.mixing = null;
          if (!tab.equals("music")) {
@@ -229,96 +179,12 @@ public final class Fitting {
 
    // ------------------------------------------------------------ what can be pressed
 
-   private interface Drag {
-      void at(float x, float y);
-   }
-
-   private record Hit(String id, float x, float y, float w, float h, Runnable click, Drag drag) {
-      boolean has(float px, float py) {
-         return px >= this.x && py >= this.y && px < this.x + this.w && py < this.y + this.h;
-      }
-   }
-
-   private static final class Page {
-      final Pane pane;
-      final List<Consumer<Graphics2D>> ops = new ArrayList<>();
-      final List<Hit> hits = new ArrayList<>();
-      float y;
-      float top = -1.0E6F;
-      float bottom = 1.0E6F;
-
-      Page(Pane pane) {
-         this.pane = pane;
-      }
-
-      void op(Consumer<Graphics2D> op) {
-         this.ops.add(op);
-      }
-
-      void hit(String id, float x, float y, float w, float h, Runnable click, Drag drag) {
-         float a = Math.max(y, this.top);
-         float b = Math.min(y + h, this.bottom);
-         if (b > a) {
-            this.hits.add(new Hit(id, x, drag != null ? y : a, w, drag != null ? h : b - a, click, drag));
-         }
-      }
-
-      void fill(float x, float y, float w, float h, float r, Color c) {
-         this.op(g -> {
-            g.setColor(c);
-            g.fill(Ui.round(x, y, w, h, r));
-         });
-      }
-
-      void ring(float x, float y, float w, float h, float r, float wide, Color c) {
-         this.op(g -> {
-            g.setColor(c);
-            g.setStroke(new BasicStroke(wide));
-            g.draw(Ui.round(x, y, w, h, r));
-         });
-      }
-
-      void text(Font f, Color c, String s, float x, float y) {
-         this.op(g -> Ui.text(g, f, c, s, x, y));
-      }
-
-      void center(Font f, Color c, String s, float x, float y) {
-         this.op(g -> Ui.center(g, f, c, s, x, y));
-      }
-
-      void right(Font f, Color c, String s, float x, float y) {
-         this.op(g -> Ui.right(g, f, c, s, x, y));
-      }
-   }
-
-   private String hot = "";
-   private Hit held;
-   private Pane heldPane;
-   private boolean down;
    private float lastX;
    private float lastY;
    /** What of the player is dragged: an ear's, the phone, or the view. */
    private String grip = "";
    private float gripUp;
    private float gripFront;
-
-   private boolean hot(String id) {
-      return this.hot.equals(id) && (this.held == null || this.held.id.equals(id));
-   }
-
-   private Hit hitAt(Pane p, float x, float y) {
-      Page q = this.pages.get(p);
-      Hit out = null;
-      if (q != null) {
-         for (Hit k : q.hits) {
-            if (k.has(x - p.x, y - p.y)) {
-               out = k;
-            }
-         }
-      }
-
-      return out;
-   }
 
    private boolean onPanel(float x, float y) {
       Pane p = this.panel;
@@ -332,6 +198,8 @@ public final class Fitting {
    public void press(float x, float y) {
       this.mouse(x, y);
       this.down = true;
+      this.keyAt = 0L;
+      this.before = this.look.write();
       this.lastX = x;
       this.lastY = y;
       for (Pane p : this.panes) {
@@ -340,8 +208,8 @@ public final class Fitting {
             this.held = k;
             this.heldPane = p;
             p.dirty = true;
-            if (k.drag != null) {
-               k.drag.at((x - p.x - k.x) / k.w, (y - p.y - k.y) / k.h);
+            if (k.drag() != null) {
+               k.pull(p, x, y, true);
             }
 
             return;
@@ -376,8 +244,8 @@ public final class Fitting {
    public void mouse(float x, float y) {
       boolean moved = x != this.lastX || y != this.lastY;
       if (this.down) {
-         if (moved && this.held != null && this.held.drag != null) {
-            this.held.drag.at((x - this.heldPane.x - this.held.x) / this.held.w, (y - this.heldPane.y - this.held.y) / this.held.h);
+         if (moved && this.held != null && this.held.drag() != null) {
+            this.held.pull(this.heldPane, x, y, false);
          } else if (moved && this.grip.equals("view")) {
             FitCam.drag(x - this.lastX, y - this.lastY);
          } else if (moved && this.grip.equals("ear")) {
@@ -396,7 +264,7 @@ public final class Fitting {
          String now = "";
          for (Pane p : this.panes) {
             Hit k = this.hitAt(p, x, y);
-            now = k == null ? now : k.id;
+            now = k == null ? now : k.id();
          }
 
          if (!now.equals(this.hot)) {
@@ -416,10 +284,11 @@ public final class Fitting {
       this.held = null;
       this.grip = "";
       this.all();
-      if (k != null && k.click != null && k.has(x - p.x, y - p.y)) {
-         k.click.run();
+      if (k != null && k.click() != null && k.has(x - p.x, y - p.y)) {
+         k.click().run();
       }
 
+      this.keep();
       if (this.changed) {
          this.changed = false;
          Headphones.save();
@@ -428,6 +297,7 @@ public final class Fitting {
 
    public void wheel(float x, float y, double by) {
       if (this.onPanel(x, y)) {
+         this.folds.stay();
          this.scrolls.put(this.tab, Math.max(0.0F, Math.min(this.longest, this.scrolls.getOrDefault(this.tab, 0.0F) - (float)by * 34.0F)));
          this.panel.dirty = true;
       } else {
@@ -438,12 +308,19 @@ public final class Fitting {
    /** Arrow keys move the ear that is being fitted. */
    public void key(int up, int ahead) {
       if (this.tab.equals("fit") && this.look.worn()) {
+         // Keys one after the other are one step.
+         long now = System.nanoTime();
+         String was = now - this.keyAt > 900_000_000L ? this.look.write() : "";
+         this.keyAt = now;
          HeadLook.Ear e = this.look.set().ear(this.left);
          if (up != 0) {
             this.set("up", e.up + up * 0.25F);
          } else {
             this.set("front", e.front + (this.left ? -ahead : ahead) * 0.25F);
          }
+
+         this.before = was;
+         this.keep();
       }
    }
 
@@ -493,6 +370,7 @@ public final class Fitting {
    }
 
    private void wear(String kind) {
+      this.folds.pick("kind " + kind);
       this.look.kind = kind;
       Headphones.settle();
       this.view();
@@ -500,16 +378,6 @@ public final class Fitting {
    }
 
    // ------------------------------------------------------------ the pieces of the panel
-
-   private static Font plain(float s) {
-      return PhoneOS.FONTS.system().thai(s);
-   }
-
-   private static Font bold(float s) {
-      return PhoneOS.FONTS.system().thaiBold(s);
-   }
-
-   private static final Graphics2D RULER = Art.graphics(new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB));
 
    private void button(Page p, String id, String label, float x, float y, float w, float h, Color back, Runnable then) {
       p.fill(x, y, w, h, h * 0.36F, back);
@@ -521,18 +389,47 @@ public final class Fitting {
       p.hit(id, x, y, w, h, then, null);
    }
 
-   private void card(Page p, Runnable inside) {
-      float from = p.y;
-      int at = p.ops.size();
-      p.y += 12.0F;
-      inside.run();
-      p.y += 12.0F;
-      float to = p.y;
-      p.ops.add(at, g -> {
-         g.setColor(CARD);
-         g.fill(Ui.round(IN, from, SIDE - 2.0F * IN, to - from, 16.0F));
-      });
-      p.y += 10.0F;
+   /** What the kinds look like, in the colors they have now. */
+   private void kinds(Page p) {
+      float gap = 6.0F;
+      float one = (SIDE - 2.0F * IN - gap * 3.0F) / 4.0F;
+      for (int i = 0; i < HeadLook.KINDS.length; i++) {
+         String kind = HeadLook.KINDS[i];
+         float x = IN + (one + gap) * i;
+         float y = p.y;
+         boolean on = kind.equals(this.look.kind);
+         p.fill(x, y, one, 84.0F, 15.0F, on ? new Color(10, 132, 255, 52) : this.hot("kind" + i) ? new Color(255, 255, 255, 30) : CARD);
+         if (on) {
+            p.ring(x + 1.0F, y + 1.0F, one - 2.0F, 82.0F, 14.0F, 2.0F, BLUE);
+         }
+
+         HeadLook.Set s = kind.equals(HeadLook.CLIP) ? this.look.clip : kind.equals(HeadLook.OVER) ? this.look.over : this.look.in;
+         this.picture(p, kind, x + one * 0.5F, y + 35.0F, 54.0F * this.folds.pop("kind " + kind), s.right.bud, s.right.tip, s.cord, s.part, s.mark);
+         p.center(bold(11.5F), on ? TEXT : SOFT, NAMES[i], x + one * 0.5F, y + 74.0F);
+         p.hit("kind" + i, x, y, one, 84.0F, () -> this.wear(kind), null);
+      }
+
+      p.y += 84.0F;
+   }
+
+   private void picture(Page p, String kind, float x, float y, float size, int bud, int tip, int cord, int part, boolean mark) {
+      boolean plug = this.look.plug;
+      p.op(g -> HeadPictures.draw(g, kind, x, y, size, bud, tip, cord, part, plug, mark));
+   }
+
+   @Override
+   protected void act(Runnable then) {
+      then.run();
+      this.change();
+   }
+
+   @Override
+   protected void pull(Runnable then, boolean first) {
+      this.act(then);
+   }
+
+   private void slider(Page p, String name, double least, double most, double step, double now, DoubleFunction<String> shown, DoubleConsumer then) {
+      this.slider(p, name, (now - least) / (most - least), shown.apply(now), t -> then.accept(Math.max(least, Math.min(most, Math.round((least + (most - least) * t) / step) * step))));
    }
 
    private void choice(Page p, String id, String[] names, int now, float x, float all, IntConsumer then) {
@@ -554,55 +451,6 @@ public final class Fitting {
       p.y += 34.0F;
    }
 
-   private void slider(Page p, String name, double least, double most, double step, double now, DoubleFunction<String> shown, DoubleConsumer then) {
-      p.text(bold(12.5F), SOFT, name, 2.0F * IN, p.y + 12.0F);
-      p.right(bold(12.5F), TEXT, shown.apply(now), SIDE - 2.0F * IN, p.y + 12.0F);
-      float x = 2.0F * IN;
-      float y = p.y + 29.0F;
-      float t = (float)Math.max(0.0, Math.min(1.0, (now - least) / (most - least)));
-      boolean on = this.hot("slide " + name) || this.held != null && this.held.id.equals("slide " + name);
-      p.op(g -> {
-         float at = x + 9.0F + (WIDE - 18.0F) * t;
-         g.setColor(FIELD);
-         g.fill(Ui.round(x, y - 2.5F, WIDE, 5.0F, 2.5F));
-         g.setColor(BLUE);
-         g.fill(Ui.round(x, y - 2.5F, at - x, 5.0F, 2.5F));
-         g.setColor(new Color(0, 0, 0, 70));
-         g.fill(new Ellipse2D.Float(at - 9.5F, y - 8.0F, 19.0F, 19.0F));
-         g.setColor(Color.WHITE);
-         float r = on ? 9.5F : 8.5F;
-         g.fill(new Ellipse2D.Float(at - r, y - r, r * 2.0F, r * 2.0F));
-      });
-      p.hit("slide " + name, x, y - 12.0F, WIDE, 24.0F, null, (fx, fy) -> {
-         double v = least + (most - least) * Math.max(0.0, Math.min(1.0, (fx * WIDE - 9.0F) / (WIDE - 18.0F)));
-         then.accept(Math.max(least, Math.min(most, Math.round(v / step) * step)));
-         this.change();
-      });
-      p.y += 41.0F;
-   }
-
-   private void toggle(Page p, String name, String hint, boolean on, Runnable then) {
-      float y = p.y;
-      p.text(bold(13.0F), TEXT, name, 2.0F * IN, y + (hint == null ? 18.0F : 13.0F));
-      if (hint != null) {
-         p.text(plain(11.5F), FAINT, hint, 2.0F * IN, y + 28.0F);
-      }
-
-      p.op(g -> {
-         float x = SIDE - 2.0F * IN - 42.0F;
-         float top = y + (hint == null ? 1.0F : 4.0F);
-         g.setColor(on ? new Color(48, 209, 88) : new Color(255, 255, 255, 46));
-         g.fill(Ui.round(x, top, 42.0F, 25.0F, 12.5F));
-         g.setColor(Color.WHITE);
-         g.fill(new Ellipse2D.Float(x + (on ? 19.0F : 2.0F), top + 2.0F, 21.0F, 21.0F));
-      });
-      p.hit("toggle " + name, 2.0F * IN, y, WIDE, hint == null ? 27.0F : 34.0F, () -> {
-         then.run();
-         this.change();
-      }, null);
-      p.y += hint == null ? 27.0F : 34.0F;
-   }
-
    private void note(Page p, String s) {
       Font f = plain(12.5F);
       for (String line : Ui.lines(RULER, f, s, WIDE + 8.0F)) {
@@ -614,9 +462,6 @@ public final class Fitting {
    }
 
    // ---- colors
-
-   private String mixing;
-   private final float[] mixed = new float[3];
 
    private void colors(Page p, String name, int now, IntConsumer then) {
       p.text(bold(12.5F), SOFT, name, 2.0F * IN, p.y + 12.0F);
@@ -667,9 +512,7 @@ public final class Fitting {
          });
          p.hit("color " + name + i, x, y, d, d, () -> {
             if (wheel) {
-               this.mixing = name.equals(this.mixing) ? null : name;
-               Color.RGBtoHSB(now >> 16 & 255, now >> 8 & 255, now & 255, this.mixed);
-               this.panel.dirty = true;
+               this.open(name, now);
             } else {
                Color.RGBtoHSB(c >> 16 & 255, c >> 8 & 255, c & 255, this.mixed);
                then.accept(c);
@@ -679,62 +522,10 @@ public final class Fitting {
       }
 
       p.y += d;
-      if (name.equals(this.mixing)) {
-         this.mixer(p, name, now, then);
-      }
-   }
-
-   private void mixer(Page p, String name, int now, IntConsumer then) {
-      p.y += 12.0F;
-      float x = 2.0F * IN;
-      float y = p.y;
-      float high = 100.0F;
-      float hue = this.mixed[0];
-      float sat = this.mixed[1];
-      float bright = this.mixed[2];
-      p.op(g -> {
-         Shape s = Ui.round(x, y, WIDE, high, 10.0F);
-         g.setColor(Color.getHSBColor(hue, 1.0F, 1.0F));
-         g.fill(s);
-         g.setPaint(new GradientPaint(x, 0, Color.WHITE, x + WIDE, 0, new Color(255, 255, 255, 0)));
-         g.fill(s);
-         g.setPaint(new GradientPaint(0, y, new Color(0, 0, 0, 0), 0, y + high, Color.BLACK));
-         g.fill(s);
-         g.setPaint(new LinearGradientPaint(x, 0, x + WIDE, 0, new float[]{0, 1 / 6F, 2 / 6F, 3 / 6F, 4 / 6F, 5 / 6F, 1},
-            new Color[]{Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED}));
-         g.fill(Ui.round(x, y + high + 10.0F, WIDE, 14.0F, 7.0F));
-         knob(g, x + 8.0F + (WIDE - 16.0F) * sat, y + 8.0F + (high - 16.0F) * (1.0F - bright), new Color(now));
-         knob(g, x + 7.0F + (WIDE - 14.0F) * hue, y + high + 17.0F, Color.getHSBColor(hue, 1.0F, 1.0F));
-      });
-      Runnable done = () -> {
-         then.accept(Color.HSBtoRGB(this.mixed[0], this.mixed[1], this.mixed[2]) & 0xFFFFFF);
-         this.change();
-      };
-      p.hit("mix " + name, x, y, WIDE, high, null, (fx, fy) -> {
-         this.mixed[1] = Math.max(0.0F, Math.min(1.0F, (fx * WIDE - 8.0F) / (WIDE - 16.0F)));
-         this.mixed[2] = 1.0F - Math.max(0.0F, Math.min(1.0F, (fy * high - 8.0F) / (high - 16.0F)));
-         done.run();
-      });
-      p.hit("hue " + name, x, y + high + 5.0F, WIDE, 24.0F, null, (fx, fy) -> {
-         this.mixed[0] = Math.max(0.0F, Math.min(0.999F, (fx * WIDE - 7.0F) / (WIDE - 14.0F)));
-         done.run();
-      });
-      p.y += high + 24.0F;
-   }
-
-   private static void knob(Graphics2D g, float x, float y, Color c) {
-      g.setColor(new Color(0, 0, 0, 80));
-      g.fill(new Ellipse2D.Float(x - 9.0F, y - 8.0F, 18.0F, 18.0F));
-      g.setColor(Color.WHITE);
-      g.fill(new Ellipse2D.Float(x - 8.0F, y - 8.0F, 16.0F, 16.0F));
-      g.setColor(c);
-      g.fill(new Ellipse2D.Float(x - 6.0F, y - 6.0F, 12.0F, 12.0F));
+      this.mixer(p, name, now, 100.0F, 8.0F, then);
    }
 
    // ------------------------------------------------------------ the panel
-
-   private final Map<String, Float> scrolls = new HashMap<>();
-   private float longest;
 
    private static String num(double v) {
       return String.format(java.util.Locale.ROOT, "%.2f", v + 0.0);
@@ -753,11 +544,11 @@ public final class Fitting {
       p.fill(0.0F, 0.0F, SIDE, q.h, 24.0F, GLASS);
       p.ring(0.5F, 0.5F, SIDE - 1.0F, q.h - 1.0F, 23.5F, 1.0F, LINE);
       p.y = 14.0F;
-      this.choice(p, "kind", NAMES, List.of(HeadLook.KINDS).indexOf(this.look.kind), IN, SIDE - 2.0F * IN, i -> this.wear(HeadLook.KINDS[i]));
+      this.kinds(p);
       p.y += 10.0F;
       if (this.look.worn()) {
-         String[] ids = {"fit", "colors", "phone", "music"};
-         String[] names = {"Fit", "Colors", "Phone", "Music"};
+         String[] ids = TABS.toArray(new String[0]);
+         String[] names = {"Looks", "Fit", "Phone", "Music"};
          float one = (SIDE - 2.0F * IN) / ids.length;
          p.fill(IN, p.y, SIDE - 2.0F * IN, 36.0F, 12.0F, FIELD);
          for (int i = 0; i < ids.length; i++) {
@@ -780,7 +571,11 @@ public final class Fitting {
       float scroll = Math.min(this.scrolls.getOrDefault(this.tab, 0.0F), Math.max(0.0F, this.longest));
       p.top = head;
       p.bottom = foot;
-      p.op(g -> g.clip(new Rectangle2D.Float(0.0F, head, SIDE, foot - head)));
+      float side = this.slide;
+      p.op(g -> {
+         g.clip(new Rectangle2D.Float(0.0F, head, SIDE, foot - head));
+         g.translate(side, 0.0F);
+      });
       p.y = head - scroll;
       if (!this.look.worn()) {
          p.y += 6.0F;
@@ -806,6 +601,7 @@ public final class Fitting {
       float seen = foot - head;
       float most = this.longest;
       p.op(g -> {
+         g.translate(-side, 0.0F);
          g.setClip(null);
          if (most > 1.0F) {
             g.setColor(new Color(255, 255, 255, 60));
@@ -856,12 +652,6 @@ public final class Fitting {
       this.sides(p);
       this.note(p, this.look.over() ? "Drag a cup on the head, or use the arrow keys." : this.look.clip() ? "Drag the disc on the head, or use the arrow keys." : "Drag the earphone on the head, or use the arrow keys.");
       this.card(p, () -> {
-         this.ranged(p, "Up and down", "up", 0.05, e.up, Fitting::num, v -> this.set("up", (float)v));
-         this.ranged(p, "Back and front", "front", 0.05, e.front, Fitting::num, v -> this.set("front", (float)v));
-         this.ranged(p, "Out from the head", "out", 0.05, e.out, Fitting::num, v -> this.set("out", (float)v));
-         this.ranged(p, "Lean", "tilt", 1.0, e.tilt, v -> Math.round(v) + "°", v -> this.set("tilt", (float)v));
-      });
-      this.card(p, () -> {
          this.ranged(p, "Size", "size", 0.05, s.size, Fitting::percent, v -> {
             s.size = (float)v;
             float[] l = this.look.limits("up");
@@ -871,26 +661,11 @@ public final class Fitting {
          });
          if (this.look.over()) {
             this.ranged(p, "Headband", "band", 0.1, s.band, v -> v < 2.8 ? "Round" : v < 3.9 ? "Soft" : Lang.of("Close", "Close (tight)"), v -> s.band = (float)v);
-            this.ranged(p, "Headband height", "rise", 0.05, s.rise, Fitting::num, v -> s.rise = (float)v);
          } else {
             this.ranged(p, "Cord length", "length", 0.05, s.length, Fitting::percent, v -> s.length = (float)v);
-            this.slider(p, "Stiffness", 0.0, 1.0, 0.05, this.look.stiff, Fitting::percent, v -> this.look.stiff = (float)v);
          }
       });
-      if (!this.look.over()) {
-         this.note(p, "0% swings freely, 100% hardly moves.");
-      }
-
-      this.card(p, () -> this.toggle(p, "Solid head", this.look.solid ? "Nothing goes through the head" : "They can go into the head", this.look.solid, () -> {
-         this.look.solid = !this.look.solid;
-         if (this.look.solid) {
-            for (HeadLook.Set k : new HeadLook.Set[]{this.look.in, this.look.clip, this.look.over}) {
-               k.rise = Math.max(0.0F, k.rise);
-               k.left.out = Math.max(0.0F, k.left.out);
-               k.right.out = Math.max(0.0F, k.right.out);
-            }
-         }
-      }));
+      this.fold(p, "fit", "Fine-tune", () -> this.fine(p, s, e));
       this.button(p, "usual", "Back to the usual place", IN, p.y, SIDE - 2.0F * IN, 36.0F, FIELD, () -> {
          HeadLook.Set f = HeadLook.fresh(this.look.kind);
          s.band = f.band;
@@ -912,29 +687,115 @@ public final class Fitting {
       p.y += 44.0F;
    }
 
+   private void fine(Page p, HeadLook.Set s, HeadLook.Ear e) {
+      this.card(p, () -> {
+         this.ranged(p, "Up and down", "up", 0.05, e.up, Fitting::num, v -> this.set("up", (float)v));
+         this.ranged(p, "Back and front", "front", 0.05, e.front, Fitting::num, v -> this.set("front", (float)v));
+         this.ranged(p, "Out from the head", "out", 0.05, e.out, Fitting::num, v -> this.set("out", (float)v));
+         this.ranged(p, "Lean", "tilt", 1.0, e.tilt, v -> Math.round(v) + "°", v -> this.set("tilt", (float)v));
+         if (this.look.over()) {
+            this.ranged(p, "Headband height", "rise", 0.05, s.rise, Fitting::num, v -> s.rise = (float)v);
+         } else {
+            this.slider(p, "Stiffness", 0.0, 1.0, 0.05, this.look.stiff, Fitting::percent, v -> this.look.stiff = (float)v);
+         }
+      });
+      if (!this.look.over()) {
+         this.note(p, "0% swings freely, 100% hardly moves.");
+      }
+
+      this.card(p, () -> this.toggle(p, "Solid head", this.look.solid ? "Nothing goes through the head" : "They can go into the head", this.look.solid, () -> {
+         this.look.solid = !this.look.solid;
+         if (this.look.solid) {
+            for (HeadLook.Set k : new HeadLook.Set[]{this.look.in, this.look.clip, this.look.over}) {
+               k.rise = Math.max(0.0F, k.rise);
+               k.left.out = Math.max(0.0F, k.left.out);
+               k.right.out = Math.max(0.0F, k.right.out);
+            }
+         }
+      }));
+   }
+
+   /** Those the player kept, to be put on again. */
+   private void saved(Page p) {
+      List<String> all = this.look.saved;
+      boolean full = all.size() >= HeadLook.MAX_SAVED;
+      boolean has = all.contains(this.look.toldSet());
+      String label = has ? "This look is saved already" : full ? HeadLook.MAX_SAVED + " looks is the most. Remove one first." : "Save this look";
+      p.fill(IN, p.y, SIDE - 2.0F * IN, 38.0F, 13.0F, new Color(10, 132, 255, has || full ? 26 : this.hot("save") ? 92 : 60));
+      Font f = bold(13.0F);
+      p.center(f, has || full ? SOFT : new Color(120, 188, 255), Ui.fit(RULER, f, label, WIDE), SIDE * 0.5F, p.y + 23.6F);
+      if (!has && !full) {
+         p.hit("save", IN, p.y, SIDE - 2.0F * IN, 38.0F, () -> {
+            this.look.saved.add(0, this.look.toldSet());
+            this.folds.pick("saved 0");
+            this.change();
+         }, null);
+      }
+
+      p.y += 50.0F;
+      if (all.isEmpty()) {
+         return;
+      }
+
+      this.label(p, "Yours", all.size() + " of " + HeadLook.MAX_SAVED);
+      float gap = 7.0F;
+      float one = (SIDE - 2.0F * IN - gap * 2.0F) / 3.0F;
+      for (int i = 0; i < all.size(); i++) {
+         String text = all.get(i);
+         HeadLook o = HeadLook.readSet(text);
+         if (o == null) {
+            continue;
+         }
+
+         float x = IN + (one + gap) * (i % 3);
+         float y = p.y + (i / 3) * 79.0F;
+         boolean hot = this.hot("saved " + i) || this.hot("drop " + i);
+         p.fill(x, y, one, 72.0F, 14.0F, hot ? new Color(255, 255, 255, 34) : CARD);
+         HeadLook.Ear e = o.set().right;
+         float size = 56.0F * this.folds.pop("saved " + i);
+         p.op(g -> HeadPictures.draw(g, o.kind, x + one * 0.5F, y + 36.0F, size, e.bud, e.tip, o.set().cord, o.set().part, o.plug, o.set().mark));
+         int k = i;
+         p.hit("saved " + i, x, y, one, 72.0F, () -> {
+            this.look.wear(text);
+            this.folds.pick("saved " + k);
+            this.mixing = null;
+            Headphones.settle();
+            this.view();
+            this.change();
+         }, null);
+         if (hot) {
+            p.op(g -> Icons.BLOCK.draw(g, x + one - 13.0F, y + 13.0F, 13.0F, TEXT));
+            p.hit("drop " + i, x + one - 26.0F, y, 26.0F, 26.0F, () -> {
+               this.look.saved.remove(text);
+               this.change();
+            }, null);
+         }
+      }
+
+      p.y += (all.size() + 2) / 3 * 79.0F + 6.0F;
+   }
+
    private void colorTools(Page p) {
       HeadLook.Set s = this.look.set();
       int[][] sets = this.look.clip() ? SHINE : SETS;
       float gap = 7.0F;
       float one = (SIDE - 2.0F * IN - gap * 2.0F) / 3.0F;
+      this.saved(p);
+      this.label(p, "Ready to wear", null);
       for (int i = 0; i < sets.length; i++) {
          float x = IN + (one + gap) * (i % 3);
-         float y = p.y + (i / 3) * 47.0F;
+         float y = p.y + (i / 3) * 79.0F;
          int[] c = sets[i];
          String id = "set " + i;
-         p.fill(x, y, one, 40.0F, 13.0F, this.hot(id) ? new Color(255, 255, 255, 34) : CARD);
-         int third = this.look.over() ? 3 : 2;
-         p.op(g -> {
-            for (int k = 0; k < 3; k++) {
-               g.setColor(new Color(c[k == 2 ? third : k]));
-               Ellipse2D dot = new Ellipse2D.Float(x + one * 0.5F - 28.0F + k * 19.0F, y + 11.0F, 18.0F, 18.0F);
-               g.fill(dot);
-               g.setStroke(new BasicStroke(1.0F));
-               g.setColor(new Color(255, 255, 255, 50));
-               g.draw(dot);
-            }
-         });
-         p.hit(id, x, y, one, 40.0F, () -> {
+         boolean on = s.left.bud == c[0] && s.right.bud == c[0] && s.left.tip == c[1] && s.right.tip == c[1] && s.cord == c[2] && s.part == c[3];
+         p.fill(x, y, one, 72.0F, 14.0F, on ? new Color(10, 132, 255, 52) : this.hot(id) ? new Color(255, 255, 255, 34) : CARD);
+         if (on) {
+            p.ring(x + 1.0F, y + 1.0F, one - 2.0F, 70.0F, 13.0F, 2.0F, BLUE);
+         }
+
+         this.picture(p, this.look.kind, x + one * 0.5F, y + 36.0F, 56.0F * this.folds.pop(id), c[0], c[1], c[2], c[3], s.mark);
+         p.hit(id, x, y, one, 72.0F, () -> {
+            this.folds.pick(id);
             for (HeadLook.Ear e : new HeadLook.Ear[]{s.left, s.right}) {
                e.bud = c[0];
                e.tip = c[1];
@@ -947,13 +808,21 @@ public final class Fitting {
          }, null);
       }
 
-      p.y += 104.0F;
+      p.y += 164.0F;
+      if (this.look.clip() || this.look.over()) {
+         this.card(p, () -> this.toggle(p, "Engraved logo", null, s.mark, () -> s.mark = !s.mark));
+      }
+
+      this.fold(p, "colors", "Colors of each part", () -> this.parts(p, s));
+   }
+
+   private void parts(Page p, HeadLook.Set s) {
       this.sides(p);
       HeadLook.Ear e = s.ear(this.left);
       this.card(p, () -> {
          this.colors(p, this.look.over() ? "Cup" : this.look.clip() ? "Metal" : "Earphone", e.bud, c -> this.paintEar(false, c));
          p.y += 14.0F;
-         this.colors(p, this.look.over() ? "Cushion, ring and buttons" : this.look.clip() ? "Hook and ring" : Lang.of("Ring", "Ring (hoop)"), e.tip, c -> this.paintEar(true, c));
+         this.colors(p, this.look.over() ? "Cushion and buttons" : this.look.clip() ? "Hook and ring" : Lang.of("Ring", "Ring (hoop)"), e.tip, c -> this.paintEar(true, c));
          if (!this.look.over()) {
             p.y += 14.0F;
             this.colors(p, "Cord", s.cord, c -> s.cord = c);
@@ -988,6 +857,28 @@ public final class Fitting {
 
       p.y += 128.0F;
       this.note(p, "Drag the phone to where it should be when it is put away.");
+      this.card(p, () -> {
+         this.toggle(p, "Screen facing out", null, o.face, () -> o.face = !o.face);
+         if (o.onLeg()) {
+            p.y += 10.0F;
+            this.toggle(p, "Move with the leg", o.leg ? "Swings along when walking" : "Stays with the body", o.leg, () -> o.leg = !o.leg);
+         }
+      });
+      this.fold(p, "phone", "Fine-tune", () -> this.finePhone(p, o));
+      this.button(p, "straight", "Straighten it", IN, p.y, SIDE - 2.0F * IN, 36.0F, FIELD, () -> {
+         o.out = 0.0F;
+         o.turn = 0.0F;
+         o.tip = 0.0F;
+         o.roll = 0.0F;
+         o.face = true;
+         o.leg = true;
+         float[] s = HeadLook.start(o.spot);
+         this.place(o.spot, s[0], s[1]);
+      });
+      p.y += 44.0F;
+   }
+
+   private void finePhone(Page p, HeadLook.Place o) {
       float[] r = HeadLook.room(o.spot);
       boolean flat = o.spot.equals("front") || o.spot.equals("back");
       DoubleFunction<String> degrees = v -> Math.round(v) + "°";
@@ -1001,24 +892,6 @@ public final class Fitting {
          this.slider(p, "Tip", -90.0, 90.0, 5.0, o.tip, degrees, v -> o.tip = (float)v);
          this.slider(p, "Roll", -90.0, 90.0, 5.0, o.roll, degrees, v -> o.roll = (float)v);
       });
-      this.card(p, () -> {
-         this.toggle(p, "Screen facing out", null, o.face, () -> o.face = !o.face);
-         if (o.onLeg()) {
-            p.y += 10.0F;
-            this.toggle(p, "Move with the leg", o.leg ? "Swings along when walking" : "Stays with the body", o.leg, () -> o.leg = !o.leg);
-         }
-      });
-      this.button(p, "straight", "Straighten it", IN, p.y, SIDE - 2.0F * IN, 36.0F, FIELD, () -> {
-         o.out = 0.0F;
-         o.turn = 0.0F;
-         o.tip = 0.0F;
-         o.roll = 0.0F;
-         o.face = true;
-         o.leg = true;
-         float[] s = HeadLook.start(o.spot);
-         this.place(o.spot, s[0], s[1]);
-      });
-      p.y += 44.0F;
    }
 
    private void musicTools(Page p) {
@@ -1065,7 +938,7 @@ public final class Fitting {
       Pane q = this.corner;
       q.x = 14.0F;
       q.y = 14.0F;
-      q.w = 150.0F;
+      q.w = 250.0F;
       q.h = 40.0F;
       float w = Ui.width(RULER, bold(14.0F), "Settings") + 44.0F;
       p.fill(0.0F, 0.0F, w, 38.0F, 19.0F, GLASS);
@@ -1077,19 +950,23 @@ public final class Fitting {
       p.op(g -> Icons.CHEVRON_LEFT.draw(g, 19.0F, 19.0F, 15.0F, TEXT));
       p.text(bold(14.0F), TEXT, "Settings", 30.0F, 24.0F);
       p.hit("leave", 0.0F, 0.0F, w, 38.0F, () -> this.closed = true, null);
-   }
+      float x = w + 8.0F;
+      p.fill(x, 0.0F, 82.0F, 38.0F, 19.0F, GLASS);
+      p.ring(x + 0.5F, 0.5F, 81.0F, 37.0F, 18.5F, 1.0F, LINE);
+      for (int i = 0; i < 2; i++) {
+         boolean again = i == 1;
+         boolean can = !(again ? this.redo : this.undo).isEmpty();
+         String id = again ? "redo" : "undo";
+         float at = x + 1.0F + i * 40.0F;
+         if (can && this.hot(id)) {
+            p.fill(at + 2.0F, 3.0F, 36.0F, 32.0F, 16.0F, HOVER);
+         }
 
-   /** The middle of something that can be pressed, or null; for tests. */
-   public float[] find(String id) {
-      this.layout();
-      for (Map.Entry<Pane, Page> e : this.pages.entrySet()) {
-         for (Hit k : e.getValue().hits) {
-            if (k.id.equals(id)) {
-               return new float[]{e.getKey().x + k.x + k.w * 0.5F, e.getKey().y + k.y + k.h * 0.5F};
-            }
+         p.op(g -> (again ? REDO : UNDO).draw(g, at + 20.0F, 19.0F, 18.0F, can ? TEXT : new Color(235, 236, 245, 60)));
+         if (can) {
+            p.hit(id, at, 0.0F, 40.0F, 38.0F, () -> this.undo(again), null);
          }
       }
-
-      return null;
    }
+
 }

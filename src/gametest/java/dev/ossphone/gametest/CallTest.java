@@ -227,7 +227,7 @@ public class CallTest extends PhoneTest {
          OssConfig.get().setSoundMode(OssConfig.VIBRATE);
       });
       this.ring(true);
-      boolean shook = this.wait(60, () -> OssPhone.DEVICE.shaking() > 0.0F);
+      boolean shook = this.wait(60, () -> OssPhone.device().shaking() > 0.0F);
       this.ctx.waitTicks(30);
       this.check("it shakes and only buzzes " + this.heard, shook && this.heard.contains("block.note_block.didgeridoo") && !this.heard.contains("music_disc.cat"));
       this.shot("video_call_vibrate");
@@ -280,7 +280,7 @@ public class CallTest extends PhoneTest {
       this.ctx.waitTicks(30);
       this.ring(false);
       this.ctx.waitTicks(40);
-      this.check("silent is silent " + this.heard, this.heard.stream().noneMatch(s -> s.contains("note_block") || s.contains("music_disc")) && OssPhone.DEVICE.shaking() == 0.0F);
+      this.check("silent is silent " + this.heard, this.heard.stream().noneMatch(s -> s.contains("note_block") || s.contains("music_disc")) && OssPhone.device().shaking() == 0.0F);
       this.js("$('hangup').click()");
       this.wait(200, () -> Comms.get().callState() == Comms.CallState.IDLE);
       this.bind(OssPhone.answerKey, InputConstants.UNKNOWN.getValue());

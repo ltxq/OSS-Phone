@@ -47,6 +47,8 @@ public final class HeadLook {
       public float length = 1.0F;
       public int cord;
       public int part;
+      /** Our mark is engraved in the discs or the cups. */
+      public boolean mark = true;
       public Ear left;
       public Ear right;
 
@@ -120,6 +122,54 @@ public final class HeadLook {
    public Set in = fresh(IN);
    public Set clip = fresh(CLIP);
    public Set over = fresh(OVER);
+   /** Those the player kept, as {@link #toldSet} writes them; the newest first. */
+   public java.util.List<String> saved = new java.util.ArrayList<>();
+   public static final int MAX_SAVED = 9;
+
+   /** All of it but what is saved, for undo. */
+   String write() {
+      HeadLook l = new HeadLook();
+      l.take(this);
+      l.saved = null;
+      return new com.google.gson.Gson().toJson(l);
+   }
+
+   static HeadLook read(String text) {
+      return new com.google.gson.Gson().fromJson(text, HeadLook.class).fixed();
+   }
+
+   /** Becomes as the other is, which is not used any more then. */
+   void take(HeadLook o) {
+      this.kind = o.kind;
+      this.solid = o.solid;
+      this.plug = o.plug;
+      this.stiff = o.stiff;
+      this.phone = o.phone;
+      this.in = o.in;
+      this.clip = o.clip;
+      this.over = o.over;
+   }
+
+   /** Puts on a kept one. Where the phone is worn stays, and so do the other kinds. */
+   void wear(String text) {
+      HeadLook o = readSet(text);
+      if (o != null) {
+         this.kind = o.kind;
+         this.solid = o.solid;
+         this.plug = o.plug;
+         this.stiff = o.stiff;
+         Ear a = o.set().left;
+         Ear b = o.set().right;
+         o.set().lock = a.up == b.up && a.front == b.front && a.out == b.out && a.tilt == b.tilt && a.bud == b.bud && a.tip == b.tip;
+         if (o.over()) {
+            this.over = o.over;
+         } else if (o.clip()) {
+            this.clip = o.clip;
+         } else {
+            this.in = o.in;
+         }
+      }
+   }
 
    public static Set fresh(String kind) {
       Set s = new Set();
@@ -145,6 +195,11 @@ public final class HeadLook {
 
    public boolean clip() {
       return this.kind.equals(CLIP);
+   }
+
+   /** With our mark to be seen. */
+   public boolean marked() {
+      return (this.clip() || this.over()) && this.set().mark;
    }
 
    /** A kind with a cord. */
@@ -177,7 +232,8 @@ public final class HeadLook {
          o.append(',').append(e.bud & 0xFFFFFF).append(',').append(e.tip & 0xFFFFFF);
       }
 
-      return o.toString();
+      // Only said when it is missing: phones before 1.0.0 always show it, and looks kept by them stay as they are.
+      return o.append(s.mark ? "" : ",0").toString();
    }
 
    /** Reads that, whoever wrote it; null if it is not one. */
@@ -192,6 +248,7 @@ public final class HeadLook {
       l.solid = f[1].equals("1");
       l.plug = f[2].equals("1");
       Set s = l.set();
+      s.mark = f.length < 23 || !f[22].equals("0");
       try {
          l.stiff = Integer.parseInt(f[3]) / 100.0F;
          s.size = Integer.parseInt(f[4]) / 100.0F;
@@ -312,6 +369,12 @@ public final class HeadLook {
       }
 
       this.kind = now != null && java.util.List.of(KINDS).contains(now) ? now : NONE;
+      java.util.List<String> kept = new java.util.ArrayList<>();
+      if (this.saved != null) {
+         this.saved.stream().filter(s -> s != null && s.length() <= LONGEST && readSet(s) != null).limit(MAX_SAVED).forEach(kept::add);
+      }
+
+      this.saved = kept;
       return this;
    }
 }

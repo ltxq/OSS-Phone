@@ -82,6 +82,7 @@ public final class Apps {
       new Info("chess", "Chess", Group.GAMES, 3, "Your move, or a friend's", "Games", ChessApp::new),
       new Info("sports", "Sports Hub", Group.GAMES, 4, "Bowling, archery, golf, tennis", "Games", SportsApp::new),
       new Info("niamania", "NiaMania", Group.GAMES, 5, "Hit the notes of your songs", "Games", BeatApp::new),
+      new Info("brain", "Brain Box", Group.GAMES, 6, "Eight games for the head", "Games", dev.ossphone.brain.BrainApp::new),
       new Info("convert", "Converter", Group.DAILY, 10, "Every unit into every other", "Utilities", ConvertApp::new),
       own("store", "Store", Group.PHONE, 1, AppStoreApp::new),
       own("camera", "Camera", Group.DAILY, 1, CameraApp::new),

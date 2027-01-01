@@ -12,6 +12,8 @@ public final class Play {
    private static final double SOFT = 1.6;
    /** Of the score, this much is for how well, the rest for not breaking the row. */
    private static final double EXACT = 800_000.0;
+   /** What each mark does to the life, of 1. */
+   private static final double[] HEALS = {0.014, 0.010, 0.004, -0.015, -0.075};
 
    public static final class State {
       public final Chart.Note note;
@@ -54,13 +56,66 @@ public final class Play {
    private int offs;
    /** Plays by itself. */
    public final boolean watch;
+   public final Mods mods;
+   private final double times;
+   /** How fast the song runs now: the player's hands stay as quick as they are, so the windows grow with it. */
+   private double rate = 1.0;
+   private double life = 1.0;
+   private int lives;
+   private boolean failed;
+
+   /** Somebody else's go at a song that is not here: what they pressed is all there is to see, and they say how it goes. */
+   private boolean shown;
+   private int shownScore;
+   private double shownExact = 1.0;
+
+   public static Play shown(int lanes, Mods mods) {
+      Play p = new Play(Chart.empty(lanes), mods, true);
+      p.shown = true;
+      return p;
+   }
+
+   /** They pressed a key. {@code to} is without end while it is still down; once more when it was let go. */
+   public void shown(int lane, double from, double to) {
+      List<State> l = this.lanes.get(lane);
+      State s = new State(new Chart.Note(lane, from, to));
+      if (!l.isEmpty() && l.get(l.size() - 1).note.at() == from) {
+         s.head = l.get(l.size() - 1).head;
+         l.set(l.size() - 1, s);
+      } else {
+         l.add(s);
+      }
+   }
+
+   public void shown(int score, double exact, int combo) {
+      this.shownScore = score;
+      this.shownExact = exact;
+      this.combo = combo;
+   }
 
    public Play(Chart chart, boolean watch) {
+      this(chart, watch ? Mods.of(Mod.AUTO) : new Mods());
+   }
+
+   /** @param chart what these mods have made of it already */
+   public Play(Chart chart, Mods mods) {
+      this(chart, mods, mods.watch());
+   }
+
+   private Play(Chart chart, Mods mods, boolean watch) {
       this.chart = chart;
+      this.mods = mods;
       this.watch = watch;
+      this.times = mods.worth();
+      this.lives = mods.has(Mod.EASY) ? 2 : 0;
       this.next = new int[chart.lanes];
       double od = chart.strict;
       this.windows = new double[]{22.0, 64.0 - 3.0 * od, 97.0 - 3.0 * od, 127.0 - 3.0 * od, 158.0 - 3.0 * od};
+      double wide = mods.has(Mod.EASY) ? 1.4 : mods.has(Mod.HARD_ROCK) ? 1.0 / 1.4 : 1.0;
+      for (int i = 0; i < this.windows.length; i++) {
+         this.windows[i] *= wide;
+      }
+
       for (int i = 0; i < chart.lanes; i++) {
          this.lanes.add(new ArrayList<>());
       }
@@ -77,8 +132,17 @@ public final class Play {
       }
    }
 
+   public void rate(double rate) {
+      this.rate = rate;
+   }
+
+   /** In the song's time. */
+   private double window(int i) {
+      return this.windows[i] * this.rate;
+   }
+
    private Mark judge(double off, double soft) {
-      double d = Math.abs(off) / soft;
+      double d = Math.abs(off) / soft / this.rate;
       for (int i = 0; i < 4; i++) {
          if (d <= this.windows[i]) {
             return Mark.values()[i];
@@ -89,6 +153,15 @@ public final class Play {
    }
 
    private void mark(Mark m, double now, double off) {
+      if (this.failed) {
+         return;
+      }
+
+      if (this.shown) {
+         this.lastAt = now;
+         return;
+      }
+
       this.marks[m.ordinal()]++;
       this.seen++;
       this.worth += WORTH[m.ordinal()];
@@ -97,11 +170,42 @@ public final class Play {
       this.row += Math.min(this.combo, 400);
       this.last = m;
       this.lastAt = now;
-      this.lastOff = off;
+      this.lastOff = off / this.rate;
       if (m != Mark.MISS) {
-         this.offSum += off;
+         this.offSum += this.lastOff;
          this.offs++;
       }
+
+      this.life = Math.min(1.0, this.life + HEALS[m.ordinal()]);
+      if (this.life <= 0.0 && this.lives > 0) {
+         this.lives--;
+         this.life = 1.0;
+      }
+
+      this.failed = !this.watch && (this.mods.has(Mod.LIFE) && this.life <= 0.0
+         || this.mods.has(Mod.SUDDEN) && m == Mark.MISS
+         || this.mods.has(Mod.PERFECT) && m.ordinal() > Mark.GREAT.ordinal()
+         || this.mods.has(Mod.EXACT) && this.reach() * 100.0 < this.mods.amount(Mod.EXACT));
+   }
+
+   /** The best it can still become. */
+   private double reach() {
+      return (this.worth + (this.judged - this.seen) * 100.0) / (this.judged * 100.0);
+   }
+
+   /** It ended before the song did. */
+   public boolean failed() {
+      return this.failed;
+   }
+
+   /** 0 to 1. */
+   public double life() {
+      return Math.max(0.0, this.life);
+   }
+
+   /** How many times it is filled again. */
+   public int lives() {
+      return this.lives;
    }
 
    private State first(int lane) {
@@ -127,7 +231,7 @@ public final class Play {
       }
 
       double off = now - s.note.at();
-      if (off < -this.windows[4]) {
+      if (off < -this.window(4)) {
          return false;
       }
 
@@ -149,57 +253,76 @@ public final class Play {
       if (s != null && s.held()) {
          double off = now - s.note.end();
          s.tail = this.judge(off, SOFT);
+         if (s.tail != Mark.MISS && this.mods.has(Mod.NO_RELEASE)) {
+            s.tail = Mark.PERFECT;
+            off = 0.0;
+         }
+
          s.dropped = s.tail == Mark.MISS;
          this.mark(s.tail, now, off);
       }
    }
 
-   /** What was let pass by is missed. */
+   /** When the next thing happens to a note without a key. */
+   private double due(State s) {
+      Chart.Note n = s.note;
+      if (s.head == null) {
+         return this.watch ? n.at() : n.at() + this.window(3);
+      }
+
+      // Held on for too long: it still counts a little.
+      return this.watch || this.mods.has(Mod.NO_RELEASE) ? n.end() : n.end() + this.window(3) * SOFT;
+   }
+
+   /**
+    * What was let pass by is missed. One after the other as it happened, whatever its lane: the score must not depend
+    * on how often this is asked.
+    */
    public void step(double now) {
-      for (int lane = 0; lane < this.next.length; lane++) {
-         for (State s = this.first(lane); s != null; s = this.first(lane)) {
-            Chart.Note n = s.note;
-            if (s.head == null) {
-               if (this.watch && now >= n.at()) {
-                  s.head = Mark.PERFECT;
-                  this.mark(Mark.PERFECT, n.at(), 0.0);
-               } else if (now > n.at() + this.windows[3]) {
-                  s.head = Mark.MISS;
-                  this.mark(Mark.MISS, now, 0.0);
-                  if (n.hold()) {
-                     s.tail = Mark.MISS;
-                     s.dropped = true;
-                     this.mark(Mark.MISS, now, 0.0);
-                  }
-               } else {
-                  break;
-               }
-            } else if (this.watch && now >= n.end()) {
-               s.tail = Mark.PERFECT;
-               this.mark(Mark.PERFECT, n.end(), 0.0);
-            } else if (now > n.end() + this.windows[3] * SOFT) {
-               // Held on for too long: it still counts a little.
-               s.tail = Mark.OK;
-               this.mark(Mark.OK, now, 0.0);
-            } else {
-               break;
+      while (!this.failed) {
+         State s = null;
+         double first = Double.POSITIVE_INFINITY;
+         for (int lane = 0; lane < this.next.length; lane++) {
+            State o = this.first(lane);
+            double due = o == null ? Double.POSITIVE_INFINITY : this.due(o);
+            if (due < first) {
+               s = o;
+               first = due;
             }
+         }
+
+         if (s == null || first > now) {
+            return;
+         }
+
+         boolean good = this.watch || s.head != null && this.mods.has(Mod.NO_RELEASE);
+         if (s.head == null) {
+            s.head = good ? Mark.PERFECT : Mark.MISS;
+            this.mark(s.head, good ? first : now, 0.0);
+            if (!good && s.note.hold()) {
+               s.tail = Mark.MISS;
+               s.dropped = true;
+               this.mark(Mark.MISS, now, 0.0);
+            }
+         } else {
+            s.tail = good ? Mark.PERFECT : Mark.OK;
+            this.mark(s.tail, good ? first : now, 0.0);
          }
       }
    }
 
    public boolean over() {
-      return this.seen >= this.judged;
+      return !this.shown && (this.failed || this.seen >= this.judged);
    }
 
    /** 0 to 1, of what came so far. */
    public double exact() {
-      return this.seen == 0 ? 1.0 : this.worth / (this.seen * 100.0);
+      return this.shown ? this.shownExact : this.seen == 0 ? 1.0 : this.worth / (this.seen * 100.0);
    }
 
-   /** Up to a million. */
+   /** Up to a million, times what the mods make it worth. */
    public int score() {
-      return this.judged == 0 ? 0 : (int)Math.round(EXACT * this.worth / (this.judged * 100.0) + (1.0E6 - EXACT) * this.row / this.rowMost);
+      return this.shown ? this.shownScore : this.judged == 0 ? 0 : (int)Math.round((EXACT * this.worth / (this.judged * 100.0) + (1.0E6 - EXACT) * this.row / this.rowMost) * this.times);
    }
 
    /** On average, less than 0: too early. */
@@ -208,7 +331,7 @@ public final class Play {
    }
 
    public String grade() {
-      return grade(this.exact());
+      return this.failed ? "F" : grade(this.exact());
    }
 
    public static String grade(double exact) {

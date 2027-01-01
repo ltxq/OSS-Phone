@@ -7,7 +7,6 @@ import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.Shape;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
@@ -87,6 +86,7 @@ public final class TikTokRenderer {
    private boolean animCommit;
    private long commitNanos;
    private boolean holdForSwitch;
+   private final dev.ossphone.rush.Enlarger enlarger = new dev.ossphone.rush.Enlarger();
    private final BufferedImage snapshot = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
    private final int[] snapshotPixels = ((DataBufferInt)this.snapshot.getRaster().getDataBuffer()).getData();
 
@@ -317,7 +317,7 @@ public final class TikTokRenderer {
       int y = axis == 1 ? Math.round(off) : 0;
       if (x > -W && x < W && y > -H && y < H) {
          if (img.getWidth() == W && img.getHeight() == H) {
-            g.drawImage(img, x, y, null);
+            this.enlarger.draw(g, img, x, y, W, H);
          } else {
             Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);

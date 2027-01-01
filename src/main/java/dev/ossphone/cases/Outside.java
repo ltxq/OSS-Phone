@@ -37,7 +37,7 @@ public record Outside(Look look, float[] shell, byte[] paint, Dress.Sheet sticke
       }
 
       Dress.Sheet s = null;
-      if (!l.stickers.isEmpty()) {
+      if (!l.stickers.isEmpty() || l.patterned()) {
          BufferedImage c = Art.canvas(PIXELS, PIXELS * 2);
          BufferedImage one = Art.canvas(PIXELS, PIXELS * 2);
          java.awt.Graphics2D g = Art.graphics(c);

@@ -33,7 +33,7 @@ public final class MyPictures {
    public static final int MOST_BYTES = 7000;
    private static final int SIDE = 160;
    private static final int MOST_KEPT = 200;
-   private static final int MOST_FOREIGN = 60;
+   private static final int MOST_FOREIGN = 150;
    private static final Map<String, BufferedImage> SEEN = new ConcurrentHashMap<>();
    private static final Map<String, Boolean> MISSING = new ConcurrentHashMap<>();
    /** Those of others, only until the game ends. */

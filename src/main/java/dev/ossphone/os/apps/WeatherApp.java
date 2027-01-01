@@ -113,8 +113,7 @@ public final class WeatherApp implements PhoneApp {
          w = Device.get().world();
       }
 
-      g.setPaint(new GradientPaint(0.0F, 0.0F, WeatherLook.top(w), 0.0F, PhoneOS.H, WeatherLook.bottom(w)));
-      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      Ui.fade(g, 0, PhoneOS.H, WeatherLook.top(w), WeatherLook.bottom(w));
       float cx = PhoneOS.W * 0.5F;
       Ui.center(g, os.fonts.semibold(16.0F), Color.WHITE, this.place == null ? "MY LOCATION" : Lang.known(w.biome()).toUpperCase(java.util.Locale.ROOT), cx, 112.0F);
       java.awt.Font bf = os.fonts.thai(36.0F);
