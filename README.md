@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" alt="OSS Phone logo" width="160"></p>
+<p align="center"><img src="docs/logo-round.png" alt="OSS Phone logo" width="160"></p>
 
 <h1 align="center">OSS Phone</h1>
 
