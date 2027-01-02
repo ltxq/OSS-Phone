@@ -135,6 +135,11 @@ public final class Showing {
       last = now;
    }
 
+   /** It is not held out, nor on its way. */
+   static boolean rests() {
+      return SWING.rests();
+   }
+
    /** More of its back is seen than of its screen. */
    static boolean turned() {
       return SWING.face.at > 0.5F;

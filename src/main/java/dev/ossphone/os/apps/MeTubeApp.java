@@ -67,11 +67,16 @@ public final class MeTubeApp implements PhoneApp {
    private float pressY;
    private float lastX;
    private float lastY;
+   /** The size it has sideways. */
+   private float lw = PhoneOS.LW;
+   private float lh = PhoneOS.LH;
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
       MeTube tube = MeTube.get();
       this.land = os.landscapeLayout();
+      this.lw = os.lw();
+      this.lh = os.lh();
       if (this.later && !this.land) {
          this.later(g, os, tube);
          os.drawStatusBar(g, true);
@@ -79,11 +84,11 @@ public final class MeTubeApp implements PhoneApp {
       }
 
       if (os.inFront(this)) {
-         tube.shown(this.land);
+         tube.shown(this.land, this.lw, this.lh);
       }
 
       if (tube.takeFullscreenAsked()) {
-         this.turn(os, !os.landscapeActive());
+         this.large(os, !os.sideways());
       }
 
       if (tube.takeTypingAsked()) {
@@ -92,18 +97,18 @@ public final class MeTubeApp implements PhoneApp {
 
       this.hits.clear();
       g.setColor(this.land ? Color.BLACK : BACK);
-      g.fillRect(0, 0, (int)(this.land ? PhoneOS.LW : PhoneOS.W) + 1, (int)(this.land ? PhoneOS.LH : PhoneOS.H) + 1);
+      g.fillRect(0, 0, (int)(this.land ? this.lw : PhoneOS.W) + 1, (int)(this.land ? this.lh : PhoneOS.H) + 1);
       BufferedImage frame = tube.unreachable() ? null : tube.frame();
       // Right after turning, the newest picture still has the old shape.
       boolean fits = frame != null && frame.getWidth() > frame.getHeight() == this.land;
       LongPlayer player = tube.longPlayer();
       if (this.land) {
          if (player != null) {
-            this.video(g, os, player, 0.0F, 0.0F, PhoneOS.LW, PhoneOS.LH);
+            this.video(g, os, player, 0.0F, 0.0F, this.lw, this.lh);
          } else if (fits) {
-            draw(g, frame, 0, 0, (int)PhoneOS.LW, (int)PhoneOS.LH);
+            draw(g, frame, 0, 0, Math.round(this.lw), Math.round(this.lh));
          } else {
-            spinner(g, PhoneOS.LW * 0.5F, PhoneOS.LH * 0.5F);
+            spinner(g, this.lw * 0.5F, this.lh * 0.5F);
          }
 
          this.volume(g, os);
@@ -250,7 +255,7 @@ public final class MeTubeApp implements PhoneApp {
    }
 
    private float volumeX() {
-      return this.land ? (PhoneOS.LW - VOLUME_W) * 0.5F : PhoneOS.W - VOLUME_W - 14.0F;
+      return this.land ? (this.lw - VOLUME_W) * 0.5F : PhoneOS.W - VOLUME_W - 14.0F;
    }
 
    private float volumeY() {
@@ -421,7 +426,7 @@ public final class MeTubeApp implements PhoneApp {
    }
 
    private float lineX1() {
-      return this.land ? PhoneOS.LW - 90.0F : PhoneOS.W - 66.0F;
+      return this.land ? this.lw - 90.0F : PhoneOS.W - 66.0F;
    }
 
    private void drawControls(Graphics2D g, PhoneOS os, LongPlayer player, float x, float y, float w, float h) {
@@ -450,7 +455,7 @@ public final class MeTubeApp implements PhoneApp {
       g.setColor(RED);
       g.fill(Ui.round(x0, ly - 2.0F, (x1 - x0) * at, 4.0F, 4.0F));
       g.fill(new java.awt.geom.Ellipse2D.Float(x0 + (x1 - x0) * at - 8.0F, ly - 8.0F, 16.0F, 16.0F));
-      corners(g, x1 + 38.0F, ly - 6.0F, 11.0F);
+      Ui.corners(g, x1 + 38.0F, ly - 6.0F, 11.0F, Color.WHITE, os.big());
    }
 
    private float videoH() {
@@ -466,8 +471,8 @@ public final class MeTubeApp implements PhoneApp {
       LongPlayer player = MeTube.get().longPlayer();
       switch (player.phase()) {
          case OFFER -> {
-            float dx = x - (this.land ? PhoneOS.LW : PhoneOS.W) * 0.5F;
-            float dy = y - (this.land ? PhoneOS.LH * 0.5F : PAGE_Y + this.videoH() * 0.5F);
+            float dx = x - (this.land ? this.lw : PhoneOS.W) * 0.5F;
+            float dy = y - (this.land ? this.lh * 0.5F : PAGE_Y + this.videoH() * 0.5F);
             if (Math.abs(dx) <= 140.0F && dy >= 0.0F && dy < 48.0F) {
                player.download();
             } else if (Math.abs(dx) <= 140.0F && dy >= OFFER_STEP && dy < OFFER_STEP + 48.0F) {
@@ -477,9 +482,9 @@ public final class MeTubeApp implements PhoneApp {
          case CLOSED, ERROR -> player.reopen();
          case NOT_ALLOWED -> player.openOnYouTube();
          case SHOWING -> {
-            boolean line = !MeTube.get().shorts() && this.controls(player) && y > (this.land ? PhoneOS.LH : PAGE_Y + VIDEO_H) - LINE_ZONE;
+            boolean line = !MeTube.get().shorts() && this.controls(player) && y > (this.land ? this.lh : PAGE_Y + VIDEO_H) - LINE_ZONE;
             if (line && x > this.lineX1() + 12.0F) {
-               this.turn(os, !this.land);
+               this.large(os, !os.big());
             } else if (line) {
                this.dragLine(x);
             } else {
@@ -568,26 +573,8 @@ public final class MeTubeApp implements PhoneApp {
       }
 
       if (video) {
-         corners(g, PhoneOS.W - 37.0F, BAR_Y + 24.0F, 12.0F);
-         this.hits.add(PhoneOS.W - 60.0F, BAR_Y, 60.0F, 50.0F, () -> this.turn(os, true));
+         os.corners(g, this.hits, PhoneOS.W - 37.0F, BAR_Y + 24.0F, Color.WHITE);
       }
-   }
-
-   /** The "full screen" sign: four corners. */
-   private static void corners(Graphics2D g, float cx, float cy, float r) {
-      Path2D.Float p = new Path2D.Float();
-
-      for (int sx = -1; sx <= 1; sx += 2) {
-         for (int sy = -1; sy <= 1; sy += 2) {
-            p.moveTo(cx + sx * r, cy + sy * r * 0.35F);
-            p.lineTo(cx + sx * r, cy + sy * r);
-            p.lineTo(cx + sx * r * 0.35F, cy + sy * r);
-         }
-      }
-
-      g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      g.setColor(Color.WHITE);
-      g.draw(p);
    }
 
    private void status(Graphics2D g, PhoneOS os, MeTube tube) {
@@ -629,6 +616,14 @@ public final class MeTubeApp implements PhoneApp {
          g.fill(Ui.round(cx - 130.0F, BUTTON_Y, 260.0F, 58.0F, 30.0F));
          Ui.center(g, os.fonts.bold(21.0F), Color.WHITE, button, cx, BUTTON_Y + 37.0F);
          this.hits.add(cx - 130.0F, BUTTON_Y, 260.0F, 58.0F, tube::statusButton);
+      }
+   }
+
+   /** Into the whole window and back; back from a phone held sideways, too. */
+   private void large(PhoneOS os, boolean on) {
+      os.setBig(on);
+      if (!on && os.landscapeWanted() && this.turned != null) {
+         this.turn(os, false);
       }
    }
 
@@ -780,6 +775,9 @@ public final class MeTubeApp implements PhoneApp {
          this.typing = false;
          this.hits.bump();
          return true;
+      } else if (os.big()) {
+         os.setBig(false);
+         return true;
       } else if (os.landscapeActive()) {
          this.turn(os, false);
          return true;
@@ -844,6 +842,11 @@ public final class MeTubeApp implements PhoneApp {
          this.turned.setLandscape(false);
          this.turned = null;
       }
+   }
+
+   @Override
+   public boolean canFull() {
+      return this.landscape();
    }
 
    @Override

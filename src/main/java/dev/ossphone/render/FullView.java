@@ -30,6 +30,9 @@ public final class FullView {
    private NativeImage pixels;
    private int w;
    private int h;
+   /** The window it was painted for. */
+   private int forW;
+   private int forH;
    private int from;
    private int to;
    private boolean ready;
@@ -55,6 +58,13 @@ public final class FullView {
    private Levels made;
    private int lastHash;
    private boolean all = true;
+   /** How much finer or coarser than the window it is painted: less where the computer can't keep up. */
+   private float ease = 1.0F;
+   private double slow;
+   private int steady;
+   private long paintedAt;
+   /** What a picture takes lately, in nanoseconds. */
+   private volatile double cost;
 
    private FullView() {
    }
@@ -156,8 +166,8 @@ public final class FullView {
             this.texture.register(PICTURE);
          }
 
-         this.shownW = this.w;
-         this.shownH = this.h;
+         this.shownW = this.forW;
+         this.shownH = this.forH;
          this.from = this.h;
          this.to = 0;
       }
@@ -180,6 +190,8 @@ public final class FullView {
    /** The phone's thread. Returns false if no app fills the window, then the phone itself is painted. */
    boolean paint(PhoneOS os) {
       if (!os.full()) {
+         this.ease = 1.0F;
+         this.steady = 0;
          if (this.image != null) {
             this.image = null;
             this.made = null;
@@ -200,23 +212,29 @@ public final class FullView {
       float mx = this.mouseX / k;
       float my = this.mouseY / k;
       int hash = (os.pointFull(mx, my) * 1000003 + os.stateHash()) * 31 + Float.floatToIntBits(k);
-      boolean fresh = this.image == null || this.image.getWidth() != w || this.image.getHeight() != h || this.scale != k;
+      float fine = os.fullFine(h) * this.ease;
+      int pw = Math.max(16, Math.round(w * fine));
+      int ph = Math.max(16, Math.round(h * fine));
+      // Pixels that are painted for one of the app's.
+      float q = k * pw / w;
+      boolean fresh = this.image == null || this.image.getWidth() != pw || this.image.getHeight() != ph || this.scale != k;
       if (!fresh && !this.all && hash == this.lastHash) {
          return true;
       }
 
       this.lastHash = hash;
+      long began = System.nanoTime();
       if (fresh) {
-         this.image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-         this.made = new Levels(w, h, 1);
+         this.image = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
+         this.made = new Levels(pw, ph, 1);
          this.scale = k;
       }
 
       Rectangle2D part = fresh || this.all ? null : os.fullPart();
       this.all = false;
-      Rectangle r = new Rectangle(0, 0, w, h);
+      Rectangle r = new Rectangle(0, 0, pw, ph);
       if (part != null) {
-         r = r.intersection(new Rectangle2D.Double(part.getX() * k, part.getY() * k, part.getWidth() * k, part.getHeight() * k).getBounds());
+         r = r.intersection(new Rectangle2D.Double(part.getX() * q, part.getY() * q, part.getWidth() * q, part.getHeight() * q).getBounds());
          if (r.isEmpty()) {
             return true;
          }
@@ -230,7 +248,7 @@ public final class FullView {
          g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
          g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
          g.setClip(r);
-         g.scale(k, k);
+         g.scale(q, q);
          os.renderFull(g, w / k, h / k, mx, my);
       } finally {
          g.dispose();
@@ -241,27 +259,56 @@ public final class FullView {
       this.color = 0xFF000000 | px[0];
       this.made.update(px, runs);
       synchronized (this.lock) {
-         if (this.pixels == null || this.w != w || this.h != h) {
+         if (this.pixels == null || this.w != pw || this.h != ph) {
             if (this.pixels != null) {
                this.pixels.close();
             }
 
-            this.pixels = new NativeImage(w, h, false);
-            this.w = w;
-            this.h = h;
-            runs = new int[]{0, h};
-            this.from = h;
+            this.pixels = new NativeImage(pw, ph, false);
+            this.w = pw;
+            this.h = ph;
+            runs = new int[]{0, ph};
+            this.from = ph;
             this.to = 0;
          }
 
-         int first = runs[0] * w;
-         MemoryUtil.memIntBuffer(Mc.address(this.pixels), w * h).put(first, this.made.dots(0), first, (runs[1] - runs[0]) * w);
+         this.forW = w;
+         this.forH = h;
+         int first = runs[0] * pw;
+         MemoryUtil.memIntBuffer(Mc.address(this.pixels), pw * ph).put(first, this.made.dots(0), first, (runs[1] - runs[0]) * pw);
          this.from = Math.min(this.from, runs[0]);
          this.to = Math.max(this.to, runs[1]);
          this.ready = true;
       }
 
+      if (os.big()) {
+         this.keepUp(began);
+      }
+
       return true;
+   }
+
+   /** One picture after the other, each of them slow: from now on with fewer pixels. */
+   private void keepUp(long began) {
+      long now = System.nanoTime();
+      long took = now - began;
+      this.cost += (took - this.cost) * 0.05;
+      if (began - this.paintedAt > 150_000_000L) {
+         this.steady = 0;
+         this.slow = 0.0;
+      }
+
+      this.paintedAt = now;
+      this.slow += (took - this.slow) * 0.08;
+      if (++this.steady > 45 && this.slow > 13_000_000.0 && this.ease > 0.5F) {
+         this.ease = Math.max(0.5F, this.ease * 0.82F);
+         this.steady = 0;
+         this.slow = 0.0;
+      }
+   }
+
+   double cost() {
+      return this.cost;
    }
 
    /** Painting went wrong: all of it next time. */

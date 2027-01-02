@@ -24,12 +24,19 @@ import java.util.regex.Pattern;
  */
 final class SongServer implements AutoCloseable {
    private static final Pattern RANGE = Pattern.compile("bytes=(\\d{1,18})-(\\d{0,18})");
+   private static final int MOST_FRAME = 8 << 20;
    private final HttpServer server;
    private final ExecutorService workers = Executors.newCachedThreadPool(r -> Thread.ofPlatform().daemon(true).name("ossphone-music-http").unstarted(r));
    private final String base;
 
    /** @param song the file of a song's number, or null */
    SongServer(IntFunction<Path> song) throws IOException {
+      this(song, n -> null, d -> {
+      });
+   }
+
+   /** @param film the same for the videos behind them, whose pictures come back to {@code frames} */
+   SongServer(IntFunction<Path> song, IntFunction<Path> film, java.util.function.Consumer<byte[]> frames) throws IOException {
       String secret = "/" + UUID.randomUUID() + "/";
       this.server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 8);
       this.server.setExecutor(this.workers);
@@ -45,9 +52,26 @@ final class SongServer implements AutoCloseable {
          try (ex) {
             String name = ex.getRequestURI().getPath().substring((secret + "song/").length());
             Path file = name.matches("\\d{1,9}") ? song.apply(Integer.parseInt(name)) : null;
-            send(ex, file);
+            send(ex, file, null);
          } catch (IOException e) {
             // The page has enough, or went on to another song.
+         }
+      });
+      this.server.createContext(secret + "film/", ex -> {
+         try (ex) {
+            String name = ex.getRequestURI().getPath().substring((secret + "film/").length());
+            send(ex, name.matches("\\d{1,9}") ? film.apply(Integer.parseInt(name)) : null, "video/mp4");
+         } catch (IOException e) {
+            // As above.
+         }
+      });
+      this.server.createContext(secret + "frame", ex -> {
+         try (ex) {
+            byte[] got = ex.getRequestBody().readNBytes(MOST_FRAME);
+            ex.sendResponseHeaders(204, -1L);
+            frames.accept(got);
+         } catch (IOException e) {
+            // The next one comes soon.
          }
       });
       dev.ossphone.comms.LocalHttp.start(this.server);
@@ -58,11 +82,19 @@ final class SongServer implements AutoCloseable {
       return this.base + "page";
    }
 
+   String film(int id) {
+      return this.base + "film/" + id;
+   }
+
+   String frame() {
+      return this.base + "frame";
+   }
+
    String song(int id) {
       return this.base + "song/" + id;
    }
 
-   private static void send(HttpExchange ex, Path file) throws IOException {
+   private static void send(HttpExchange ex, Path file, String type) throws IOException {
       if (file == null || !Files.isRegularFile(file)) {
          ex.sendResponseHeaders(404, -1L);
          return;
@@ -86,7 +118,7 @@ final class SongServer implements AutoCloseable {
             return;
          }
 
-         ex.getResponseHeaders().set("Content-Type", type(file.getFileName().toString()));
+         ex.getResponseHeaders().set("Content-Type", type != null ? type : type(file.getFileName().toString()));
          ex.getResponseHeaders().set("Accept-Ranges", "bytes");
          ex.getResponseHeaders().set("Cache-Control", "no-store");
          if (some) {

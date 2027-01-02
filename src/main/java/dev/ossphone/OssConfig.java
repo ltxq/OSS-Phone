@@ -114,6 +114,13 @@ public final class OssConfig {
    private java.util.List<java.util.List<String>> home;
    /** How much of the view the zoomed screen covers, upright and sideways; null = the usual. */
    private Float coverUpright;
+   /** What is in the hand with the phone is not drawn; a shield only while it blocks. */
+   private boolean hideHeld;
+   /** The phone is flat on the screen, without a hand. */
+   private boolean stuck;
+   /** Where it is then, upright and sideways (see render/Hold.Spot); null = the usual. */
+   private float[] spotUpright;
+   private float[] spotSideways;
    private Float coverSideways;
    /** Where the lens of a video call is (see render/SelfieAngle); null = the usual. */
    private float[] selfie;
@@ -715,6 +722,42 @@ public final class OssConfig {
       Float c = side ? this.coverSideways : this.coverUpright;
       float usual = side ? dev.ossphone.render.Hold.USUAL_COVER_SIDEWAYS : dev.ossphone.render.Hold.USUAL_COVER;
       return c == null || !Float.isFinite(c) ? usual : Math.max(dev.ossphone.render.Hold.LEAST_COVER, Math.min(1.0F, c));
+   }
+
+   public synchronized boolean hideHeld() {
+      return this.hideHeld;
+   }
+
+   public synchronized void setHideHeld(boolean on) {
+      this.hideHeld = on;
+      this.save();
+   }
+
+   public synchronized boolean stuck() {
+      return this.stuck;
+   }
+
+   public synchronized void setStuck(boolean on) {
+      this.stuck = on;
+      this.save();
+   }
+
+   public synchronized dev.ossphone.render.Hold.Spot spot(boolean side) {
+      return dev.ossphone.render.Hold.Spot.of(side ? this.spotSideways : this.spotUpright, side);
+   }
+
+   /** Takes effect at once; {@code keep} also writes it to the settings file (not on every step of a drag). */
+   public synchronized void setSpot(boolean side, dev.ossphone.render.Hold.Spot spot, boolean keep) {
+      float[] numbers = spot.equals(dev.ossphone.render.Hold.Spot.usual(side)) ? null : spot.numbers();
+      if (side) {
+         this.spotSideways = numbers;
+      } else {
+         this.spotUpright = numbers;
+      }
+
+      if (keep) {
+         this.save();
+      }
    }
 
    /** Null: the usual. */

@@ -76,14 +76,14 @@ final class BeatVeil {
       if (m.has(Mod.HIDDEN)) {
          for (int i = 0; i < STEPS; i++) {
             float y = line - far - SOFT_EDGE + i * SOFT_EDGE / STEPS;
-            strip(g, back, y, SOFT_EDGE / STEPS, (i + 1.0F) / (STEPS + 1.0F));
+            strip(g, back, left, right, y, SOFT_EDGE / STEPS, (i + 1.0F) / (STEPS + 1.0F));
          }
 
-         strip(g, back, line - far, PhoneOS.H - line + far, 1.0F);
+         strip(g, back, left, right, line - far, PhoneOS.H - line + far, 1.0F);
       } else if (m.has(Mod.FADE_IN) || m.has(Mod.COVER)) {
-         strip(g, back, 0.0F, far, 1.0F);
+         strip(g, back, left, right, 0.0F, far, 1.0F);
          for (int i = 0; i < STEPS; i++) {
-            strip(g, back, far + i * SOFT_EDGE / STEPS, SOFT_EDGE / STEPS, 1.0F - (i + 1.0F) / (STEPS + 1.0F));
+            strip(g, back, left, right, far + i * SOFT_EDGE / STEPS, SOFT_EDGE / STEPS, 1.0F - (i + 1.0F) / (STEPS + 1.0F));
          }
       }
 
@@ -121,21 +121,23 @@ final class BeatVeil {
    }
 
    /** What is behind comes to the front there. */
-   private static void strip(Graphics2D g, BufferedImage back, float y, float h, float a) {
+   private static void strip(Graphics2D g, BufferedImage back, float left, float right, float y, float h, float a) {
       AffineTransform at = g.getTransform();
       Composite was = g.getComposite();
       g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));
-      double k = (double)back.getWidth() / PhoneOS.W;
+      double k = (double)back.getHeight() / PhoneOS.H;
       int from = Math.max(0, (int)Math.round(y * k));
       int to = Math.min(back.getHeight(), (int)Math.round((y + h) * k));
-      if (to > from) {
-         BufferedImage part = back.getSubimage(0, from, back.getWidth(), to - from);
+      int x0 = Math.max(0, (int)Math.floor(left * k));
+      int x1 = Math.min(back.getWidth(), (int)Math.ceil(right * k));
+      if (to > from && x1 > x0) {
+         BufferedImage part = back.getSubimage(x0, from, x1 - x0, to - from);
          if (at.getShearX() == 0.0 && at.getShearY() == 0.0) {
             g.setTransform(AffineTransform.getTranslateInstance(at.getTranslateX(), at.getTranslateY()));
-            g.drawImage(part, 0, from, null);
+            g.drawImage(part, x0, from, null);
             g.setTransform(at);
          } else {
-            AffineTransform turned = new AffineTransform(1.0 / k, 0.0, 0.0, 1.0 / k, 0.0, from / k);
+            AffineTransform turned = new AffineTransform(1.0 / k, 0.0, 0.0, 1.0 / k, x0 / k, from / k);
             g.drawImage(part, turned, null);
          }
       }

@@ -3,6 +3,7 @@ package dev.ossphone.music;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import dev.ossphone.beat.Tempo;
+import dev.ossphone.comms.FriendPicture;
 import dev.ossphone.tiktok.web.WebEngineOptions;
 import dev.ossphone.web.PhonePage;
 import java.io.IOException;
@@ -39,6 +40,13 @@ public final class BeatSound {
    /** Counts the starts: what the page still says about the one before is not listened to. */
    private int start;
    private volatile float volume = 1.0F;
+   /** The video behind the song, which begins at {@code filmAt} of it and is {@code filmLong} ms long; null: none. */
+   private volatile Path film;
+   private volatile int filmId;
+   private volatile double filmAt;
+   private volatile double filmLong;
+   private boolean filmSeen;
+   private volatile FriendPicture frames = new FriendPicture(40.0);
 
    public State state() {
       return this.state;
@@ -104,7 +112,7 @@ public final class BeatSound {
 
    private void open() {
       try {
-         this.server = new SongServer(n -> n == this.id ? this.file : null);
+         this.server = new SongServer(n -> n == this.id ? this.file : null, n -> n == this.filmId ? this.film : null, d -> this.frames.take(d));
       } catch (IOException e) {
          this.state = State.FAILED;
          return;
@@ -130,6 +138,12 @@ public final class BeatSound {
             if (this.file != null) {
                this.send();
             }
+
+            this.sendFilm();
+         } else if (k.equals("film")) {
+            if (o.get("id").getAsInt() == this.filmId) {
+               this.filmLong = o.get("ms").getAsDouble();
+            }
          } else if (o.has("id") && o.get("id").getAsInt() == this.id) {
             switch (k) {
                case "loaded" -> {
@@ -152,6 +166,50 @@ public final class BeatSound {
             }
          }
       }
+   }
+
+   /** The video that runs behind the song that is loaded, or null; it is there as soon as the browser has it. */
+   public void film(Path file, double at) {
+      synchronized (this.lock) {
+         boolean same = java.util.Objects.equals(file, this.film) && at == this.filmAt;
+         this.frames = new FriendPicture(40.0);
+         if (!same) {
+            this.film = file;
+            this.filmAt = at;
+            this.filmLong = 0.0;
+            this.filmId++;
+            this.filmSeen = false;
+            this.sendFilm();
+         }
+      }
+   }
+
+   private void sendFilm() {
+      if (this.ready && this.page != null) {
+         this.page.js("beat.film(" + this.filmId + "," + (this.film == null ? "null" : GSON.toJson(this.server.film(this.filmId))) + "," + this.filmAt + "," + GSON.toJson(this.server.frame()) + "," + this.filmSeen + ")");
+      }
+   }
+
+   /** Only while somebody sees it does it cost anything. */
+   public void filmSeen(boolean on) {
+      synchronized (this.lock) {
+         if (on != this.filmSeen) {
+            this.filmSeen = on;
+            if (this.ready && this.film != null) {
+               this.page.js("beat.seen(" + on + ")");
+            }
+         }
+      }
+   }
+
+   /** The video's picture, if it runs at this place of the song, or null. */
+   public java.awt.image.BufferedImage film(double ms) {
+      return this.film == null || ms < this.filmAt || ms > this.filmAt + this.filmLong ? null : this.frames.latest();
+   }
+
+   /** Another number for every picture. */
+   public long films() {
+      return this.frames.count();
    }
 
    /** From here on, as soon as it is ready; less than 0: with silence before it. */
@@ -264,6 +322,9 @@ public final class BeatSound {
          this.server = null;
          this.ready = false;
          this.file = null;
+         this.film = null;
+         this.filmId++;
+         this.frames = new FriendPicture(40.0);
          this.wanted = Double.NaN;
          this.state = State.NONE;
       }

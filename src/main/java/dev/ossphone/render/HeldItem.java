@@ -56,11 +56,19 @@ final class HeldItem {
          return;
       }
 
+      boolean hides = dev.ossphone.OssConfig.get().hideHeld();
       Matrix4f at;
       if (shield) {
-         at = hold.strapped(this.blocking(player.isUsingItem() && player.getUsedItemHand() == hand));
+         float block = this.blocking(player.isUsingItem() && player.getUsedItemHand() == hand);
+         if (hides && block < 0.05F) {
+            return;
+         }
+
+         at = hold.strapped(block);
          // Seen from inside, by its handle, like the game shows it.
          at.scale((float)(1.0 / size)).rotateY((float)Math.PI);
+      } else if (hides) {
+         return;
       } else {
          boolean flat = !this.model.usesBlockLight();
          float scale = (float)(1.0 / Math.max(size, 0.9));

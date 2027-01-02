@@ -91,6 +91,9 @@ public final class PoolApp implements PhoneApp {
    private float scrollMax;
    // The finger.
    private boolean turned;
+   /** In the whole window the table stands in the middle: what is left beside it. */
+   private float offX;
+   private float offY;
    private Drag drag = Drag.NONE;
    private float pressX;
    private float pressY;
@@ -198,6 +201,16 @@ public final class PoolApp implements PhoneApp {
    @Override
    public boolean landscape() {
       return true;
+   }
+
+   @Override
+   public boolean canFull() {
+      return true;
+   }
+
+   @Override
+   public float fullScale(int w, int h) {
+      return Math.min(w / PhoneOS.LW, h / PhoneOS.LH);
    }
 
    @Override
@@ -349,6 +362,69 @@ public final class PoolApp implements PhoneApp {
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      boolean big = os.big();
+      this.offX = big ? (os.lw() - PhoneOS.LW) * 0.5F : 0.0F;
+      this.offY = big ? (os.lh() - PhoneOS.LH) * 0.5F : 0.0F;
+      if (!big) {
+         this.stage = null;
+         this.turnedStage = null;
+         this.paint(g, os);
+         return;
+      }
+
+      g.setPaint(new java.awt.GradientPaint(0.0F, 0.0F, new Color(0x1B1413), 0.0F, os.lh(), new Color(0x0A0808)));
+      g.fill(new java.awt.geom.Rectangle2D.Float(-1.0F, -1.0F, os.lw() + 2.0F, os.lh() + 2.0F));
+      this.stage(g, os);
+   }
+
+   /** As the phone's upright screen has it, and the same turned for the window. */
+   private java.awt.image.BufferedImage stage;
+   private java.awt.image.BufferedImage turnedStage;
+
+   /** In the whole window: all pictures are made for the upright screen of a phone that is held sideways, so it is painted like that and then turned. */
+   private void stage(Graphics2D g, PhoneOS os) {
+      AffineTransform at = g.getTransform();
+      double s = at.getScaleX();
+      int w = (int)Math.round(PhoneOS.W * s);
+      int h = (int)Math.round(PhoneOS.H * s);
+      if (this.stage == null || this.stage.getWidth() != w || this.stage.getHeight() != h) {
+         this.stage = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+         this.turnedStage = new java.awt.image.BufferedImage(h, w, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      }
+
+      Graphics2D q = this.stage.createGraphics();
+      try {
+         q.setRenderingHints(g.getRenderingHints());
+         q.scale(s, s);
+         q.translate(0.0, PhoneOS.H);
+         q.rotate(-Math.PI / 2.0);
+         this.paint(q, os);
+      } finally {
+         q.dispose();
+      }
+
+      int[] from = ((java.awt.image.DataBufferInt)this.stage.getRaster().getDataBuffer()).getData();
+      int[] to = ((java.awt.image.DataBufferInt)this.turnedStage.getRaster().getDataBuffer()).getData();
+      // In small squares: the memory gives rows quickly and columns slowly.
+      dev.ossphone.os.Aside.rows((w + 31) / 32, part -> {
+         int end = Math.min(w, part * 32 + 32);
+         for (int left = 0; left < h; left += 32) {
+            int right = Math.min(h, left + 32);
+            for (int y = part * 32; y < end; y++) {
+               int i = y * h + left;
+               int k = (h - 1 - left) * w + y;
+               for (int x = left; x < right; x++, k -= w) {
+                  to[i++] = from[k];
+               }
+            }
+         }
+      });
+      g.setTransform(AffineTransform.getTranslateInstance(Math.round(this.offX * s), Math.round(this.offY * s)));
+      g.drawImage(this.turnedStage, 0, 0, null);
+      g.setTransform(at);
+   }
+
+   private void paint(Graphics2D g, PhoneOS os) {
       if (this.look == null) {
          this.look = new Look(os.fonts::bold);
          this.hall = new Hall(this.look, os.fonts::bold);
@@ -584,6 +660,9 @@ public final class PoolApp implements PhoneApp {
       Coach.draw(g, 1006.0, 46.0, 50.0, 60.0, 0.0, false);
       this.hits.add(790.0F, 12.0F, 262.0F, 62.0F, () -> this.learn(Lesson.basics()));
       this.player(g, os);
+      g.setColor(new Color(10, 12, 18, 130));
+      g.fill(new java.awt.geom.Ellipse2D.Float(1020.0F, 88.0F, 48.0F, 48.0F));
+      os.corners(g, this.hits, 1044.0F, 112.0F, INK);
       g.setComposite(full);
    }
 
@@ -1091,6 +1170,7 @@ public final class PoolApp implements PhoneApp {
 
       this.note(g, KEYS - 1.0F, 192.0F, OssConfig.get().poolMusic() > 0);
       this.hits.add(KEYS - 36.0F, 156.0F, 72.0F, 72.0F, OssConfig.get()::switchPoolMusic);
+      os.corners(g, this.hits, KEYS, 272.0F, INK);
       this.chevron(g, KEYS, 106.0F);
       this.hits.add(KEYS - 36.0F, 70.0F, 72.0F, 72.0F, this::goBack);
       if (game.phase == Game.Phase.OVER || pool.friendLeft() || game.lesson != null) {
@@ -1262,11 +1342,11 @@ public final class PoolApp implements PhoneApp {
 
    /** Of the screen turned sideways, whichever way it is shown. */
    private float sideX(float x, float y) {
-      return this.turned ? x : PhoneOS.H - y;
+      return this.turned ? x - this.offX : PhoneOS.H - y;
    }
 
    private float sideY(float x, float y) {
-      return this.turned ? y : x;
+      return this.turned ? y - this.offY : x;
    }
 
    private static double tableX(float y) {
@@ -1283,7 +1363,7 @@ public final class PoolApp implements PhoneApp {
          return false;
       }
 
-      this.turned = os.landscapeActive();
+      this.turned = os.sideways();
       float x = this.sideX(px, py);
       float y = this.sideY(px, py);
       this.pressX = this.lastX = x;

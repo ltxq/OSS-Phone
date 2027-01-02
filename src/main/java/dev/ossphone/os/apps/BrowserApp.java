@@ -41,8 +41,6 @@ public final class BrowserApp implements PhoneApp {
    private static final int WIDE_BAR = 52;
    private static final int WIDE_W = 768;
    private static final double WIDE_SCALE = 1092.0 / WIDE_W;
-   private static final int WIDE_H = (int)Math.round((512 - WIDE_BAR) / WIDE_SCALE);
-   private static final int FULL_H = (int)Math.round(512 / WIDE_SCALE);
    private static final float SHEET_ROW = 62.0F;
    private static final float SHEET_H = 620.0F;
    private static final float TILE = 84.0F;
@@ -74,6 +72,9 @@ public final class BrowserApp implements PhoneApp {
    private boolean fresh;
    private String query = "";
    private boolean land;
+   private boolean big;
+   private float lw = PhoneOS.LW;
+   private float lh = PhoneOS.LH;
    private PhoneOS turned;
    private boolean onPage;
    private float sheetScroll;
@@ -114,9 +115,12 @@ public final class BrowserApp implements PhoneApp {
    private void draw(Graphics2D g, PhoneOS os) {
       PhoneBrowser browser = PhoneBrowser.get();
       this.land = os.landscapeLayout();
+      this.big = this.land && os.big();
+      this.lw = os.lw();
+      this.lh = os.lh();
       this.hits.clear();
-      int w = (int)(this.land ? PhoneOS.LW : PhoneOS.W);
-      int h = (int)(this.land ? PhoneOS.LH : PhoneOS.H);
+      int w = (int)(this.land ? this.lw : PhoneOS.W);
+      int h = (int)(this.land ? this.lh : PhoneOS.H);
       g.setColor(this.home ? Ui.GROUPED_BG : BAR);
       g.fillRect(0, 0, w + 1, h + 1);
       if (this.over != Over.NONE) {
@@ -138,17 +142,23 @@ public final class BrowserApp implements PhoneApp {
       }
 
       boolean full = this.land && browser.page() != null && browser.page().full();
-      PhonePage page = !os.inFront(this) ? browser.page() : this.land ? browser.shown(WIDE_W, full ? FULL_H : WIDE_H, WIDE_SCALE) : browser.shown(CSS_W, CSS_H, SCALE);
+      PhonePage page = !os.inFront(this) ? browser.page() : this.land ? browser.shown((int)Math.round(w / this.scale()), (int)Math.round((full ? h : h - WIDE_BAR) / this.scale()), this.fine(os)) : browser.shown(CSS_W, CSS_H, SCALE);
       if (page == null) {
          // The one before is still closing.
          this.hits.clear();
          g.setColor(Color.WHITE);
-         g.fillRect(0, 0, (int)PhoneOS.LW, (int)PhoneOS.LW);
+         g.fillRect(0, 0, (int)Math.max(this.lw, PhoneOS.LW), (int)Math.max(this.lh, PhoneOS.LW));
          return;
       }
 
       if (page.takeFullChanged()) {
-         this.turn(os, page.full());
+         if (page.full() && !this.land) {
+            this.ownFull = true;
+            os.setBig(true);
+         } else if (!page.full() && this.ownFull) {
+            this.ownFull = false;
+            os.setBig(false);
+         }
       }
 
       this.touch.step(page, this.scale());
@@ -177,8 +187,16 @@ public final class BrowserApp implements PhoneApp {
    // ------------------------------------------------------------------ the page
 
    private double scale() {
-      return this.land ? WIDE_SCALE : SCALE;
+      return this.big ? 1.0 : this.land ? WIDE_SCALE : SCALE;
    }
+
+   /** Pixels of the page's picture for one of its own: in the window as many as are seen, up to what still runs well. */
+   private double fine(PhoneOS os) {
+      return this.big ? Math.max(1.0, Math.min(1.5, os.fullK())) : WIDE_SCALE;
+   }
+
+   /** The window was filled because something on the page wanted to be that large. */
+   private boolean ownFull;
 
    private int pageTop(PhonePage page) {
       return !this.land ? PAGE_Y : page.full() ? 0 : WIDE_BAR;
@@ -200,7 +218,7 @@ public final class BrowserApp implements PhoneApp {
       }
 
       // Right after turning, the newest picture still has the old shape.
-      boolean fits = frame != null && Math.abs(frame.getWidth() - w) < 4;
+      boolean fits = frame != null && Math.abs(frame.getWidth() - (this.big ? w * this.fine(os) : w)) < 4;
       if (fits) {
          Shape clip = g.getClip();
          g.clipRect(0, top, w, bottom - top);
@@ -337,8 +355,8 @@ public final class BrowserApp implements PhoneApp {
       }
 
       this.hits.clear();
-      float areaW = this.land ? PhoneOS.LW : PhoneOS.W;
-      float areaH = this.land ? PhoneOS.LH : PhoneOS.H;
+      float areaW = this.land ? this.lw : PhoneOS.W;
+      float areaH = this.land ? this.lh : PhoneOS.H;
       float w = 440.0F;
       float h = item.care() ? 264.0F : 226.0F;
       float x = (areaW - w) * 0.5F;
@@ -430,14 +448,27 @@ public final class BrowserApp implements PhoneApp {
 
    private void wideBar(Graphics2D g, PhoneOS os, PhonePage page) {
       g.setColor(BAR);
-      g.fillRect(0, 0, (int)PhoneOS.LW + 1, WIDE_BAR);
+      g.fillRect(0, 0, (int)this.lw + 1, WIDE_BAR);
       Icons.CHEVRON_LEFT.draw(g, 34.0F, 26.0F, 26.0F, PhoneBrowser.get().canBack() ? Ui.BLUE : FAINT);
       this.hits.add(0.0F, 0.0F, 66.0F, WIDE_BAR, () -> this.pageBack(page));
-      this.field(g, os, page, 70.0F, 5.0F, 930.0F, 42.0F);
-      Font f = os.fonts.semibold(18.0F);
-      Ui.center(g, f, Ui.BLUE, "Upright", 1046.0F, 32.0F);
-      this.hits.add(1006.0F, 0.0F, 86.0F, WIDE_BAR, () -> this.turn(os, false));
-      this.line(g, page, WIDE_BAR - 1, (int)PhoneOS.LW);
+      float from = 70.0F;
+      if (this.big) {
+         Icons.CHEVRON_RIGHT.draw(g, 82.0F, 26.0F, 26.0F, PhoneBrowser.get().canForward() ? Ui.BLUE : FAINT);
+         this.hits.add(66.0F, 0.0F, 40.0F, WIDE_BAR, () -> PhoneBrowser.get().move(1));
+         from = 112.0F;
+      }
+
+      os.corners(g, this.hits, this.lw - 32.0F, 26.0F, Ui.BLUE);
+      float end = this.lw - 66.0F;
+      if (!this.big) {
+         Font f = os.fonts.semibold(18.0F);
+         Ui.center(g, f, Ui.BLUE, "Upright", this.lw - 100.0F, 32.0F);
+         this.hits.add(this.lw - 142.0F, 0.0F, 82.0F, WIDE_BAR, () -> this.turn(os, false));
+         end = this.lw - 150.0F;
+      }
+
+      this.field(g, os, page, from, 5.0F, end - from, 42.0F);
+      this.line(g, page, WIDE_BAR - 1, (int)this.lw);
    }
 
    /** The line under the bar, blue as far as the page is loaded. */
@@ -551,7 +582,7 @@ public final class BrowserApp implements PhoneApp {
       g.setColor(Ui.SEPARATOR);
       g.fillRect(0, PAGE_END, PhoneOS.W, 1);
       float cy = PAGE_END + 36.0F;
-      float step = PhoneOS.W / 6.0F;
+      float step = PhoneOS.W / 7.0F;
       Icons.CHEVRON_LEFT.draw(g, step * 0.5F, cy, 30.0F, Ui.BLUE);
       this.tool(0, () -> this.pageBack(page));
       Icons.CHEVRON_RIGHT.draw(g, step * 1.5F, cy, 30.0F, browser.canForward() ? Ui.BLUE : FAINT);
@@ -568,8 +599,9 @@ public final class BrowserApp implements PhoneApp {
       g.draw(Ui.round(tx - 13.0F, cy - 13.0F, 26.0F, 26.0F, 6.0F));
       Ui.center(g, os.fonts.bold(15.0F), Ui.BLUE, String.valueOf(browser.tabs().size()), tx, cy + 5.5F);
       this.tool(4, () -> this.showTabs(browser));
-      Icons.GRID.draw(g, step * 5.5F, cy, 28.0F, Ui.BLUE);
-      this.tool(5, () -> {
+      os.corners(g, this.hits, step * 5.5F, cy, Ui.BLUE);
+      Icons.GRID.draw(g, step * 6.5F, cy, 28.0F, Ui.BLUE);
+      this.tool(6, () -> {
          this.home = true;
          this.editing = false;
          this.touch.stop();
@@ -577,7 +609,7 @@ public final class BrowserApp implements PhoneApp {
    }
 
    private void tool(int i, Runnable action) {
-      this.hits.add(PhoneOS.W / 6.0F * i, PAGE_END, PhoneOS.W / 6.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, action);
+      this.hits.add(PhoneOS.W / 7.0F * i, PAGE_END, PhoneOS.W / 7.0F, PhoneOS.HOME_BAR_ZONE - PAGE_END, action);
    }
 
    private static void star(Graphics2D g, float cx, float cy, float r, Color c, boolean filled) {
@@ -1065,6 +1097,14 @@ public final class BrowserApp implements PhoneApp {
          page.choose(-1);
       } else if (page.typing()) {
          page.leaveField();
+      } else if (page.full() && os.sideways()) {
+         page.leaveFull();
+         if (this.ownFull) {
+            this.ownFull = false;
+            os.setBig(false);
+         }
+      } else if (os.big()) {
+         os.setBig(false);
       } else if (os.landscapeActive()) {
          this.turn(os, false);
       } else {
@@ -1153,6 +1193,11 @@ public final class BrowserApp implements PhoneApp {
          this.turned.setLandscape(false);
          this.turned = null;
       }
+   }
+
+   @Override
+   public boolean canFull() {
+      return this.landscape();
    }
 
    @Override

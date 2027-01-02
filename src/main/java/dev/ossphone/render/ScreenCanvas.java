@@ -208,7 +208,9 @@ public final class ScreenCanvas {
                   // An app has the whole window; the phone behind it stays as it was.
                   os.tidy(0L);
                   this.forced = true;
-                  long left = FRAME_NANOS - (System.nanoTime() - start);
+                  // What moves comes as often as the monitor shows it, but not more than 125 times a second: each one is large.
+                  long each = os.moving() ? Math.min(FRAME_NANOS, Math.max(Math.max(8_000_000L, this.monitor), (long)(FullView.get().cost() * 1.4))) : FRAME_NANOS;
+                  long left = each - (System.nanoTime() - start);
                   this.sleepQuietly(Math.max(1L, left / 1_000_000L));
                   due = System.nanoTime();
                   continue;

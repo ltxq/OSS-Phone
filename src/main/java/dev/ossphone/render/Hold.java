@@ -87,6 +87,73 @@ public final class Hold {
       return NEAR / MODEL_SCALE * cover * Math.min(wide / (across * 0.5F + cover * wide * PhoneModel.SCREEN_Z), high / (up * 0.5F + cover * high * PhoneModel.SCREEN_Z));
    }
 
+   /**
+    * Where the phone is when it is flat on the screen, without a hand: part of the way from the middle to the edge of the
+    * picture, -1 to 1 (x towards the side of the hand that would hold it), and how much of the picture its long side takes.
+    */
+   public record Spot(float x, float y, float size) {
+      public static final float LEAST = 0.3F;
+      private static final Spot UPRIGHT = new Spot(0.9F, 0.0F, 0.86F);
+      private static final Spot SIDEWAYS = new Spot(0.95F, 0.2F, 0.52F);
+
+      public Spot {
+         x = Way.within(x, -1.0F, 1.0F, 0.9F);
+         y = Way.within(y, -1.0F, 1.0F, 0.0F);
+         size = Way.within(size, LEAST, 1.0F, 0.86F);
+      }
+
+      public static Spot usual(boolean side) {
+         return side ? SIDEWAYS : UPRIGHT;
+      }
+
+      public float[] numbers() {
+         return new float[]{this.x, this.y, this.size};
+      }
+
+      public static Spot of(float[] n, boolean side) {
+         return n == null || n.length != 3 ? usual(side) : new Spot(n[0], n[1], n[2]);
+      }
+
+      static Spot between(Spot a, Spot b, float t) {
+         return new Spot(lerp(t, a.x, b.x), lerp(t, a.y, b.y), lerp(t, a.size, b.size));
+      }
+   }
+
+   /** Half the phone's reach in the picture when it is flat: across and up, 1 is the edge. */
+   public static float[] half(Spot s, float turned, float wide, float high) {
+      float upright = s.size * 0.97F / PhoneModel.HEIGHT * Math.min(high, wide * PhoneModel.HEIGHT / PhoneModel.WIDTH);
+      float sideways = s.size * 0.97F / PhoneModel.HEIGHT * Math.min(wide, high * PhoneModel.HEIGHT / PhoneModel.WIDTH);
+      float one = lerp(turned, upright, sideways);
+      return new float[]{one * lerp(turned, PhoneModel.WIDTH, PhoneModel.HEIGHT) / wide, one * lerp(turned, PhoneModel.HEIGHT, PhoneModel.WIDTH) / high, one};
+   }
+
+   /**
+    * After {@link #solve}: takes the phone out of the hand and lays it flat on the screen. It is drawn as if it were right
+    * before the eye and then pushed aside as a picture, so that no edge of it shows, wherever it is.
+    *
+    * @param how 0 in the hand, 1 flat; the hand goes down out of the picture
+    */
+   public void flat(float how, Spot upright, Spot sideways, float turned, float zoom, int side, float wide, float high) {
+      if (how <= 0.0F) {
+         return;
+      }
+
+      Spot s = Spot.between(upright, sideways, turned);
+      float[] h = half(s, turned, wide, high);
+      // Millimetres to blocks, at the distance where it lies; zoomed in it is what it is in the hand.
+      float scale = lerp(zoom, h[2] * 2.0F * NEAR, this.near * MODEL_SCALE * smaller(turned));
+      float x = side * s.x * Math.max(0.0F, 0.985F - h[0]) * wide * (1.0F - zoom);
+      float y = s.y * Math.max(0.0F, 0.985F - h[1]) * high * (1.0F - zoom);
+      Matrix4f m = new Matrix4f().m20(-x).m21(-y).translate(0.0F, 0.0F, -NEAR).rotateZ((float)Math.toRadians(-90.0F * turned)).scale(scale);
+      if (how >= 1.0F) {
+         this.phone.set(m);
+      } else {
+         this.phone.lerp(m, how);
+      }
+
+      this.hand.translateLocal(0.0F, -1.6F * how * how, 0.0F);
+   }
+
    /** The place the hand lies in and the bare arm is drawn from, in the eye's view. */
    public final Matrix4f hand = new Matrix4f();
    /** From the phone's millimetres to the eye's view. */

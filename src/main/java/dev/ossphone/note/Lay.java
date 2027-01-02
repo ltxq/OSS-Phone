@@ -474,9 +474,9 @@ final class Lay {
    }
 
    /** The paper under it: {@code top} is where the text begins now, scrolled. */
-   static void paper(Graphics2D g, int paper, int lines, float y, float h, float top, int size) {
+   static void paper(Graphics2D g, int paper, int lines, int w, float y, float h, float top, int size) {
       g.setColor(Papers.paper(paper));
-      g.fill(new Rectangle2D.Float(0.0F, y, PhoneOS.W, h));
+      g.fill(new Rectangle2D.Float(0.0F, y, w, h));
       if (lines == 0) {
          return;
       }
@@ -486,16 +486,16 @@ final class Lay {
       float first = top + (float)Math.ceil((y - top) / step) * step;
       for (float ly = first; ly < y + h; ly += step) {
          if (lines == 3) {
-            for (float lx = Ui.MARGIN; lx < PhoneOS.W; lx += step) {
+            for (float lx = Ui.MARGIN; lx < w; lx += step) {
                g.fill(new Ellipse2D.Float(lx - 1.5F, ly - 1.5F, 3.0F, 3.0F));
             }
          } else {
-            g.fill(new Rectangle2D.Float(0.0F, ly, PhoneOS.W, 1.2F));
+            g.fill(new Rectangle2D.Float(0.0F, ly, w, 1.2F));
          }
       }
 
       if (lines == 2) {
-         for (float lx = Ui.MARGIN; lx < PhoneOS.W; lx += step) {
+         for (float lx = Ui.MARGIN; lx < w; lx += step) {
             g.fill(new Rectangle2D.Float(lx, y, 1.2F, h));
          }
       }

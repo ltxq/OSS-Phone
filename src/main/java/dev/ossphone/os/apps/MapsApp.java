@@ -29,12 +29,15 @@ import java.util.List;
  */
 public final class MapsApp implements PhoneApp {
    private static final int CELL = 4;
-   private static final int COLS = PhoneOS.W / CELL;
    private static final int ROWS = PhoneOS.H / CELL;
    private static final int[] SCALES = {1, 2, 4, 8};
    private static final float SHEET_Y = 880.0F;
    private final Hits hits = new Hits();
-   private final BufferedImage image = new BufferedImage(COLS, ROWS, BufferedImage.TYPE_INT_ARGB);
+   /** How wide the map is: in the whole window more than the phone. What lies on it keeps its width. */
+   private int w = PhoneOS.W;
+   private int cols = PhoneOS.W / CELL;
+   private int[] colors = new int[0];
+   private BufferedImage image = new BufferedImage(this.cols, ROWS, BufferedImage.TYPE_INT_ARGB);
    private int zoom = 1;
    private int panX;
    private int panZ;
@@ -67,13 +70,23 @@ public final class MapsApp implements PhoneApp {
       this.hits.clear();
       Device.World w = Device.get().world();
       int scale = SCALES[this.zoom];
+      this.w = Math.round(os.w());
+      // An even number: the middle is between two of them.
+      int cols = this.w <= PhoneOS.W ? PhoneOS.W / CELL : (this.w / CELL + 2) / 2 * 2;
+      if (cols != this.cols) {
+         this.cols = cols;
+         this.image = new BufferedImage(cols, ROWS, BufferedImage.TYPE_INT_ARGB);
+         this.builtScale = 0;
+      }
+
       int cx = w.x() + this.panX;
       int cz = w.z() + this.panZ;
       long now = System.currentTimeMillis();
       if (cx != this.builtX || cz != this.builtZ || scale != this.builtScale || now - this.builtAt > 2000L || Device.get().mapRevision() != this.builtSaved) {
          this.builtSaved = Device.get().mapRevision();
-         int[] colors = Device.get().map(cx, cz, COLS, ROWS, scale);
-         this.image.setRGB(0, 0, COLS, ROWS, colors, 0, COLS);
+         int[] colors = Device.get().map(cx, cz, this.cols, ROWS, scale);
+         this.colors = colors;
+         this.image.setRGB(0, 0, this.cols, ROWS, colors, 0, this.cols);
          this.builtX = cx;
          this.builtZ = cz;
          this.builtScale = scale;
@@ -81,17 +94,22 @@ public final class MapsApp implements PhoneApp {
       }
 
       g.setColor(Ui.shade(0xFFDEDED6, 0xFF1E2024));
-      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-      g.drawImage(this.image, 0, 0, PhoneOS.W, ROWS * CELL, null);
-      g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      g.fillRect(0, 0, this.w, PhoneOS.H);
+      if (this.w > PhoneOS.W) {
+         dev.ossphone.camera.Scaler.squares(g, this.colors, this.cols, ROWS, Math.round((this.w - this.cols * CELL) * 0.5F), 0, CELL, Ui.shade(0xFFDEDED6, 0xFF1E2024).getRGB() & 0xFFFFFF);
+      } else {
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+         g.drawImage(this.image, 0, 0, this.cols * CELL, ROWS * CELL, null);
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      }
+
       if (Ui.dark()) {
          g.setColor(new Color(8, 10, 18, 110));
-         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+         g.fillRect(0, 0, this.w, PhoneOS.H);
       }
 
       // The player: blue dot with a heading cone. Map up is north (-Z); yaw 0 faces south.
-      float px = PhoneOS.W * 0.5F - (float)this.panX / scale * CELL;
+      float px = this.w * 0.5F - (float)this.panX / scale * CELL;
       float py = ROWS * CELL * 0.5F - (float)this.panZ / scale * CELL;
       AffineTransform saved = g.getTransform();
       g.translate(px, py);
@@ -114,7 +132,7 @@ public final class MapsApp implements PhoneApp {
       this.aim(g, os, cx, cz);
       this.pins(g, os, w, cx, cz, scale);
       // Map buttons, top right.
-      float bx = PhoneOS.W - 74.0F;
+      float bx = this.w - 74.0F;
       g.setColor(Ui.BAR);
       g.fill(Ui.round(bx, 80.0F, 56.0F, 168.0F, 12.0F));
       g.setColor(Ui.SEPARATOR);
@@ -146,6 +164,9 @@ public final class MapsApp implements PhoneApp {
       g.fill(new Ellipse2D.Float(bx + 4.0F, 322.0F, 48.0F, 48.0F));
       Icons.PIN.draw(g, bx + 28.0F, 346.0F, 26.0F, PIN);
       this.hits.add(bx, 318.0F, 56.0F, 56.0F, () -> this.mark(w));
+      g.setColor(Ui.BAR);
+      g.fill(new Ellipse2D.Float(bx + 4.0F, 382.0F, 48.0F, 48.0F));
+      os.corners(g, this.hits, bx + 28.0F, 406.0F, Ui.GRAY);
       if (this.listing) {
          this.places(g, os, w);
          return;
@@ -181,7 +202,7 @@ public final class MapsApp implements PhoneApp {
 
    /** The cross in the middle: where a new pin goes. Around the player's dot while the map is not moved. */
    private void aim(Graphics2D g, PhoneOS os, int cx, int cz) {
-      float x = PhoneOS.W * 0.5F;
+      float x = this.w * 0.5F;
       float y = ROWS * CELL * 0.5F;
       boolean moved = this.panX != 0 || this.panZ != 0;
       float from = moved ? 7.0F : 21.0F;
@@ -223,7 +244,7 @@ public final class MapsApp implements PhoneApp {
          return;
       }
 
-      float x = PhoneOS.W * 0.5F + (float)(p.x - cx) / scale * CELL;
+      float x = this.w * 0.5F + (float)(p.x - cx) / scale * CELL;
       float y = ROWS * CELL * 0.5F + (float)(p.z - cz) / scale * CELL;
       double d = Math.hypot(x - px, y - py);
       if (d < 26.0) {
@@ -287,9 +308,9 @@ public final class MapsApp implements PhoneApp {
             continue;
          }
 
-         float x = PhoneOS.W * 0.5F + (float)(p.x - cx) / scale * CELL;
+         float x = this.w * 0.5F + (float)(p.x - cx) / scale * CELL;
          float y = ROWS * CELL * 0.5F + (float)(p.z - cz) / scale * CELL;
-         if (x < -20.0F || x > PhoneOS.W + 20.0F || y < 60.0F || y > this.sheet() + 30.0F) {
+         if (x < -20.0F || x > this.w + 20.0F || y < 60.0F || y > this.sheet() + 30.0F && x < PhoneOS.W) {
             continue;
          }
 
@@ -442,8 +463,11 @@ public final class MapsApp implements PhoneApp {
 
    private void places(Graphics2D g, PhoneOS os, Device.World w) {
       float top = 150.0F;
-      g.setColor(new Color(0, 0, 0, 90));
-      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      if (this.w <= PhoneOS.W) {
+         g.setColor(new Color(0, 0, 0, 90));
+         g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      }
+
       g.setColor(Ui.SHEET);
       g.fill(Ui.round(0.0F, top, PhoneOS.W, PhoneOS.H, 24.0F));
       this.hits.add(0.0F, 0.0F, PhoneOS.W, top, () -> this.listing = false);
@@ -534,6 +558,17 @@ public final class MapsApp implements PhoneApp {
    }
 
    @Override
+   public boolean canFull() {
+      return true;
+   }
+
+   /** As high as on the phone, so that everything is as small as on a desk. */
+   @Override
+   public float fullScale(int w, int h) {
+      return h / (float)PhoneOS.H;
+   }
+
+   @Override
    public boolean wantsText() {
       return this.listing || this.renaming;
    }
@@ -602,7 +637,7 @@ public final class MapsApp implements PhoneApp {
       if (this.hits.press(x, y)) {
          this.revision++;
          return false;
-      } else if (y < this.sheet()) {
+      } else if (y < this.sheet() || x > PhoneOS.W) {
          this.dragging = true;
          this.dragX = x;
          this.dragY = y;

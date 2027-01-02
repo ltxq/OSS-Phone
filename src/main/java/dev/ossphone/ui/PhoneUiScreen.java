@@ -352,7 +352,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          return false;
       }
 
-      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey, OssPhone.showKey, OssPhone.lockKey).noneMatch(k -> k.matches(event));
+      return java.util.stream.Stream.of(OssPhone.replyKey, OssPhone.answerKey, OssPhone.hangUpKey, OssPhone.openKey, OssPhone.holdKey, OssPhone.rotateKey, OssPhone.zoomKey, OssPhone.showKey, OssPhone.lockKey, OssPhone.fullKey).noneMatch(k -> k.matches(event));
    }
 
    @Override
@@ -448,6 +448,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          return true;
       } else if (OssPhone.rotateKey.matches(event)) {
          post(PhoneOS::toggleLandscape);
+         return true;
+      } else if (OssPhone.fullKey.matches(event)) {
+         post(PhoneOS::toggleBig);
          return true;
       } else if (OssPhone.zoomKey.matches(event)) {
          PhoneRenderer.state().toggleZoom();

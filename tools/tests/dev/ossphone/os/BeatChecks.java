@@ -475,7 +475,7 @@ public final class BeatChecks {
       scroll.setAccessible(true);
       scroll.set(app, 2000.0F);
       draw(3);
-      tap(126.0F, 388.0F + 942.0F - (Float)scroll.get(app) + 30.0F);
+      tap(126.0F, 388.0F + 1108.0F - (Float)scroll.get(app) + 30.0F);
       draw(3);
       SHOTS.add(draw(3));
       os.key(Keys.of('A'));

@@ -65,6 +65,7 @@ public final class NotesApp implements PhoneApp {
    private Set<Note> picked;
    private Gate gate;
    private float pressX;
+   private boolean onWriter;
 
    /** What waits behind the password. */
    private static final class Gate {
@@ -140,6 +141,7 @@ public final class NotesApp implements PhoneApp {
    private void open(Note n, PhoneOS os) {
       this.withPage(n, page -> {
          this.close();
+         this.searching &= !this.wide;
          String from = this.folder == null ? Lang.t("Notes") : this.folder;
          this.writer = new Writer(book(), n, page, ACCENT, from, new Writer.Host() {
             @Override
@@ -328,6 +330,11 @@ public final class NotesApp implements PhoneApp {
 
    @Override
    public void render(Graphics2D g, float mx, float my, PhoneOS os) {
+      if (this.wide) {
+         this.wide = false;
+         this.searching &= this.writer == null;
+      }
+
       Note asked = book().asked();
       if (asked != null) {
          this.choosing = false;
@@ -339,12 +346,74 @@ public final class NotesApp implements PhoneApp {
       if (this.gate != null) {
          this.password(g, os);
       } else if (this.writer != null) {
+         this.writer.wide(PhoneOS.W);
          this.writer.render(g, os);
       } else if (this.choosing) {
          this.folders(g, os);
       } else {
          this.list(g, os);
       }
+   }
+
+   /** In the whole window: the notes on the left, and the one that is open beside them. */
+   private static final float SIDE = PhoneOS.W + 1.0F;
+   private boolean wide;
+
+   @Override
+   public void renderFull(Graphics2D g, float w, float h, float mx, float my, PhoneOS os) {
+      Note asked = book().asked();
+      if (asked != null) {
+         this.choosing = false;
+         this.picked = null;
+         this.open(asked, os);
+      }
+
+      this.wide = true;
+      this.hits.clear();
+      java.awt.geom.AffineTransform at = g.getTransform();
+      java.awt.Shape clip = g.getClip();
+      g.clip(new Rectangle2D.Float(0.0F, 0.0F, PhoneOS.W, h));
+      if (this.gate != null) {
+         this.password(g, os);
+      } else if (this.choosing) {
+         this.folders(g, os);
+      } else {
+         this.list(g, os);
+      }
+
+      g.setClip(clip);
+      g.setColor(Ui.SEPARATOR);
+      g.fill(new Rectangle2D.Float(PhoneOS.W, 0.0F, SIDE - PhoneOS.W, h));
+      g.translate(SIDE, 0.0F);
+      g.clip(new Rectangle2D.Float(0.0F, 0.0F, w - SIDE, h));
+      if (this.writer != null) {
+         this.writer.wide(w - SIDE);
+         this.writer.render(g, os);
+      } else {
+         g.setColor(Ui.PAGE);
+         g.fill(new Rectangle2D.Float(0.0F, 0.0F, w - SIDE, h));
+         Icons.COMPOSE.draw(g, (w - SIDE) * 0.5F, h * 0.5F - 40.0F, 64.0F, Ui.TERTIARY);
+         Ui.center(g, os.fonts.regular(22.0F), Ui.SECONDARY, "Choose a note, or click the pencil", (w - SIDE) * 0.5F, h * 0.5F + 30.0F);
+      }
+
+      g.setTransform(at);
+      g.setClip(clip);
+   }
+
+   /** The place is in the note that is open beside the list. */
+   private boolean beside(float x) {
+      return this.wide && x >= SIDE;
+   }
+
+   @Override
+   public boolean canFull() {
+      return true;
+   }
+
+   /** As high as on the phone, so that everything is as small as on a desk. */
+   @Override
+   public float fullScale(int w, int h) {
+      return h / (float)PhoneOS.H;
    }
 
    private void password(Graphics2D g, PhoneOS os) {
@@ -734,6 +803,7 @@ public final class NotesApp implements PhoneApp {
          });
          Icons.MORE.draw(g, PhoneOS.W - 36.0F, 96.0F, 28.0F, ACCENT);
          this.hits.add(PhoneOS.W - 80.0F, 66.0F, 80.0F, 58.0F, () -> os.show(this.listMenu(os, all), PhoneOS.W - 30.0F, 112.0F));
+         os.corners(g, this.hits, PhoneOS.W - 92.0F, 96.0F, ACCENT);
       }
 
       Font big = os.fonts.thaiBold(44.0F);
@@ -855,12 +925,21 @@ public final class NotesApp implements PhoneApp {
 
    // ------------------------------------------------------------ input
 
+   /** What is typed is for the list although a note is open beside it. */
+   private boolean searches() {
+      return this.wide && this.searching;
+   }
+
    private boolean writes() {
       return this.gate == null && this.writer != null;
    }
 
    @Override
    public Menu menu(float x, float y, PhoneOS os) {
+      if (this.wide) {
+         return !this.beside(x) ? this.hits.menu(x, y) : this.writes() ? this.writer.menu(x - SIDE, y) : null;
+      }
+
       return this.writes() ? this.writer.menu(x, y) : this.hits.menu(x, y);
    }
 
@@ -868,7 +947,22 @@ public final class NotesApp implements PhoneApp {
    public boolean press(float x, float y, PhoneOS os) {
       this.pressX = x;
       this.hits.bump();
-      if (this.writes()) {
+      if (this.beside(x)) {
+         this.searching = false;
+         if (!this.writes()) {
+            return false;
+         }
+
+         os.shift(SIDE);
+         try {
+            return this.onWriter = this.writer.press(x - SIDE, y);
+         } finally {
+            os.shift(0.0F);
+         }
+      }
+
+      this.onWriter = false;
+      if (this.writes() && !this.wide) {
          return this.writer.press(x, y);
       }
 
@@ -881,7 +975,11 @@ public final class NotesApp implements PhoneApp {
 
    @Override
    public void drag(float x, float y, PhoneOS os) {
-      if (this.writes()) {
+      if (this.wide) {
+         if (this.onWriter && this.writes()) {
+            this.writer.drag(x - SIDE, y);
+         }
+      } else if (this.writes()) {
          this.writer.drag(x, y);
       }
    }
@@ -895,7 +993,7 @@ public final class NotesApp implements PhoneApp {
 
    @Override
    public void scroll(float x, float y, double amount, PhoneOS os) {
-      if (this.writes()) {
+      if (this.writes() && (!this.wide || this.beside(x))) {
          this.writer.scroll(amount);
       } else if (this.gate == null) {
          // How far it can go is seen to while drawing.
@@ -918,7 +1016,7 @@ public final class NotesApp implements PhoneApp {
       if (this.gate != null) {
          this.gate.wrong = null;
          this.gate.word[this.gate.at].insert(text.replaceAll("\\R", ""));
-      } else if (this.writer != null) {
+      } else if (this.writer != null && !this.searches()) {
          this.writer.typed(text);
       } else if (this.searching) {
          this.search.insert(text.replaceAll("\\R", " "));
@@ -944,7 +1042,7 @@ public final class NotesApp implements PhoneApp {
          } else if (!this.gate.word[this.gate.at].key(key)) {
             return false;
          }
-      } else if (this.writer != null) {
+      } else if (this.writer != null && !this.searches()) {
          return this.writer.key(key);
       } else if (!this.searching) {
          return false;
@@ -962,8 +1060,13 @@ public final class NotesApp implements PhoneApp {
    public boolean back(PhoneOS os) {
       if (this.gate != null) {
          this.gate = null;
-      } else if (this.writer != null) {
+      } else if (this.writer != null && !this.searches()) {
          if (!this.writer.back()) {
+            if (this.wide) {
+               // The note stays open when the window is left.
+               return false;
+            }
+
             this.close();
          }
       } else if (this.picked != null) {
@@ -1011,16 +1114,16 @@ public final class NotesApp implements PhoneApp {
 
    @Override
    public int stateHash() {
-      if (this.writes()) {
+      if (this.writes() && !this.wide) {
          return this.hits.revision() * 31 + this.writer.stateHash();
       }
 
-      int h = ((this.hits.revision() * 31 + this.search.hashCode()) * 31 + book().revision()) * 31 + Peek.loaded();
+      int h = (this.writes() ? this.writer.stateHash() * 127 : 0) + ((this.hits.revision() * 31 + this.search.hashCode()) * 31 + book().revision()) * 31 + Peek.loaded();
       return this.wantsText() ? h * 31 + (int)(System.currentTimeMillis() / 530L) : h;
    }
 
    @Override
    public boolean wantsText() {
-      return this.gate != null || (this.writer != null ? this.writer.writes() : this.searching);
+      return this.gate != null || (this.writer != null && !this.searches() ? this.writer.writes() : this.searching);
    }
 }

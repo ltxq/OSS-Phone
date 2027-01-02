@@ -31,6 +31,8 @@ public final class OssPhone implements ClientModInitializer {
    public static KeyMapping replyKey;
    public static KeyMapping zoomKey;
    public static KeyMapping rotateKey;
+   /** The open app into the whole window, and back. */
+   public static KeyMapping fullKey;
    private static GameDevice device;
 
    /** What the phone knows of the game. From the start of the game on. */
@@ -74,6 +76,7 @@ public final class OssPhone implements ClientModInitializer {
       holdKey = Mc.key("key.ossphone.hold", InputConstants.KEY_J);
       zoomKey = Mc.key("key.ossphone.zoom", InputConstants.KEY_Z);
       rotateKey = Mc.key("key.ossphone.rotate", InputConstants.KEY_R);
+      fullKey = Mc.key("key.ossphone.full", InputConstants.KEY_F);
       backKey = Mc.key("key.ossphone.back", InputConstants.UNKNOWN.getValue());
       showKey = Mc.key("key.ossphone.show", InputConstants.KEY_U);
       lockKey = Mc.key("key.ossphone.lock", InputConstants.UNKNOWN.getValue());

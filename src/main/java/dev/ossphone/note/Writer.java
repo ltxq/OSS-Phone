@@ -95,6 +95,9 @@ public final class Writer {
    private String foundOf = "";
    private boolean counts;
    private float pressX;
+   /** How wide it is, and where the text begins: on a wide page the lines are not longer than one can read. */
+   private int w = PhoneOS.W;
+   private float left = Ui.MARGIN;
    private long pressedAt;
    private int presses;
    private int pressedOn = -1;
@@ -113,6 +116,15 @@ public final class Writer {
       this.from = from;
       this.host = host;
       this.page.snap(false, false);
+   }
+
+   public void wide(float w) {
+      this.w = Math.round(w);
+      this.left = Math.max(Ui.MARGIN, (this.w - 940.0F) * 0.5F);
+   }
+
+   private float aside() {
+      return this.over == Over.SKETCH ? (this.w - PhoneOS.W) * 0.5F : 0.0F;
    }
 
    public Note note() {
@@ -161,7 +173,17 @@ public final class Writer {
 
       this.hits.clear();
       switch (this.over) {
-         case SKETCH -> this.sketch[0].render(g, os, this.accent);
+         case SKETCH -> {
+            float aside = this.aside();
+            if (aside > 0.0F) {
+               g.setColor(Ui.GROUPED_BG);
+               g.fillRect(0, 0, this.w, PhoneOS.H);
+            }
+
+            g.translate(aside, 0.0F);
+            this.sketch[0].render(g, os, this.accent);
+            g.translate(-aside, 0.0F);
+         }
          case PHOTOS -> this.photoPage(g, os);
          case RECORDINGS -> this.recordingPage(g, os);
          case PICTURE -> this.picturePage(g, os);
@@ -172,8 +194,8 @@ public final class Writer {
          Font f = os.fonts.thai(18.0F);
          float w = Math.min(460.0F, Ui.width(g, f, this.says) + 44.0F);
          g.setColor(new Color(30, 30, 34, 225));
-         g.fill(Ui.round((PhoneOS.W - w) * 0.5F, this.bottom() - 62.0F, w, 44.0F, 22.0F));
-         Ui.center(g, f, Color.WHITE, Ui.fit(g, f, this.says, w - 30.0F), PhoneOS.W * 0.5F, this.bottom() - 33.0F);
+         g.fill(Ui.round((this.w - w) * 0.5F, this.bottom() - 62.0F, w, 44.0F, 22.0F));
+         Ui.center(g, f, Color.WHITE, Ui.fit(g, f, this.says, w - 30.0F), this.w * 0.5F, this.bottom() - 33.0F);
       }
    }
 
@@ -206,12 +228,12 @@ public final class Writer {
          }
       }
 
-      return lines.isEmpty() ? 0 : this.on(hit, lines.get(hit).letter(x - Ui.MARGIN));
+      return lines.isEmpty() ? 0 : this.on(hit, lines.get(hit).letter(x - this.left));
    }
 
    private void paper(Graphics2D g, PhoneOS os) {
       int size = this.book.size();
-      Lang.names(() -> this.lay.make(g, os.fonts, this.page, WIDE, size, this.note.lines != 0));
+      Lang.names(() -> this.lay.make(g, os.fonts, this.page, this.w - this.left * 2.0F, size, this.note.lines != 0));
       List<Lay.Line> lines = this.lay.lines();
       TextEdit edit = this.page.edit;
       int caretLine = this.lineOf(edit.caret());
@@ -224,10 +246,10 @@ public final class Writer {
       }
 
       this.textY = Math.max(0.0F, Math.min(this.textY, this.lay.height() + 50.0F - room));
-      Lay.paper(g, this.note.paper, this.note.lines, 0.0F, PhoneOS.H, top - this.textY, size);
-      this.hits.hold(0.0F, top - 8.0F, PhoneOS.W, room + 8.0F, () -> this.textMenu(os));
+      Lay.paper(g, this.note.paper, this.note.lines, this.w, 0.0F, PhoneOS.H, top - this.textY, size);
+      this.hits.hold(0.0F, top - 8.0F, this.w, room + 8.0F, () -> this.textMenu(os));
       Shape clip = g.getClip();
-      g.clip(new Rectangle2D.Float(0.0F, top - 8.0F, PhoneOS.W, room + 8.0F));
+      g.clip(new Rectangle2D.Float(0.0F, top - 8.0F, this.w, room + 8.0F));
       String text = this.page.text();
       this.spots.clear();
       this.matches();
@@ -245,7 +267,7 @@ public final class Writer {
             if (b > l.from() && a < l.to()) {
                g.setColor(k == this.foundAt ? new Color(255, 170, 30, 190) : new Color(255, 214, 60, 90));
                float x0 = l.place(Math.max(a, l.from()));
-               g.fill(Ui.round(Ui.MARGIN + x0 - 1.0F, y + 2.0F, (b >= l.to() ? l.end() : l.place(b)) - x0 + 2.0F, l.height() - 4.0F, 6.0F));
+               g.fill(Ui.round(this.left + x0 - 1.0F, y + 2.0F, (b >= l.to() ? l.end() : l.place(b)) - x0 + 2.0F, l.height() - 4.0F, 6.0F));
             }
          }
 
@@ -253,16 +275,16 @@ public final class Writer {
             float a = l.place(Math.max(l.from(), edit.from()));
             float b = edit.to() > l.to() || edit.to() == l.to() && next == l.to() ? l.end() + 6.0F : l.place(edit.to());
             g.setColor(Ui.alpha(this.accent, 80));
-            g.fill(new Rectangle2D.Float(Ui.MARGIN + a, y, Math.max(3.0F, b - a), l.height()));
+            g.fill(new Rectangle2D.Float(this.left + a, y, Math.max(3.0F, b - a), l.height()));
          }
 
-         Lang.names(() -> Lay.draw(g, os.fonts, l, text, Ui.MARGIN, y, size, this.accent, (gg, m, x, ty, w, h) -> this.thing(gg, os, m, x, ty, w, h), this.spots));
+         Lang.names(() -> Lay.draw(g, os.fonts, l, text, this.left, y, size, this.accent, (gg, m, x, ty, w, h) -> this.thing(gg, os, m, x, ty, w, h), this.spots));
          if (l.first() && (l.head().kind() == Page.Kind.TODO || l.head().kind() == Page.Kind.DONE)) {
             float ry = Math.max(y, top - 8.0F);
             float rh = Math.min(y + l.height(), top + room) - ry;
             int start = this.page.start(l.to());
             if (rh > 4.0F) {
-               this.hits.add(Ui.MARGIN + l.left() - 42.0F * Lay.scale(size), ry, 42.0F * Lay.scale(size), rh, () -> {
+               this.hits.add(this.left + l.left() - 42.0F * Lay.scale(size), ry, 42.0F * Lay.scale(size), rh, () -> {
                   this.page.tick(start);
                   this.changed(false);
                });
@@ -272,7 +294,7 @@ public final class Writer {
          if (i == caretLine && this.search == null && System.currentTimeMillis() / 530L % 2L == 0L) {
             float h = Math.min(l.height(), Lay.step(size) * 1.2F);
             g.setColor(this.accent);
-            g.fill(new Rectangle2D.Float(Ui.MARGIN + l.place(edit.caret()) - 1.0F, y + (l.height() - h) * 0.5F + 2.0F, 3.0F, h - 4.0F));
+            g.fill(new Rectangle2D.Float(this.left + l.place(edit.caret()) - 1.0F, y + (l.height() - h) * 0.5F + 2.0F, 3.0F, h - 4.0F));
          }
       }
 
@@ -286,7 +308,7 @@ public final class Writer {
 
       g.setClip(clip);
       if (text.isEmpty()) {
-         Ui.text(g, os.fonts.regular(18.0F), Ui.TERTIARY, "Type with your keyboard. Enter for a new line.", Ui.MARGIN, top + 76.0F);
+         Ui.text(g, os.fonts.regular(18.0F), Ui.TERTIARY, "Type with your keyboard. Enter for a new line.", this.left, top + 76.0F);
       }
 
       this.header(g, os);
@@ -319,33 +341,34 @@ public final class Writer {
 
    private void header(Graphics2D g, PhoneOS os) {
       g.setColor(Papers.paper(this.note.paper));
-      g.fill(new Rectangle2D.Float(0.0F, 0.0F, PhoneOS.W, this.top() - 8.0F));
+      g.fill(new Rectangle2D.Float(0.0F, 0.0F, this.w, this.top() - 8.0F));
       Icons.CHEVRON_LEFT.draw(g, 26.0F, 96.0F, 26.0F, this.accent);
       Font back = os.fonts.thai(22.0F);
-      Ui.text(g, back, this.accent, Ui.fit(g, back, this.from, 170.0F), 42.0F, 104.0F);
-      this.hits.add(0.0F, 66.0F, 220.0F, 58.0F, this.host::leave);
-      Signs.UNDO.draw(g, 262.0F, 96.0F, 28.0F, this.page.canUndo() ? this.accent : Ui.TERTIARY);
-      this.hits.add(238.0F, 66.0F, 48.0F, 58.0F, () -> {
+      Ui.text(g, back, this.accent, Ui.fit(g, back, this.from, 138.0F), 42.0F, 104.0F);
+      this.hits.add(0.0F, 66.0F, 186.0F, 58.0F, this.host::leave);
+      Signs.UNDO.draw(g, 214.0F, 96.0F, 28.0F, this.page.canUndo() ? this.accent : Ui.TERTIARY);
+      this.hits.add(190.0F, 66.0F, 48.0F, 58.0F, () -> {
          if (this.page.undo()) {
             this.changed(true);
          }
       });
-      Signs.REDO.draw(g, 312.0F, 96.0F, 28.0F, this.page.canRedo() ? this.accent : Ui.TERTIARY);
-      this.hits.add(288.0F, 66.0F, 48.0F, 58.0F, () -> {
+      Signs.REDO.draw(g, 264.0F, 96.0F, 28.0F, this.page.canRedo() ? this.accent : Ui.TERTIARY);
+      this.hits.add(240.0F, 66.0F, 48.0F, 58.0F, () -> {
          if (this.page.redo()) {
             this.changed(true);
          }
       });
-      Icons.MORE.draw(g, 366.0F, 96.0F, 28.0F, this.accent);
-      this.hits.add(340.0F, 66.0F, 54.0F, 58.0F, () -> os.show(this.noteMenu(os), 430.0F, 112.0F));
-      Ui.right(g, os.fonts.semibold(22.0F), this.accent, "Done", PhoneOS.W - Ui.MARGIN, 104.0F);
-      this.hits.add(PhoneOS.W - 112.0F, 66.0F, 112.0F, 58.0F, this.host::leave);
+      Icons.MORE.draw(g, 314.0F, 96.0F, 28.0F, this.accent);
+      os.corners(g, this.hits, 366.0F, 96.0F, this.accent);
+      this.hits.add(290.0F, 66.0F, 48.0F, 58.0F, () -> os.show(this.noteMenu(os), 380.0F, 112.0F));
+      Ui.right(g, os.fonts.semibold(22.0F), this.accent, "Done", this.w - Ui.MARGIN, 104.0F);
+      this.hits.add(this.w - 112.0F, 66.0F, 112.0F, 58.0F, this.host::leave);
       String line = this.counts ? Lang.f("{} words", this.words()) + "  \u00b7  " + Lang.f("{} letters", this.letters)
          : EDITED.format(Instant.ofEpochMilli(this.note.edited).atZone(ZoneId.systemDefault()));
       Font f = os.fonts.regular(15.0F);
-      Ui.center(g, f, Ui.SECONDARY, line, PhoneOS.W * 0.5F, 150.0F);
-      this.hits.add(100.0F, 130.0F, PhoneOS.W - 200.0F, 30.0F, () -> this.counts = !this.counts);
-      float x = PhoneOS.W * 0.5F - Ui.width(g, f, line) * 0.5F - 16.0F;
+      Ui.center(g, f, Ui.SECONDARY, line, this.w * 0.5F, 150.0F);
+      this.hits.add(100.0F, 130.0F, this.w - 200.0F, 30.0F, () -> this.counts = !this.counts);
+      float x = this.w * 0.5F - Ui.width(g, f, line) * 0.5F - 16.0F;
       if (this.note.locked()) {
          Icons.LOCK.draw(g, x, 145.0F, 16.0F, Ui.SECONDARY);
          x -= 20.0F;
@@ -387,11 +410,11 @@ public final class Writer {
 
    private void floor(Graphics2D g, float y) {
       g.setColor(Ui.BAR);
-      g.fill(new Rectangle2D.Float(0.0F, y, PhoneOS.W, PhoneOS.H - y));
+      g.fill(new Rectangle2D.Float(0.0F, y, this.w, PhoneOS.H - y));
       g.setColor(Ui.SEPARATOR);
-      g.fill(new Rectangle2D.Float(0.0F, y, PhoneOS.W, 1.0F));
+      g.fill(new Rectangle2D.Float(0.0F, y, this.w, 1.0F));
       // What is under it is not to be tapped through it.
-      this.hits.add(0.0F, y, PhoneOS.W, PhoneOS.H - y, () -> {
+      this.hits.add(0.0F, y, this.w, PhoneOS.H - y, () -> {
       });
    }
 
@@ -908,7 +931,7 @@ public final class Writer {
       Graphics2D g = img.createGraphics();
       Ui.quality(g);
       g.scale(k, k);
-      Lay.paper(g, note.paper, note.lines, 0.0F, h, 48.0F, book.size());
+      Lay.paper(g, note.paper, note.lines, PhoneOS.W, 0.0F, h, 48.0F, book.size());
       Map<String, BufferedImage> read = new HashMap<>();
       Lang.names(() -> {
          for (Lay.Line l : lay.lines()) {
@@ -959,14 +982,14 @@ public final class Writer {
 
    private void top(Graphics2D g, PhoneOS os, String title, String right, Runnable then) {
       g.setColor(Ui.GROUPED_BG);
-      g.fillRect(0, 0, PhoneOS.W, 176);
+      g.fillRect(0, 0, this.w, 176);
       Ui.text(g, os.fonts.regular(22.0F), this.accent, "Cancel", Ui.MARGIN, 104.0F);
-      this.hits.add(0.0F, 0.0F, PhoneOS.W, 176.0F, () -> {
+      this.hits.add(0.0F, 0.0F, this.w, 176.0F, () -> {
       });
       this.hits.add(0.0F, 66.0F, 150.0F, 58.0F, () -> this.over = Over.NONE);
       if (right != null) {
-         Ui.right(g, os.fonts.regular(22.0F), this.accent, right, PhoneOS.W - Ui.MARGIN, 104.0F);
-         this.hits.add(PhoneOS.W - 210.0F, 66.0F, 210.0F, 58.0F, then);
+         Ui.right(g, os.fonts.regular(22.0F), this.accent, right, this.w - Ui.MARGIN, 104.0F);
+         this.hits.add(this.w - 210.0F, 66.0F, 210.0F, 58.0F, then);
       }
 
       Ui.largeTitle(g, os, title, 160.0F, Ui.LABEL);
@@ -974,14 +997,15 @@ public final class Writer {
 
    private void photoPage(Graphics2D g, PhoneOS os) {
       g.setColor(Ui.GROUPED_BG);
-      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      float cell = PhoneOS.W / 3.0F;
-      int rows = (this.photos.size() + 2) / 3;
+      g.fillRect(0, 0, this.w, PhoneOS.H);
+      int across = Math.max(3, Math.round(this.w / 200.0F));
+      float cell = this.w / (float)across;
+      int rows = (this.photos.size() + across - 1) / across;
       this.overY = Math.max(0.0F, Math.min(this.overY, rows * cell + 240.0F - PhoneOS.H));
       for (int i = 0; i < this.photos.size(); i++) {
          Path p = this.photos.get(i);
-         float x = i % 3 * cell;
-         float y = 180.0F + i / 3 * cell - this.overY;
+         float x = i % across * cell;
+         float y = 180.0F + i / across * cell - this.overY;
          if (y + cell < 150.0F || y > PhoneOS.H) {
             continue;
          }
@@ -1004,7 +1028,7 @@ public final class Writer {
       }
 
       if (this.photos.isEmpty()) {
-         Ui.center(g, os.fonts.semibold(24.0F), Ui.LABEL, "No photos yet", PhoneOS.W * 0.5F, 470.0F);
+         Ui.center(g, os.fonts.semibold(24.0F), Ui.LABEL, "No photos yet", this.w * 0.5F, 470.0F);
       }
 
       this.top(g, os, "Photos", "From Computer", this::bring);
@@ -1027,17 +1051,17 @@ public final class Writer {
 
    private void picturePage(Graphics2D g, PhoneOS os) {
       g.setColor(Color.BLACK);
-      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
-      BufferedImage img = this.picture(this.viewed.value(), 2 * PhoneOS.W);
+      g.fillRect(0, 0, this.w, PhoneOS.H);
+      BufferedImage img = this.picture(this.viewed.value(), 2 * this.w);
       if (img != null && img != NONE) {
-         float k = Math.min(PhoneOS.W / (float)img.getWidth(), 860.0F / img.getHeight());
-         java.awt.geom.AffineTransform at = java.awt.geom.AffineTransform.getTranslateInstance((PhoneOS.W - img.getWidth() * k) * 0.5F, 566.0F - img.getHeight() * k * 0.5F);
+         float k = Math.min(this.w / (float)img.getWidth(), 860.0F / img.getHeight());
+         java.awt.geom.AffineTransform at = java.awt.geom.AffineTransform.getTranslateInstance((this.w - img.getWidth() * k) * 0.5F, 566.0F - img.getHeight() * k * 0.5F);
          at.scale(k, k);
          g.drawImage(img, at, null);
       }
 
-      this.hits.add(0.0F, 0.0F, PhoneOS.W, PhoneOS.H, () -> this.over = Over.NONE);
-      Ui.right(g, os.fonts.semibold(22.0F), Color.WHITE, "Done", PhoneOS.W - Ui.MARGIN, 104.0F);
+      this.hits.add(0.0F, 0.0F, this.w, PhoneOS.H, () -> this.over = Over.NONE);
+      Ui.right(g, os.fonts.semibold(22.0F), Color.WHITE, "Done", this.w - Ui.MARGIN, 104.0F);
       Icons.MORE.draw(g, 40.0F, 96.0F, 28.0F, Color.WHITE);
       this.hits.add(0.0F, 66.0F, 90.0F, 58.0F, () -> os.show(this.pictureMenu(this.viewed), 40.0F, 112.0F));
    }
@@ -1150,7 +1174,7 @@ public final class Writer {
 
    private void recordBar(Graphics2D g, PhoneOS os, float y) {
       g.setColor(Ui.SHEET);
-      g.fill(new Rectangle2D.Float(0.0F, y, PhoneOS.W, 64.0F));
+      g.fill(new Rectangle2D.Float(0.0F, y, this.w, 64.0F));
       Tape tape = tape();
       boolean on = System.currentTimeMillis() / 600L % 2L == 0L;
       g.setColor(Ui.alpha(Ui.RED, on ? 255 : 120));
@@ -1164,7 +1188,7 @@ public final class Writer {
          g.fill(new Rectangle2D.Float(116.0F + i * 5.4F, y + 32.0F - h * 0.5F, 3.0F, h));
       }
 
-      this.hits.add(0.0F, y, PhoneOS.W, 64.0F, () -> {
+      this.hits.add(0.0F, y, this.w, 64.0F, () -> {
       });
       Font f = os.fonts.semibold(19.0F);
       g.setColor(Ui.RED);
@@ -1177,7 +1201,7 @@ public final class Writer {
 
    private void recordingPage(Graphics2D g, PhoneOS os) {
       g.setColor(Ui.GROUPED_BG);
-      g.fillRect(0, 0, PhoneOS.W, PhoneOS.H);
+      g.fillRect(0, 0, this.w, PhoneOS.H);
       List<Takes.Take> all = Takes.get().list();
       float row = 68.0F;
       this.overY = Math.max(0.0F, Math.min(this.overY, (all.size() + 1) * row + 260.0F - PhoneOS.H));
@@ -1186,7 +1210,7 @@ public final class Writer {
       g.setColor(Ui.RED);
       g.fill(new Ellipse2D.Float(Ui.INSET + 18.0F, y + 20.0F, 28.0F, 28.0F));
       Ui.text(g, os.fonts.semibold(21.0F), Ui.LABEL, "New Recording", Ui.INSET + 62.0F, y + 41.0F);
-      this.hits.add(0.0F, y, PhoneOS.W, row, this::record);
+      this.hits.add(0.0F, y, this.w, row, this::record);
       for (int i = 0; i < all.size(); i++) {
          Takes.Take t = all.get(i);
          float ry = y + (i + 1) * row;
@@ -1195,12 +1219,12 @@ public final class Writer {
          }
 
          g.setColor(Ui.SEPARATOR);
-         g.fill(new Rectangle2D.Float(Ui.INSET + 62.0F, ry, PhoneOS.W - Ui.INSET * 2.0F - 62.0F, 1.0F));
+         g.fill(new Rectangle2D.Float(Ui.INSET + 62.0F, ry, this.w - Ui.INSET * 2.0F - 62.0F, 1.0F));
          Icons.MIC.draw(g, Ui.INSET + 32.0F, ry + row * 0.5F, 26.0F, this.accent);
          Font f = os.fonts.thai(21.0F);
          Ui.text(g, f, Ui.LABEL, Ui.fit(g, f, t.name, 290.0F), Ui.INSET + 62.0F, ry + 41.0F);
-         Ui.right(g, os.fonts.regular(18.0F), Ui.SECONDARY, time(t.secs), PhoneOS.W - Ui.INSET - 18.0F, ry + 40.0F);
-         this.hits.add(0.0F, ry, PhoneOS.W, row, () -> {
+         Ui.right(g, os.fonts.regular(18.0F), Ui.SECONDARY, time(t.secs), this.w - Ui.INSET - 18.0F, ry + 40.0F);
+         this.hits.add(0.0F, ry, this.w, row, () -> {
             this.over = Over.NONE;
             this.page.put(Page.RECORDING, t.id);
             this.changed(true);
@@ -1261,7 +1285,7 @@ public final class Writer {
       this.pressX = x;
       this.selecting = false;
       if (this.over == Over.SKETCH) {
-         boolean more = this.sketch[0].press(x, y);
+         boolean more = this.sketch[0].press(x - this.aside(), y);
          this.hits.bump();
          return more;
       }
@@ -1315,7 +1339,7 @@ public final class Writer {
 
    public void drag(float x, float y) {
       if (this.over == Over.SKETCH) {
-         this.sketch[0].drag(x, y);
+         this.sketch[0].drag(x - this.aside(), y);
       } else if (this.selecting) {
          this.page.edit.go(this.indexAt(x, y), true);
          // At the edge the page goes along.

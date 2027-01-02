@@ -24,7 +24,7 @@ public final class Chart {
       }
    }
 
-   private record Beat(double at, double length, double speed) {
+   private record Beat(double at, double length, double speed, int meter) {
    }
 
    public String title = "";
@@ -37,6 +37,9 @@ public final class Chart {
    public int set;
    public String audio = "";
    public String picture = "";
+   public String film = "";
+   /** Where in the song its video begins; less than 0: it is on its way then. */
+   public int filmAt;
    public int preview = -1;
    public int lanes = 4;
    /** Was not made for lanes. */
@@ -93,6 +96,8 @@ public final class Chart {
       c.set = this.set;
       c.audio = this.audio;
       c.picture = this.picture;
+      c.film = this.film;
+      c.filmAt = this.filmAt;
       c.preview = this.preview;
       c.dealt = this.dealt;
       c.bpm = this.bpm;
@@ -117,6 +122,22 @@ public final class Chart {
       for (int i = 0; i < own.size(); i++) {
          double until = i + 1 < own.size() ? Math.min(last, own.get(i + 1).at - 1.0) : last;
          for (double t = own.get(i).at; t < until && out.size() < MOST_PULSES; t += own.get(i).length) {
+            out.add(t);
+         }
+      }
+
+      return out.stream().mapToDouble(Double::doubleValue).toArray();
+   }
+
+   /** When its bars begin. */
+   public double[] bars() {
+      List<Beat> own = this.beats.stream().filter(b -> b.length >= 20.0).toList();
+      double last = this.length() + 2000.0;
+      List<Double> out = new ArrayList<>();
+      for (int i = 0; i < own.size(); i++) {
+         Beat b = own.get(i);
+         double until = i + 1 < own.size() ? Math.min(last, own.get(i + 1).at - 1.0) : last;
+         for (double t = b.at; t < until && out.size() < MOST_PULSES; t += b.length * b.meter) {
             out.add(t);
          }
       }
@@ -159,8 +180,20 @@ public final class Chart {
             }
             case "Events" -> {
                String[] p = line.split(",");
-               if (p.length >= 3 && p[0].strip().equals("0") && c.picture.isEmpty()) {
+               if (p.length < 3) {
+                  break;
+               }
+
+               String what = p[0].strip();
+               if ((what.equals("0") || what.equalsIgnoreCase("Background")) && c.picture.isEmpty()) {
                   c.picture = p[2].strip().replace("\"", "");
+               } else if ((what.equals("1") || what.equalsIgnoreCase("Video")) && c.film.isEmpty()) {
+                  c.film = p[2].strip().replace("\"", "");
+                  try {
+                     c.filmAt = (int)Double.parseDouble(p[1].strip());
+                  } catch (NumberFormatException e) {
+                     // From the beginning, then.
+                  }
                }
             }
             case "TimingPoints" -> beat(line, beats);
@@ -229,7 +262,8 @@ public final class Chart {
       }
 
       // A negative one is no beat of its own: it says how fast sliders are, in percent.
-      to.add(length > 0.0 ? new Beat(at, length, 1.0) : new Beat(at, 0.0, Math.max(0.1, Math.min(10.0, -100.0 / length))));
+      int meter = (int)Math.max(1.0, Math.min(64.0, p.length > 2 ? number(p[2], 4.0) : 4.0));
+      to.add(length > 0.0 ? new Beat(at, length, 1.0, meter) : new Beat(at, 0.0, Math.max(0.1, Math.min(10.0, -100.0 / length)), meter));
    }
 
    private List<Note> notes(List<String> lines, List<Beat> beats, int mode, double slide) {

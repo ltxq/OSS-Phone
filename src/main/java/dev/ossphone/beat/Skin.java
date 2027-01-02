@@ -632,6 +632,28 @@ public final class Skin {
       /** 0 to 9, or null if one is missing. */
       public Pic[] digits;
       public float overlap;
+      // What is only seen in the whole window: on the phone there is no room for it.
+      /** Where the lanes begin, from the left. */
+      public float start;
+      public float barHigh;
+      public Color barColor;
+      /** 0 to 9, the point and the percent sign, for the score; null if a number is missing. */
+      public Pic[] score;
+      public float scoreOverlap;
+      public Pic lifeBack;
+      public Pic lifeFill;
+      /** Where the filling lies in it. */
+      public float lifeX;
+      public float lifeY;
+      public Pic[] bursts;
+      /** 0: from the left, 1: from the right, 2: in turn. */
+      public int burstSide;
+      public Pic pauseBack;
+      public Pic pauseGo;
+      public Pic pauseAgain;
+      public Pic pauseLeave;
+      /** By {@link Play#grade}. */
+      public final Map<String, Pic> grades = new HashMap<>();
 
       /** Has at least something for the lanes. */
       public boolean any() {
@@ -685,6 +707,11 @@ public final class Skin {
 
    /** Slow. */
    public static Stage stage(Path file, int n) throws IOException {
+      return stage(file, n, false);
+   }
+
+   /** @param all also what is only for the whole window */
+   public static Stage stage(Path file, int n, boolean all) throws IOException {
       try (Pack k = new Pack(file)) {
          Map<String, String> m = k.lanes(n);
          String says = k.section("general").get("Version");
@@ -769,7 +796,44 @@ public final class Skin {
          }
 
          s.digits = whole ? digits : null;
+         if (all) {
+            more(k, m, f, s);
+         }
+
          return s;
+      }
+   }
+
+   private static void more(Pack k, Map<String, String> m, Map<String, String> f, Stage s) {
+      s.start = number(m.get("ColumnStart"), 136.0F);
+      s.barHigh = Math.max(0.0F, Math.min(20.0F, number(m.get("BarlineHeight"), 1.2F)));
+      s.barColor = color(m.get("ColourBarline"), Color.WHITE);
+      String prefix = f.getOrDefault("ScorePrefix", "score");
+      s.scoreOverlap = number(f.get("ScoreOverlap"), 0.0F);
+      s.score = new Pic[12];
+      for (int i = 0; i < 12 && s.score != null; i++) {
+         s.score[i] = k.pic(prefix + "-" + (i == 10 ? "dot" : i == 11 ? "percent" : String.valueOf(i)), 0);
+         if (i < 10 && s.score[i] == null) {
+            s.score = null;
+         }
+      }
+
+      s.lifeBack = k.still("scorebar-bg");
+      s.lifeFill = k.first("scorebar-colour", 0);
+      boolean fresh = k.pic("scorebar-marker", 0) != null;
+      s.lifeX = fresh ? 12.0F : 5.0F;
+      s.lifeY = fresh ? 12.5F : 16.0F;
+      s.bursts = k.moving("comboburst-mania", 0);
+      s.burstSide = Math.max(0, Math.min(2, (int)number(m.get("ComboBurstStyle"), 1.0F)));
+      s.pauseBack = k.still("pause-overlay");
+      s.pauseGo = k.still("pause-continue");
+      s.pauseAgain = k.still("pause-retry");
+      s.pauseLeave = k.still("pause-back");
+      for (String g : new String[]{"SS", "S", "A", "B", "C", "D"}) {
+         Pic p = k.still("ranking-" + (g.equals("SS") ? "X" : g));
+         if (p != null) {
+            s.grades.put(g, p);
+         }
       }
    }
 

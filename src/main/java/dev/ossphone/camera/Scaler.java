@@ -40,15 +40,94 @@ public final class Scaler {
          BufferedImage to = spare(w, h);
          scale(img, sx1, sy1, sx2 - sx1, sy2 - sy1, to, x1 > x2);
          g.drawImage(to, left, top, null);
-         synchronized (SPARE) {
-            SPARE.addFirst(to);
-            if (SPARE.size() > KEPT) {
-               SPARE.removeLast();
-            }
-         }
+         give(to);
       }
 
       g.setTransform(t);
+   }
+
+   /** As one that {@link #draw} is quick with. */
+   public static BufferedImage plain(BufferedImage img) {
+      if (img == null || img.getType() == BufferedImage.TYPE_INT_RGB) {
+         return img;
+      }
+
+      BufferedImage to = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = to.createGraphics();
+      g.drawImage(img, 0, 0, null);
+      g.dispose();
+      return to;
+   }
+
+   /** Makes squares of the dots of a small picture, {@code cell} high and wide; where there is none, {@code ground} is seen. */
+   public static void squares(Graphics2D g, int[] argb, int w, int h, int x, int y, int cell, int ground) {
+      AffineTransform t = g.getTransform();
+      int left = (int)Math.round(t.getScaleX() * x + t.getTranslateX());
+      int top = (int)Math.round(t.getScaleY() * y + t.getTranslateY());
+      int dw = (int)Math.round(t.getScaleX() * (x + w * cell) + t.getTranslateX()) - left;
+      int dh = (int)Math.round(t.getScaleY() * (y + h * cell) + t.getTranslateY()) - top;
+      BufferedImage to = spare(dw, dh);
+      int[] b = pixels(to);
+      int had = -1;
+      for (int j = 0; j < dh; j++) {
+         int row = (int)((long)j * h / dh);
+         if (row == had) {
+            System.arraycopy(b, (j - 1) * dw, b, j * dw, dw);
+            continue;
+         }
+
+         had = row;
+         int o = j * dw;
+         for (int i = 0; i < w; i++) {
+            int c = argb[row * w + i];
+            java.util.Arrays.fill(b, o + (int)((long)i * dw / w), o + (int)((long)(i + 1) * dw / w), c >>> 24 < 128 ? ground : c & 0xFFFFFF);
+         }
+      }
+
+      g.setTransform(new AffineTransform());
+      g.drawImage(to, left, top, null);
+      g.setTransform(t);
+      give(to);
+   }
+
+   /** Squares drawn before, in the size they were drawn in, for as long as the pictures they are of are kept. */
+   private static final java.util.Map<BufferedImage, BufferedImage> SQUARES = new java.util.WeakHashMap<>();
+
+   /** A square picture that stays the same and is drawn again and again, while a page is scrolled. */
+   public static void square(Graphics2D g, BufferedImage img, int x, int y, int side) {
+      AffineTransform t = g.getTransform();
+      int n = (int)Math.ceil(side * t.getScaleX());
+      if (t.getShearX() != 0.0 || t.getShearY() != 0.0 || n < 1 || n > 1024 || t.getScaleX() != t.getScaleY() || img.getType() != BufferedImage.TYPE_INT_RGB) {
+         draw(g, img, x, y, x + side, y + side, 0, 0, img.getWidth(), img.getHeight());
+         return;
+      }
+
+      BufferedImage to;
+      synchronized (SQUARES) {
+         to = SQUARES.get(img);
+         if (to == null || to.getWidth() != n) {
+            if (SQUARES.size() > 90) {
+               SQUARES.clear();
+            }
+
+            to = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+            scale(img, 0, 0, img.getWidth(), img.getHeight(), to, false);
+            SQUARES.put(img, to);
+         }
+      }
+
+      g.setTransform(new AffineTransform());
+      g.drawImage(to, (int)Math.round(t.getScaleX() * x + t.getTranslateX()), (int)Math.round(t.getScaleY() * y + t.getTranslateY()), null);
+      g.setTransform(t);
+   }
+
+   private static void give(BufferedImage to) {
+      synchronized (SPARE) {
+         SPARE.addFirst(to);
+         if (SPARE.size() > KEPT) {
+            SPARE.removeLast();
+         }
+      }
    }
 
    private static BufferedImage spare(int w, int h) {
@@ -68,6 +147,14 @@ public final class Scaler {
       return ((DataBufferInt)img.getRaster().getDataBuffer()).getData();
    }
 
+   /** The middle of a picture, as large as {@code to}. Both without transparency. */
+   public static void cover(BufferedImage from, BufferedImage to) {
+      double k = Math.min(from.getWidth() / (double)to.getWidth(), from.getHeight() / (double)to.getHeight());
+      int w = Math.max(1, Math.min(from.getWidth(), (int)Math.round(to.getWidth() * k)));
+      int h = Math.max(1, Math.min(from.getHeight(), (int)Math.round(to.getHeight() * k)));
+      scale(from, (from.getWidth() - w) / 2, (from.getHeight() - h) / 2, w, h, to, false);
+   }
+
    /** Fills {@code to} with a part of {@code from}, each pixel mixed from the four nearest ones. Both without transparency (TYPE_INT_RGB). */
    static void scale(BufferedImage from, int sx, int sy, int sw, int sh, BufferedImage to, boolean mirrored) {
       int[] a = pixels(from);
@@ -85,7 +172,7 @@ public final class Scaler {
       }
 
       int last = sx + sw - 1;
-      for (int y = 0; y < h; y++) {
+      dev.ossphone.os.Aside.rows(h, y -> {
          int p = place(y, h, sh);
          int fy = p & 255;
          int up = (sy + (p >> 8)) * wide;
@@ -106,7 +193,7 @@ public final class Scaler {
             int g1 = (c2 & 0xFF00) * (256 - fx) + (c3 & 0xFF00) * fx >>> 8 & 0xFF00;
             b[o + x] = (rb0 * (256 - fy) + rb1 * fy >>> 8 & 0xFF00FF) | (g0 * (256 - fy) + g1 * fy >>> 8 & 0xFF00);
          }
-      }
+      });
    }
 
    /** Where in {@code of} the middle of pixel {@code i} of {@code n} lies, in 256ths. */

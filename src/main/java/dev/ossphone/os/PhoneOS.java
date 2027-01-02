@@ -349,10 +349,80 @@ public final class PhoneOS {
    private volatile boolean fills;
    private boolean fullPressed;
    private boolean fullOver;
+   /** The player wants the app in the whole window, if it can be there. */
+   private boolean big;
+   /** Pixels of the window for one of the app's. */
+   private float fullK = 1.0F;
+   /** The window is being painted, not the phone. */
+   private boolean filling;
 
    /** The open app fills the window of the game, and nothing lies over it. */
    public synchronized boolean full() {
-      return !this.asleep && !this.welcomes() && !this.control.open() && !this.callScreen.covering() && !this.quick.writing() && !this.locked && !this.switcher && this.open != null && this.closing == null && System.nanoTime() >= this.open.restsUntil && this.open.app().full();
+      return !this.asleep && !this.welcomes() && !this.control.open() && !this.callScreen.covering() && !this.quick.writing() && !this.locked && !this.switcher && this.open != null && this.closing == null && System.nanoTime() >= this.open.restsUntil && (this.open.app().full() || this.bigNow());
+   }
+
+   private boolean bigNow() {
+      return this.big && this.open != null && this.open.app().canFull();
+   }
+
+   /** Puts the open app into the whole window, or back onto the phone. */
+   public synchronized void setBig(boolean on) {
+      this.big = on;
+   }
+
+   /** An app is in the whole window because the player put it there. */
+   public synchronized boolean big() {
+      return this.bigNow() && this.full();
+   }
+
+   /** The key for it. */
+   public synchronized void toggleBig() {
+      if (this.bigNow()) {
+         this.big = false;
+      } else if (this.open != null && this.open.app().canFull()) {
+         this.big = true;
+      } else if (this.open == null || !this.open.app().full()) {
+         this.notify("settings", "Full Screen", "MeTube videos, Browser, Photos, Cue Sports, Maps, Notes and NiaMania can fill the window");
+      }
+   }
+
+   /** The four corners: into the whole window and back. */
+   public void corners(Graphics2D g, Hits hits, float cx, float cy, Color c) {
+      Ui.corners(g, cx, cy, 11.0F, c, this.big());
+      hits.add(cx - 26.0F, cy - 26.0F, 52.0F, 52.0F, () -> this.setBig(!this.big()));
+   }
+
+   /** How wide and high an app is sideways: on the phone, or in the window. */
+   public synchronized float lw() {
+      return this.full() ? this.fullW : LW;
+   }
+
+   public synchronized float lh() {
+      return this.full() ? this.fullH : LH;
+   }
+
+   /** The same for an app that is upright on the phone. */
+   public synchronized float w() {
+      return this.full() ? this.fullW : W;
+   }
+
+   public synchronized float h() {
+      return this.full() ? this.fullH : H;
+   }
+
+   /** Pixels of the window for one of the app's. */
+   public float fullK() {
+      return this.fullK;
+   }
+
+   /** The app is laid out sideways right now, on the phone or in the window. */
+   public synchronized boolean sideways() {
+      return this.big() || this.landscapeActive();
+   }
+
+   /** Very large windows: with fewer pixels than they have. Only what moves needs that. */
+   public synchronized float fullFine(int h) {
+      return this.bigNow() ? Math.min(1.0F, 1440.0F / h) : 1.0F;
    }
 
    /** The same without waiting, as it was a moment ago. */
@@ -361,7 +431,10 @@ public final class PhoneOS {
    }
 
    public synchronized float fullScale(int w, int h) {
-      return this.open == null ? 1.0F : Math.max(0.1F, this.open.app().fullScale(w, h));
+      this.fullK = this.open == null ? 1.0F : Math.max(0.1F, this.open.app().fullScale(w, h));
+      this.fullW = w / this.fullK;
+      this.fullH = h / this.fullK;
+      return this.fullK;
    }
 
    public synchronized void renderFull(Graphics2D g, float w, float h, float mx, float my) {
@@ -373,13 +446,32 @@ public final class PhoneOS {
       this.fullH = h;
       if (this.full()) {
          AppEntry e = this.open;
+         AffineTransform at = g.getTransform();
+         Shape clip = g.getClip();
+         boolean large = this.bigNow();
+         this.renderingLandscape = large;
+         this.filling = true;
          try {
-            e.app().renderFull(g, w, h, mx, my, this);
+            if (WRITTEN.contains(e.id)) {
+               Lang.written(() -> e.app().renderFull(g, w, h, mx, my, this));
+            } else {
+               e.app().renderFull(g, w, h, mx, my, this);
+            }
          } catch (RuntimeException | LinkageError | StackOverflowError ex) {
             failed(e, ex);
+            g.setTransform(at);
+            g.setClip(clip);
+            // The phone says what is wrong.
+            this.big = false;
+         } finally {
+            this.renderingLandscape = false;
+            this.filling = false;
          }
 
          this.drawOver(g, w, h, mx, my);
+         if (large && !this.hushed) {
+            Lang.written(() -> this.banner(g, w));
+         }
       }
 
       this.behind(now);
@@ -498,10 +590,17 @@ public final class PhoneOS {
          return;
       }
 
-      m.place(x, y);
+      m.place(x + this.shiftX, y);
       this.menu = m;
       this.menuOf = this.open;
       this.menuWide = this.full() || this.landscapeActive();
+   }
+
+   private float shiftX;
+
+   /** A part of the app that begins there is being pressed: its menus open beside it. */
+   public synchronized void shift(float x) {
+      this.shiftX = x;
    }
 
    private Ask ask;
@@ -1231,6 +1330,7 @@ public final class PhoneOS {
    public synchronized void leave() {
       this.near = false;
       this.fullPressed = false;
+      this.big = false;
       if (this.open != null && this.open.app().full()) {
          this.open.app().near(false, this);
       }
@@ -1428,6 +1528,10 @@ public final class PhoneOS {
 
    /** Status bar with the time, signal, Wi-Fi and battery, plus the Dynamic Island. */
    public void drawStatusBar(Graphics2D g, boolean lightText) {
+      if (this.filling) {
+         return;
+      }
+
       Color fg = lightText ? Color.WHITE : Color.BLACK;
       g.setColor(Color.BLACK);
       g.fill(new RoundRectangle2D.Float(176.0F, 15.0F, 160.0F, 46.0F, 46.0F, 46.0F));
@@ -2596,7 +2700,11 @@ public final class PhoneOS {
          return true;
       } else if (this.open != null) {
          if (!this.open.app().back(this)) {
-            this.goHome();
+            if (this.bigNow()) {
+               this.big = false;
+            } else {
+               this.goHome();
+            }
          }
 
          return true;
@@ -2830,6 +2938,7 @@ public final class PhoneOS {
    }
 
    public synchronized void goHome() {
+      this.big = false;
       if (this.open != null) {
          this.open.app().closed();
             this.open.app().hidden();
@@ -2847,6 +2956,7 @@ public final class PhoneOS {
    }
 
    private void launch(AppEntry entry, float x, float y, float size) {
+      this.big = false;
       this.control.close();
       this.switcher = false;
       this.grid.stop();

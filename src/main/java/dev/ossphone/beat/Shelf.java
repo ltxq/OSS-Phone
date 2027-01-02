@@ -28,7 +28,7 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 /**
- * The songs the player put in, each in a folder of its own: its charts, its music and its picture, and nothing else of
+ * The songs the player put in, each in a folder of its own: its charts, its music, its picture and its video, and nothing else of
  * the file. Nothing comes with the phone and nothing is fetched from anywhere.
  */
 public final class Shelf {
@@ -36,6 +36,7 @@ public final class Shelf {
    private static final long MOST_TEXT = 12L << 20;
    private static final long MOST_MUSIC = 200L << 20;
    private static final long MOST_PICTURE = 30L << 20;
+   private static final long MOST_FILM = 400L << 20;
    private static final int MOST_ENTRIES = 5000;
    private static final int MOST_CHARTS = 60;
    private static final List<String> MUSIC = List.of("mp3", "ogg", "wav", "m4a", "flac", "opus");
@@ -52,7 +53,7 @@ public final class Shelf {
    }
 
    /** One chart as the list needs it; its notes are read when it is played. */
-   public record Level(Path file, String key, String version, int lanes, double thick, double length, double bpm, boolean dealt, Path music, int preview, int set) {
+   public record Level(Path file, String key, String version, int lanes, double thick, double length, double bpm, boolean dealt, Path music, int preview, int set, Path film, int filmAt) {
    }
 
    public record Song(Path dir, String title, String artist, String mapper, Path picture, List<Level> levels, String find, long added) {
@@ -156,7 +157,7 @@ public final class Shelf {
 
             one = one == null ? c : one;
             picture = picture == null ? beside(dir, c.picture) : picture;
-            levels.add(new Level(f, hash(data), c.version, c.lanes, c.thick(), c.length(), c.bpm, c.dealt, music, c.preview, c.set));
+            levels.add(new Level(f, hash(data), c.version, c.lanes, c.thick(), c.length(), c.bpm, c.dealt, music, c.preview, c.set, beside(dir, c.film), c.filmAt));
          } catch (IOException | RuntimeException e) {
             // One that can not be read is left out.
          }
@@ -209,7 +210,12 @@ public final class Shelf {
 
    private interface Source {
       /** Null if there is no such file. */
-      byte[] get(String name, long most) throws IOException;
+      InputStream open(String name) throws IOException;
+
+      default byte[] get(String name, long most) throws IOException {
+         InputStream in = this.open(name);
+         return in == null ? null : limited(in, most);
+      }
    }
 
    /** Slow. Puts in a packed song (.osz) or a single chart (.osu) with what lies beside it. */
@@ -217,10 +223,10 @@ public final class Shelf {
       if (kind(file.getFileName().toString()).equals("osu")) {
          byte[] data = limited(Files.newInputStream(file), MOST_TEXT);
          Path from = file.toAbsolutePath().getParent();
-         this.put(Map.of("a.osu", data), (name, most) -> {
+         this.put(Map.of("a.osu", data), name -> {
             // Only what lies in the same folder.
             Path p = from.resolve(name.replace('\\', '/')).normalize();
-            return p.startsWith(from) && Files.isRegularFile(p) ? limited(Files.newInputStream(p), most) : null;
+            return p.startsWith(from) && Files.isRegularFile(p) ? Files.newInputStream(p) : null;
          }, hash(data));
          return;
       }
@@ -251,9 +257,9 @@ public final class Shelf {
             }
          }
 
-         this.put(charts, (name, most) -> {
+         this.put(charts, name -> {
             ZipEntry e = all.get(name.replace('\\', '/').toLowerCase(Locale.ROOT));
-            return e == null ? null : limited(zip.getInputStream(e), most);
+            return e == null ? null : zip.getInputStream(e);
          }, hash(id.toString().getBytes(StandardCharsets.US_ASCII)));
       }
    }
@@ -274,6 +280,7 @@ public final class Shelf {
       Path part = this.dir.resolve(id + ".part");
       Files.createDirectories(part);
       int n = 0;
+      java.util.Set<String> films = new java.util.HashSet<>();
       try {
          for (byte[] data : charts.values()) {
             Chart c;
@@ -295,6 +302,10 @@ public final class Shelf {
                }
             }
 
+            if (!c.film.isBlank() && films.add(plain(c.film))) {
+               film(source, part, c.film);
+            }
+
             Files.write(part.resolve(n++ + ".osu"), data);
          }
 
@@ -306,6 +317,32 @@ public final class Shelf {
          Files.move(part, to);
       } finally {
          delete(part);
+      }
+   }
+
+   /** The song's video, if there is one that can be played; without it the picture is seen. */
+   private static void film(Source from, Path dir, String name) throws IOException {
+      Path raw = dir.resolve("film.part");
+      try (InputStream in = from.open(name)) {
+         if (in == null) {
+            return;
+         }
+
+         long size = 0L;
+         try (java.io.OutputStream to = Files.newOutputStream(raw)) {
+            byte[] some = new byte[1 << 16];
+            for (int n; (n = in.read(some)) > 0 && size <= MOST_FILM; size += n) {
+               to.write(some, 0, n);
+            }
+         }
+
+         if (size <= MOST_FILM) {
+            Film.ready(raw, dir.resolve(plain(name)));
+         }
+      } catch (IOException e) {
+         Files.deleteIfExists(dir.resolve(plain(name)));
+      } finally {
+         Files.deleteIfExists(raw);
       }
    }
 

@@ -76,6 +76,7 @@ Design your own case with stickers and a bead strap. Set the wallpaper, widgets,
 | **Y** | Take the phone out, or put it away |
 | **J** | Keep holding the phone while you play |
 | **Z** | Bring the phone closer |
+| **F** | Fill the whole window with the app |
 | **U** | Show your screen to players near you |
 | **Esc** | Back, or home |
 
@@ -99,7 +100,7 @@ Calls, TokTok and recording videos also need Google Chrome or Microsoft Edge on 
 
 - **Shaders:** with an Iris shader pack on, the phone in your hand shows since 0.9.0 (tried on Minecraft 26.3).
 - **Calls go directly between players**, so the other player's computer can see your IP address.
-- The newest things in 1.1.0 were checked outside the game, not yet played in it. Something looks wrong? [Tell us](https://github.com/ltxq/OSS-Phone/issues), with your version and the log.
+- The newest things in 1.1.1 were checked outside the game, not yet played in it. Something looks wrong? [Tell us](https://github.com/ltxq/OSS-Phone/issues), with your version and the log.
 
 <details>
 <summary><b>What the phone sends over the internet</b></summary>

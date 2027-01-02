@@ -17,6 +17,7 @@ Change them in Options > Controls > Key Binds > OSS Phone.
 - **Y**: take the phone out / put it away
 - **J**: the mouse goes from the phone to the game and back; the phone stays in your hand
 - **Z**: bring the phone to the middle of the screen, bigger; press again to put it back
+- **F**: let the app fill the whole window (seven apps can); press again or Esc to go back
 - **U**: hold the phone out, with its screen to the others; press again to take it back. Players within 16 blocks who have
   this version then see what is on it: a small picture whenever it changes and a sharp one when it rests, sealed so that no
   server can read it. Notifications wait meanwhile. Who may see it, and whose screens you see: Settings ▸ Hold Phone In
@@ -52,7 +53,11 @@ Change them in Options > Controls > Key Binds > OSS Phone.
   first touch only wakes it. There is no passcode. Settings ▸ Screen Lock also locks it whenever you put it away
 - Settings ▸ Phone Position sets how the phone is held, upright and sideways apart: place, tilt, turn, lean and size, all
   with limits, and the hand stays on the phone wherever it goes. "Zoomed in" sets how much of your view the screen fills when
-  you zoom; sideways it goes from edge to edge.
+  you zoom; sideways it goes from edge to edge. "On Screen" lays it straight on your screen without a hand, and a switch hides
+  the item in the hand that holds the phone (only for you; a raised shield is still shown).
+- **The whole window:** F, or the button with the four corners, lets an app fill the game's window; the same again or Esc leads
+  back. MeTube videos, Browser, Photos, Cue Sports, Maps, Notes and NiaMania can do it. The key can be changed in the game's
+  controls.
 - A shield in the hand with the phone is strapped to that arm and still blocks; anything else (a totem, a torch, a sword)
   is held together with the phone and looks out from behind it, never over the screen.
 - Hold the mouse button on something, or right-click it, for what can be done with it: rename, copy, delete... What was
@@ -145,7 +150,11 @@ Change them in Options > Controls > Key Binds > OSS Phone.
   dealt out to four. The keys (D F J K for four lanes), how fast the notes fall and how late your sound comes can be set;
   after a song it says how early or late you press, and can set that itself. Best scores are kept, and a song can also play
   by itself. Pick the shape, finish, colors and size of the notes and what flashes on a hit, or put in a skin file you have
-  (`.osk`): its notes, keys, lights, words and numbers are used on the lanes. Songs and skins stay on your computer.
+  (`.osk`): its notes, keys, lights, words and numbers are used on the lanes. In the whole window
+  the skin is laid out as it was made: place of the lanes, sides, bar lines, score, life bar, combo figures, pause page and
+  ranking letters. Sounds of a skin and lanes that run upwards are not used. In the whole window a song's own picture or
+  video runs behind the lanes; how dark it is, and whether the video plays, is in the settings. Songs put in before 1.1.1
+  have to be put in once more for their video. Songs and skins stay on your computer.
   Mods make a go easier, harder or stranger, alone or several together: notes that vanish or come late, blinds, a flashlight,
   a faster or slower song, a life bar, sudden death, shuffled or mirrored lanes and more; each says what it does, and the score
   is multiplied to match. In a room a song is played with the mods of whoever put it in line. Who does not play can

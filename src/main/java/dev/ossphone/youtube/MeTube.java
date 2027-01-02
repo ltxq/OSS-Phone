@@ -39,7 +39,6 @@ public final class MeTube {
    private static final double SCALE = 512.0 / VIEW_W;
    /** The page sideways (1092 x 512 on the canvas). */
    private static final int WIDE_W = 768;
-   private static final int WIDE_H = 360;
    private static final double WIDE_SCALE = 1092.0 / WIDE_W;
    private static final int FPS = 30;
    /** The page is closed after this long out of sight; the video is opened again where it was. */
@@ -54,6 +53,8 @@ public final class MeTube {
    private volatile LongPlayer player;
    private volatile SignIn signIn = SignIn.NONE;
    private volatile boolean wide;
+   private int pageW = VIEW_W;
+   private int pageH = VIEW_H;
    private String startUrl = SITE;
    private String account = "";
    private volatile int revision;
@@ -77,8 +78,8 @@ public final class MeTube {
 
    // ------------------------------------------------------------------ lifecycle
 
-   /** Called every time the app is drawn, upright or sideways. Opens or wakes the page. */
-   public void shown(boolean sideways) {
+   /** Called every time the app is drawn, upright or sideways, so large on the screen. Opens or wakes the page. */
+   public void shown(boolean sideways, float w, float h) {
       PhonePage p = this.keeper.shown();
       if (p == null) {
          return;
@@ -97,10 +98,17 @@ public final class MeTube {
 
       // Only a page that plays by itself has to turn with the phone.
       boolean turn = sideways && chrome != null;
-      if (this.wide != turn) {
+      int pw = turn ? (int)Math.round(w / WIDE_SCALE) : VIEW_W;
+      int ph = turn ? (int)Math.round(h / WIDE_SCALE) : VIEW_H;
+      if (this.wide != turn || this.pageW != pw || this.pageH != ph) {
+         boolean other = this.wide != turn;
          this.wide = turn;
-         p.resize(turn ? WIDE_W : VIEW_W, turn ? WIDE_H : VIEW_H, turn ? WIDE_SCALE : SCALE);
-         this.sendWide(turn);
+         this.pageW = pw;
+         this.pageH = ph;
+         p.resize(pw, ph, turn ? WIDE_SCALE : SCALE);
+         if (other) {
+            this.sendWide(turn);
+         }
       }
    }
 

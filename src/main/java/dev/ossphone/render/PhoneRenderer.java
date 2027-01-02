@@ -179,6 +179,26 @@ public final class PhoneRenderer {
       sideways = step >= 1.0F ? cfg.way(true) : Hold.Way.between(sideways, cfg.way(true), step);
    }
 
+   private static float flatAt;
+   private static long flatWhen;
+   private static Hold.Spot spotUpright = Hold.Spot.usual(false);
+   private static Hold.Spot spotSideways = Hold.Spot.usual(true);
+
+   /** 0 in the hand, 1 flat on the screen. It goes back into the hand for what only a hand can do. */
+   private static float flat(OssConfig cfg, float zoom) {
+      long now = Moves.now();
+      float dt = (now - flatWhen) / 1.0E9F;
+      flatWhen = now;
+      boolean fresh = dt > 0.5F || STATE.low();
+      float step = fresh ? 1.0F : 1.0F - (float)Math.exp(-dt * 18.0F);
+      spotUpright = step >= 1.0F ? cfg.spot(false) : Hold.Spot.between(spotUpright, cfg.spot(false), step);
+      spotSideways = step >= 1.0F ? cfg.spot(true) : Hold.Spot.between(spotSideways, cfg.spot(true), step);
+      boolean on = cfg.stuck() && !selfieView() && Showing.rests() && !(Headphones.worn() && Headphones.look().wired() && Headphones.moving());
+      float to = on ? 1.0F : 0.0F;
+      flatAt = fresh ? to : flatAt < to ? Math.min(to, flatAt + dt / 0.24F) : Math.max(to, flatAt - dt / 0.24F);
+      return flatAt * flatAt * (3.0F - 2.0F * flatAt);
+   }
+
    private static final HeldItem HELD = new HeldItem();
    private static final CaseRender CASE = new CaseRender();
    private static boolean flipped;
@@ -242,10 +262,12 @@ public final class PhoneRenderer {
          HeadRender.over(HOLD, left, zoom);
          Showing.step();
          Showing.over(HOLD, left);
-         Matrix4f way = STATE.way(HOLD.phone.transformPosition(new org.joml.Vector3f(0.0F, -0.25F * PhoneModel.HEIGHT, 0.0F)), left ? -1.0F : 1.0F);
+         float flat = flat(cfg, zoom);
+         HOLD.flat(flat, spotUpright, spotSideways, OS.rotation(), zoom, left ? -1 : 1, 1.0F / Math.abs(projection.m00()), 1.0F / Math.abs(projection.m11()));
+         Matrix4f way = flat >= 1.0F ? STATE.up() : STATE.way(HOLD.phone.transformPosition(new org.joml.Vector3f(0.0F, -0.25F * PhoneModel.HEIGHT, 0.0F)), left ? -1.0F : 1.0F);
          pose.pushPose();
          pose.mulPose(way);
-         if (hand != null && !selfieView() && Tune.get("hand", 1.0F) > 0.5F) {
+         if (hand != null && !selfieView() && flat < 1.0F && Tune.get("hand", 1.0F) > 0.5F) {
             // The hand grips the phone from below and behind, like holding a real phone.
             pose.pushPose();
             pose.mulPose(HOLD.hand);
@@ -627,6 +649,16 @@ public final class PhoneRenderer {
             .rotateY(-0.5F * side * off)
             .rotateX(-1.0F * off)
             .translate(-grip.x, -grip.y, -grip.z);
+      }
+
+      /** Flat on the screen it only slides up from below. */
+      Matrix4f up() {
+         return new Matrix4f().translation(0.0F, -0.85F * (1.0F - this.up.at), 0.0F);
+      }
+
+      /** Just taken out: nobody sees how it changes. */
+      boolean low() {
+         return this.up.at < 0.02F;
       }
 
       float zoom() {

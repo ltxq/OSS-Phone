@@ -3029,5 +3029,11 @@
  "Neighbors": "類似色",
  "Three": "三色",
  "Split": "分割補色",
- "Light and Dark": "明暗"
+ "Light and Dark": "明暗",
+ "Hide the item in this hand": "この手のアイテムを隠す",
+ "It lies flat on your screen, without a hand.": "手なしで画面にまっすぐ表示します。",
+ "Choose a note, or click the pencil": "メモを選ぶか、鉛筆をクリック",
+ "MeTube videos, Browser, Photos, Cue Sports, Maps, Notes and NiaMania can fill the window": "全画面にできるアプリ：MeTube、Browser、Photos、Cue Sports、Maps、Notes、NiaMania",
+ "Darkness of the background": "背景の暗さ",
+ "Video behind the song": "曲の背景動画"
 }

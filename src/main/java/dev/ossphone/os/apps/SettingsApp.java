@@ -169,7 +169,7 @@ public final class SettingsApp implements PhoneApp {
       new Find("Language", "\u0e20\u0e32\u0e29\u0e32 \u0e44\u0e17\u0e22 \u0e41\u0e1b\u0e25 \u044f\u0437\u044b\u043a idioma lingua sprache langue \u8a00\u8a9e english thai russian spanish portuguese german french japanese translate menu", "language", null),
       new Find("Hold Phone In", "hand left right \u0e21\u0e37\u0e2d \u0e16\u0e37\u0e2d", "hand", null),
       new Find("Who Sees My Phone", "friends everyone nobody privacy others \u0e04\u0e19\u0e2d\u0e37\u0e48\u0e19\u0e40\u0e2b\u0e47\u0e19 \u0e04\u0e27\u0e32\u0e21\u0e40\u0e1b\u0e47\u0e19\u0e2a\u0e48\u0e27\u0e19\u0e15\u0e31\u0e27", "hand", null),
-      new Find("Phone Position", "tilt lean size move sideways upright \u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07 \u0e40\u0e2d\u0e35\u0e22\u0e07 \u0e02\u0e19\u0e32\u0e14", "position", null),
+      new Find("Phone Position", "tilt lean size move sideways upright flat screen item hide \u0e15\u0e34\u0e14\u0e08\u0e2d \u0e0b\u0e48\u0e2d\u0e19\u0e02\u0e2d\u0e07 \u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07 \u0e40\u0e2d\u0e35\u0e22\u0e07 \u0e02\u0e19\u0e32\u0e14", "position", null),
       new Find("Do Not Disturb", "silence focus quiet dnd fight boss pvp \u0e2b\u0e49\u0e32\u0e21\u0e23\u0e1a\u0e01\u0e27\u0e19 \u0e40\u0e07\u0e35\u0e22\u0e1a", "quiet", null),
       new Find("People Who May Call", "allow contacts do not disturb \u0e2d\u0e19\u0e38\u0e0d\u0e32\u0e15 \u0e42\u0e17\u0e23", "quiet", null),
       new Find("Red Numbers on Icons", "badges count unread missed notifications \u0e41\u0e08\u0e49\u0e07\u0e40\u0e15\u0e37\u0e2d\u0e19 \u0e15\u0e31\u0e27\u0e40\u0e25\u0e02 \u0e27\u0e07\u0e01\u0e25\u0e21\u0e41\u0e14\u0e07", "alerts", null),

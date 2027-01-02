@@ -269,6 +269,24 @@ public final class Ui {
       g.drawString(s, x, y);
    }
 
+   /** The sign for the whole window: four corners, and turned inwards to leave it. */
+   public static void corners(Graphics2D g, float cx, float cy, float r, Color c, boolean in) {
+      Path2D.Float p = new Path2D.Float();
+      float a = in ? r * 0.35F : r;
+      float b = in ? r : r * 0.35F;
+      for (int sx = -1; sx <= 1; sx += 2) {
+         for (int sy = -1; sy <= 1; sy += 2) {
+            p.moveTo(cx + sx * a, cy + sy * b);
+            p.lineTo(cx + sx * a, cy + sy * a);
+            p.lineTo(cx + sx * b, cy + sy * a);
+         }
+      }
+
+      g.setStroke(new BasicStroke(3.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g.setColor(c);
+      g.draw(p);
+   }
+
    public static void center(Graphics2D g, Font f, Color c, String s, float cx, float y) {
       String t = Lang.t(s);
       if (t != s) {

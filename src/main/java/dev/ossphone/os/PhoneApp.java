@@ -135,12 +135,21 @@ public interface PhoneApp {
       return false;
    }
 
+   /**
+    * The app can be put into the whole window now, with the four corners or the key for it ({@link PhoneOS#setBig}). It is
+    * then drawn as if sideways, {@link PhoneOS#lw} x {@link PhoneOS#lh} large, if it has no {@link #renderFull} of its own.
+    */
+   default boolean canFull() {
+      return false;
+   }
+
    /** How many pixels of the window one of the app's is, for a window of this size. */
    default float fullScale(int w, int h) {
-      return 1.0F;
+      return h / 720.0F;
    }
 
    default void renderFull(Graphics2D g, float w, float h, float mx, float my, PhoneOS os) {
+      this.render(g, mx, my, os);
    }
 
    /** All that looks different since {@link #renderFull} was called last, or null if it may be anything. */
