@@ -368,18 +368,45 @@ public final class PoolApp implements PhoneApp {
       if (!big) {
          this.stage = null;
          this.turnedStage = null;
+         this.turnedOf = null;
          this.paint(g, os);
          return;
       }
 
-      g.setPaint(new java.awt.GradientPaint(0.0F, 0.0F, new Color(0x1B1413), 0.0F, os.lh(), new Color(0x0A0808)));
-      g.fill(new java.awt.geom.Rectangle2D.Float(-1.0F, -1.0F, os.lw() + 2.0F, os.lh() + 2.0F));
+      this.around(g, os);
       this.stage(g, os);
+   }
+
+   /** What is beside the hall: a little lighter at the top. Row by row and only where it is seen, for Java's own way took as long as all the rest. */
+   private void around(Graphics2D g, PhoneOS os) {
+      AffineTransform at = g.getTransform();
+      double s = at.getScaleX();
+      int w = (int)Math.ceil(os.lw() * s) + 1;
+      int h = (int)Math.ceil(os.lh() * s) + 1;
+      int left = (int)Math.round(this.offX * s);
+      int top = (int)Math.round(this.offY * s);
+      int right = left + (int)Math.round(PhoneOS.H * s);
+      int bottom = top + (int)Math.round(PhoneOS.W * s);
+      g.setTransform(new AffineTransform());
+      for (int y = 0; y < h; y++) {
+         float k = y / (float)h;
+         g.setColor(new Color(Math.round(0x1B - 0x11 * k), Math.round(0x14 - 0x0C * k), Math.round(0x13 - 0x0B * k)));
+         if (y < top || y >= bottom) {
+            g.fillRect(0, y, w, 1);
+         } else {
+            g.fillRect(0, y, left, 1);
+            g.fillRect(right, y, Math.max(0, w - right), 1);
+         }
+      }
+
+      g.setTransform(at);
    }
 
    /** As the phone's upright screen has it, and the same turned for the window. */
    private java.awt.image.BufferedImage stage;
    private java.awt.image.BufferedImage turnedStage;
+   /** The dots of the stage that {@link #turnedStage} shows. */
+   private int[] turnedOf;
 
    /** In the whole window: all pictures are made for the upright screen of a phone that is held sideways, so it is painted like that and then turned. */
    private void stage(Graphics2D g, PhoneOS os) {
@@ -390,6 +417,7 @@ public final class PoolApp implements PhoneApp {
       if (this.stage == null || this.stage.getWidth() != w || this.stage.getHeight() != h) {
          this.stage = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
          this.turnedStage = new java.awt.image.BufferedImage(h, w, java.awt.image.BufferedImage.TYPE_INT_RGB);
+         this.turnedOf = new int[w * h];
       }
 
       Graphics2D q = this.stage.createGraphics();
@@ -405,11 +433,26 @@ public final class PoolApp implements PhoneApp {
 
       int[] from = ((java.awt.image.DataBufferInt)this.stage.getRaster().getDataBuffer()).getData();
       int[] to = ((java.awt.image.DataBufferInt)this.turnedStage.getRaster().getDataBuffer()).getData();
-      // In small squares: the memory gives rows quickly and columns slowly.
+      int[] had = this.turnedOf;
+      // In small squares: the memory gives rows quickly and columns slowly. Most of them are as they were: only balls and the cue move.
       dev.ossphone.os.Aside.rows((w + 31) / 32, part -> {
          int end = Math.min(w, part * 32 + 32);
          for (int left = 0; left < h; left += 32) {
             int right = Math.min(h, left + 32);
+            boolean same = true;
+            for (int x = left; x < right; x++) {
+               int a = (h - 1 - x) * w + part * 32;
+               int b = (h - 1 - x) * w + end;
+               if (!java.util.Arrays.equals(from, a, b, had, a, b)) {
+                  System.arraycopy(from, a, had, a, b - a);
+                  same = false;
+               }
+            }
+
+            if (same) {
+               continue;
+            }
+
             for (int y = part * 32; y < end; y++) {
                int i = y * h + left;
                int k = (h - 1 - left) * w + y;

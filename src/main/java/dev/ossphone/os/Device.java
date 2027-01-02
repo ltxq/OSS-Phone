@@ -55,6 +55,11 @@ public interface Device {
     */
    int[] map(int cx, int cz, int cols, int rows, int scale);
 
+   /** False while some of that ground still comes from the disk. */
+   default boolean mapReady(int cx, int cz, int cols, int rows, int scale) {
+      return true;
+   }
+
    /** Goes up when more of the saved map was read, so {@link #map} is worth asking again. */
    default int mapRevision() {
       return 0;

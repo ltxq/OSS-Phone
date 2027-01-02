@@ -42,7 +42,35 @@ public final class FullChecks {
       bad |= !ok;
    }
 
+   private static int pull;
+
+   /** Each column of the ground takes a little, as in the game. */
+   private static final class World extends DemoDevice {
+      private final Thread painter = Thread.currentThread();
+      private volatile int read;
+
+      @Override
+      public int[] map(int cx, int cz, int cols, int rows, int scale) {
+         long end = System.nanoTime() + cols * rows * 400L;
+         if (Thread.currentThread() == this.painter) {
+            this.read += cols * rows;
+         }
+
+         int[] out = super.map(cx, cz, cols, rows, scale);
+         while (System.nanoTime() < end) {
+            Thread.onSpinWait();
+         }
+
+         return out;
+      }
+   }
+
    private static double draw() {
+      if (pull > 0) {
+         pull++;
+         os.dragFull(1000 - pull * 1.5F, 500 - pull);
+      }
+
       long t = System.nanoTime();
       if (!os.full()) {
          Offline.draw(os, -1000.0F, -1000.0F);
@@ -109,7 +137,7 @@ public final class FullChecks {
       spy.start();
       return () -> {
          end[0] = true;
-         seen.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(14).forEach(e -> System.out.printf("   %3d%% %s%n", e.getValue() * 100 / Math.max(1, looks[0]), e.getKey()));
+         seen.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(Integer.getInteger("where", 1) > 1 ? 45 : 14).forEach(e -> System.out.printf("   %3d%% %s%n", e.getValue() * 100 / Math.max(1, looks[0]), e.getKey()));
       };
    }
 
@@ -197,13 +225,27 @@ public final class FullChecks {
       check("photos still works", os.big());
       leave("photos", 3);
 
+      World world = new World();
+      Device.set(world);
       open("maps");
-      time("maps", 1.5);
+      run(1.0);
+      world.read = 0;
+      time("maps", 1.0);
       shot("maps");
       os.pressFull(1000, 500);
-      os.dragFull(900, 400);
-      time("maps pulled", 1.0);
+      pull = 1;
+      time("maps pulled", 2.0);
+      pull = 0;
       os.releaseFull(900, 400);
+      shot("maps-pulled");
+      for (int i = 0; i < 2; i++) {
+         os.scrollFull(800, 500, -1.0F);
+         time("maps to a wider view", 1.0);
+      }
+
+      shot("maps-wide");
+      System.out.println("columns of the world read by the painter: " + world.read);
+      check("the painter never reads the world itself", world.read == 0);
       leave("maps", 3);
 
       for (String t : new String[]{"Shopping\n- milk\n- bread\nA longer line of text that goes on for a while so that one can see where it ends on a wide page, and a bit more after that.", "Second note\nhello", "Third\nworld"}) {
@@ -221,6 +263,10 @@ public final class FullChecks {
       shot("notes-typed");
       leave("notes", 4);
 
+      pool();
+   }
+
+   private static void pool() throws Exception {
       open("pool");
       time("pool first page", 3.0);
       shot("pool-home");
@@ -355,8 +401,11 @@ public final class FullChecks {
       out = new File(a[0]);
       Path home = Offline.home();
       os = Offline.phone();
+      Thread.currentThread().setPriority(Thread.NORM_PRIORITY + 1);
       if (a[1].equals("apps")) {
          apps(home);
+      } else if (a[1].equals("pool")) {
+         pool();
       } else {
          beat(home, a.length > 2 ? a[2] : "");
       }

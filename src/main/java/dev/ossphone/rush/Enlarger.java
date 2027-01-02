@@ -47,6 +47,14 @@ public final class Enlarger {
          return;
       }
 
+      if (upright && dw == image.getWidth() && dh == image.getHeight()) {
+         // Dot for dot already, as a page in the whole window often is.
+         g.setTransform(AffineTransform.getTranslateInstance(x0, y0));
+         g.drawImage(image, 0, 0, null);
+         g.setTransform(t);
+         return;
+      }
+
       if (this.large == null || this.large.getWidth() != dw || this.large.getHeight() != dh) {
          this.large = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_RGB);
       }

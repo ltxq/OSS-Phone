@@ -201,6 +201,11 @@ public final class GameDevice implements Device {
       return out;
    }
 
+   @Override
+   public boolean mapReady(int cx, int cz, int cols, int rows, int scale) {
+      return this.recorder().atlas.ready(cx, cz, cols, rows, scale);
+   }
+
    private int[] readMap(int[] out, int cx, int cz, int cols, int rows, int scale) {
       ClientLevel level = mc().level;
       if (level == null) {

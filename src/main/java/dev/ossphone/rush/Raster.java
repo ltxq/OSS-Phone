@@ -114,9 +114,14 @@ final class Raster {
             part.accept(s);
          }
       };
+      int as = Math.min(Thread.NORM_PRIORITY, Thread.currentThread().getPriority());
       var hands = new java.util.ArrayList<java.util.concurrent.Future<?>>();
       for (int i = 0; i < 3; i++) {
-         hands.add(HANDS.submit(work));
+         hands.add(HANDS.submit(() -> {
+            // The picture waits for them, so they may not come after everything else.
+            Thread.currentThread().setPriority(as);
+            work.run();
+         }));
       }
 
       work.run();

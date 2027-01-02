@@ -26,15 +26,15 @@ public final class FullView {
    private static final int VEILS = 20;
 
    /** Between the painter and the game: the picture, and the rows of it that the graphics card has not got. */
-   private final Object lock = new Object();
+   private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
    private NativeImage pixels;
    private int w;
    private int h;
    /** The window it was painted for. */
    private int forW;
    private int forH;
-   private int from;
-   private int to;
+   /** Bands of {@link ScreenCanvas#BAND} rows. */
+   private final java.util.BitSet news = new java.util.BitSet();
    private boolean ready;
 
    // The game's side.
@@ -56,6 +56,8 @@ public final class FullView {
    // The painter's side.
    private BufferedImage image;
    private Levels made;
+   /** The last picture, to find what is new in this one. */
+   private int[] before;
    private int lastHash;
    private boolean all = true;
    /** How much finer or coarser than the window it is painted: less where the computer can't keep up. */
@@ -151,8 +153,13 @@ public final class FullView {
 
    /** What was painted goes to the graphics card. */
    private void take() {
-      synchronized (this.lock) {
-         if (!this.ready || this.to <= this.from) {
+      // The game never waits while the painter hands a picture over: it gets that one in its next frame.
+      if (!this.lock.tryLock()) {
+         return;
+      }
+
+      try {
+         if (!this.ready || this.news.isEmpty()) {
             return;
          }
 
@@ -161,15 +168,16 @@ public final class FullView {
             this.texture = new ScreenTexture(1);
          }
 
-         this.texture.upload(this.w, this.h, new NativeImage[]{this.pixels}, new int[]{this.from, this.to});
+         this.texture.upload(this.w, this.h, new NativeImage[]{this.pixels}, ScreenCanvas.runs(this.news, this.h));
          if (fresh) {
             this.texture.register(PICTURE);
          }
 
          this.shownW = this.forW;
          this.shownH = this.forH;
-         this.from = this.h;
-         this.to = 0;
+         this.news.clear();
+      } finally {
+         this.lock.unlock();
       }
    }
 
@@ -177,13 +185,16 @@ public final class FullView {
       this.texture.drop(PICTURE);
       this.texture = null;
       this.shownW = 0;
-      synchronized (this.lock) {
+      this.lock.lock();
+      try {
          if (this.pixels != null) {
             this.pixels.close();
             this.pixels = null;
          }
 
          this.ready = false;
+      } finally {
+         this.lock.unlock();
       }
    }
 
@@ -195,6 +206,7 @@ public final class FullView {
          if (this.image != null) {
             this.image = null;
             this.made = null;
+            this.before = null;
             this.all = true;
          }
 
@@ -227,7 +239,13 @@ public final class FullView {
       if (fresh) {
          this.image = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
          this.made = new Levels(pw, ph, 1);
+         this.before = null;
          this.scale = k;
+      }
+
+      if (this.all) {
+         // Not known what of the last one was handed over.
+         this.before = null;
       }
 
       Rectangle2D part = fresh || this.all ? null : os.fullPart();
@@ -254,11 +272,13 @@ public final class FullView {
          g.dispose();
       }
 
-      int[] runs = {r.y, r.y + r.height};
       int[] px = ((DataBufferInt)this.image.getRaster().getDataBuffer()).getData();
       this.color = 0xFF000000 | px[0];
+      java.util.BitSet changed = this.changed(px, pw, ph);
+      int[] runs = ScreenCanvas.runs(changed, ph);
       this.made.update(px, runs);
-      synchronized (this.lock) {
+      this.lock.lock();
+      try {
          if (this.pixels == null || this.w != pw || this.h != ph) {
             if (this.pixels != null) {
                this.pixels.close();
@@ -267,18 +287,23 @@ public final class FullView {
             this.pixels = new NativeImage(pw, ph, false);
             this.w = pw;
             this.h = ph;
+            changed.set(0, ScreenCanvas.bands(ph));
             runs = new int[]{0, ph};
-            this.from = ph;
-            this.to = 0;
+            this.news.clear();
          }
 
          this.forW = w;
          this.forH = h;
-         int first = runs[0] * pw;
-         MemoryUtil.memIntBuffer(Mc.address(this.pixels), pw * ph).put(first, this.made.dots(0), first, (runs[1] - runs[0]) * pw);
-         this.from = Math.min(this.from, runs[0]);
-         this.to = Math.max(this.to, runs[1]);
+         java.nio.IntBuffer out = MemoryUtil.memIntBuffer(Mc.address(this.pixels), pw * ph);
+         for (int i = 0; i < runs.length; i += 2) {
+            int first = runs[i] * pw;
+            out.put(first, this.made.dots(0), first, (runs[i + 1] - runs[i]) * pw);
+         }
+
+         this.news.or(changed);
          this.ready = true;
+      } finally {
+         this.lock.unlock();
       }
 
       if (os.big()) {
@@ -286,6 +311,28 @@ public final class FullView {
       }
 
       return true;
+   }
+
+   /** The bands that look different now. Often it is a few rows, and the whole window is eight megabytes. */
+   private java.util.BitSet changed(int[] px, int w, int h) {
+      java.util.BitSet out = new java.util.BitSet();
+      if (this.before == null) {
+         this.before = px.clone();
+         out.set(0, ScreenCanvas.bands(h));
+         return out;
+      }
+
+      for (int b = 0; b < ScreenCanvas.bands(h); b++) {
+         int from = b * ScreenCanvas.BAND * w;
+         int to = Math.min(h, (b + 1) * ScreenCanvas.BAND) * w;
+         int at = java.util.Arrays.mismatch(this.before, from, to, px, from, to);
+         if (at >= 0) {
+            System.arraycopy(px, from + at, this.before, from + at, to - from - at);
+            out.set(b);
+         }
+      }
+
+      return out;
    }
 
    /** One picture after the other, each of them slow: from now on with fewer pixels. */
@@ -299,7 +346,8 @@ public final class FullView {
       }
 
       this.paintedAt = now;
-      this.slow += (took - this.slow) * 0.08;
+      // A single hitch says nothing about the others.
+      this.slow += (Math.min(took, 30_000_000L) - this.slow) * 0.08;
       if (++this.steady > 45 && this.slow > 13_000_000.0 && this.ease > 0.5F) {
          this.ease = Math.max(0.5F, this.ease * 0.82F);
          this.steady = 0;

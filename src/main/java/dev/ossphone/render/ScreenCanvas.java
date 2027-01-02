@@ -28,6 +28,7 @@ public final class ScreenCanvas {
    private static final long FRAME_NANOS = 16_000_000L;
    /** A friend's picture, a video or the camera's view is looked for more often, so that each is up as long as the others. */
    private static final long VIDEO_NANOS = 5_000_000L;
+   private static final int WINDOW_PRIORITY = Thread.NORM_PRIORITY + 1;
 
    private dev.ossphone.mc.ScreenTexture texture;
    private boolean registered;
@@ -204,12 +205,17 @@ public final class ScreenCanvas {
             if (os != null) {
                // Also while the phone is away: a finger is let go, a photo was saved.
                os.takeInput();
+               if (os.fills() && Thread.currentThread().getPriority() != WINDOW_PRIORITY) {
+                  // Nothing else is to be seen then. Below the game's own threads it came late whenever those were busy.
+                  Thread.currentThread().setPriority(WINDOW_PRIORITY);
+               }
+
                if (FullView.get().paint(os)) {
                   // An app has the whole window; the phone behind it stays as it was.
                   os.tidy(0L);
                   this.forced = true;
                   // What moves comes as often as the monitor shows it, but not more than 125 times a second: each one is large.
-                  long each = os.moving() ? Math.min(FRAME_NANOS, Math.max(Math.max(8_000_000L, this.monitor), (long)(FullView.get().cost() * 1.4))) : FRAME_NANOS;
+                  long each = os.moving() || os.used() ? Math.min(FRAME_NANOS, Math.max(Math.max(8_000_000L, this.monitor), (long)(FullView.get().cost() * 1.4))) : FRAME_NANOS;
                   long left = each - (System.nanoTime() - start);
                   this.sleepQuietly(Math.max(1L, left / 1_000_000L));
                   due = System.nanoTime();
@@ -336,7 +342,7 @@ public final class ScreenCanvas {
       }
    }
 
-   private static int bands(int h) {
+   static int bands(int h) {
       return (h + BAND - 1) / BAND;
    }
 
@@ -411,7 +417,7 @@ public final class ScreenCanvas {
    }
 
    /** Bands that lie together: first row, row after the last one, and so on. */
-   private static int[] runs(java.util.BitSet bands, int h) {
+   static int[] runs(java.util.BitSet bands, int h) {
       int[] out = new int[bands.cardinality() * 2];
       int n = 0;
       for (int b = bands.nextSetBit(0); b >= 0 && b * BAND < h; ) {

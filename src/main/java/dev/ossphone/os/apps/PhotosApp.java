@@ -314,6 +314,8 @@ public final class PhotosApp implements PhoneApp {
       this.thumbs.clear();
       this.loading.clear();
       this.full = null;
+      this.fitted = null;
+      this.fittedOf = null;
       this.fullPath = null;
    }
 
@@ -689,7 +691,13 @@ public final class PhotosApp implements PhoneApp {
          float w = img.getWidth() * scale;
          float h = img.getHeight() * scale;
          g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-         show(g, img, (int)((this.lw - w) * 0.5F + this.dragDx), (int)((this.lh - h) * 0.5F), (int)w, (int)h);
+         int x = (int)((this.lw - w) * 0.5F + this.dragDx);
+         int y = (int)((this.lh - h) * 0.5F);
+         if (video) {
+            show(g, img, x, y, (int)w, (int)h);
+         } else {
+            this.still(g, img, x, y, (int)w, (int)h);
+         }
       }
 
       if (land) {
@@ -948,6 +956,33 @@ public final class PhotosApp implements PhoneApp {
    public int hover(float mx, float my) {
       PhotoEditor e = this.editor;
       return e == null ? 0 : e.hover(mx, my);
+   }
+
+   /** The photo {@link #fitted} was made from, and that photo in the size it is shown in. */
+   private BufferedImage fittedOf;
+   private BufferedImage fitted;
+
+   /** A photo that stays the same while it is pulled to the side: its size is worked out once. */
+   private void still(Graphics2D g, BufferedImage img, int x, int y, int w, int h) {
+      java.awt.geom.AffineTransform t = g.getTransform();
+      int dw = (int)Math.round(w * t.getScaleX());
+      int dh = (int)Math.round(h * t.getScaleY());
+      if (t.getShearX() != 0.0 || t.getShearY() != 0.0 || dw < 1 || dh < 1 || dw > 4096 || dh > 4096 || img.getType() != BufferedImage.TYPE_INT_RGB) {
+         show(g, img, x, y, w, h);
+         return;
+      }
+
+      if (this.fittedOf != img || this.fitted.getWidth() != dw || this.fitted.getHeight() != dh) {
+         this.fitted = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_RGB);
+         Graphics2D q = this.fitted.createGraphics();
+         show(q, img, 0, 0, dw, dh);
+         q.dispose();
+         this.fittedOf = img;
+      }
+
+      g.setTransform(java.awt.geom.AffineTransform.getTranslateInstance(Math.round(x * t.getScaleX() + t.getTranslateX()), Math.round(y * t.getScaleY() + t.getTranslateY())));
+      g.drawImage(this.fitted, 0, 0, null);
+      g.setTransform(t);
    }
 
    private static void show(Graphics2D g, BufferedImage img, int x, int y, int w, int h) {

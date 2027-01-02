@@ -16,7 +16,9 @@ import java.util.function.Supplier;
 public final class Aside {
    /** Helpers besides the thread that asks: two at most, and none on a small computer. */
    private static final int HELP = Math.max(0, Math.min(2, Runtime.getRuntime().availableProcessors() / 4 - 1));
-   private static final ExecutorService HANDS = pool(Math.max(1, HELP), "OSS Phone helper");
+   /** While an app fills the window there is nothing else to look at: one more or two, and the game keeps half of the computer. */
+   private static final int WIDE = Math.max(HELP, Math.min(3, Runtime.getRuntime().availableProcessors() / 2 - 1));
+   private static final ExecutorService HANDS = pool(Math.max(1, WIDE), "OSS Phone helper");
    /** One after the other, never two at once. */
    private static final ExecutorService LATER = pool(1, "OSS Phone painter");
 
@@ -42,8 +44,21 @@ public final class Aside {
    /** Does the work for 0 to n - 1, a few of them at the same time, and comes back when all is done. */
    public static void rows(int n, IntConsumer work) {
       Rows r = new Rows(n, work);
-      for (int i = 0; i < HELP; i++) {
-         HANDS.execute(r);
+      // Whoever asks waits for them: if they gave way to the whole game, so would the picture.
+      int as = Math.min(Thread.NORM_PRIORITY, Thread.currentThread().getPriority());
+      // The painter of the window is the only one with more than normal priority.
+      int help = Thread.currentThread().getPriority() > Thread.NORM_PRIORITY ? WIDE : HELP;
+      for (int i = 0; i < help; i++) {
+         HANDS.execute(() -> {
+            Thread t = Thread.currentThread();
+            int was = t.getPriority();
+            t.setPriority(as);
+            try {
+               r.run();
+            } finally {
+               t.setPriority(was);
+            }
+         });
       }
 
       r.run();

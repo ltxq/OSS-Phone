@@ -28,8 +28,9 @@ import java.util.zip.GZIPOutputStream;
 public final class Atlas {
    public static final int SIZE = 512;
    private static final int BITS = 9;
-   /** Regions in memory: half a megabyte each. The map at its widest shows 24. */
-   private static final int KEEP = 32;
+   /** Regions in memory: half a megabyte each. The map at its widest shows 45 in a window, and more in a very wide one; with fewer
+    * here than it shows they would be read from the disk again and again. */
+   private static final int KEEP = 80;
    /** Black, which would else be 0: "not seen yet". */
    private static final short BLACK = 1;
    private static final long SAVE_MS = 15_000L;
@@ -246,6 +247,26 @@ public final class Atlas {
             }
          }
       }
+   }
+
+   /** False while a file with some of these cells is being read. */
+   public synchronized boolean ready(int cx, int cz, int cols, int rows, int scale) {
+      if (this.dir == null) {
+         return true;
+      }
+
+      int x1 = cx + (cols - 1 - cols / 2) * scale >> BITS;
+      int z1 = cz + (rows - 1 - rows / 2) * scale >> BITS;
+      for (int z = cz - rows / 2 * scale >> BITS; z <= z1; z++) {
+         for (int x = cx - cols / 2 * scale >> BITS; x <= x1; x++) {
+            Region r = this.regions.get(key(x, z));
+            if (r != null && !r.ready) {
+               return false;
+            }
+         }
+      }
+
+      return true;
    }
 
    /** Call now and then: writes what is new every 15 seconds. */

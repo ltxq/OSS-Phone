@@ -2211,6 +2211,12 @@ public final class PhoneOS {
    /** What the player did, in order, until the phone's own thread comes round to it. */
    private final java.util.concurrent.ConcurrentLinkedQueue<Input> inputs = new java.util.concurrent.ConcurrentLinkedQueue<>();
    private long inputAt;
+   private volatile long usedAt;
+
+   /** The player pulls or turns something at this moment: what follows the hand has to come as often as the monitor shows it. */
+   public boolean used() {
+      return System.nanoTime() - this.usedAt < 250_000_000L;
+   }
 
    /**
     * Any thread. The game must hand everything the player does to the phone this way: painting a picture takes a while,
@@ -2225,6 +2231,8 @@ public final class PhoneOS {
       if (this.inputs.isEmpty()) {
          return;
       }
+
+      this.usedAt = System.nanoTime();
 
       synchronized (this) {
          for (Input i = this.inputs.poll(); i != null; i = this.inputs.poll()) {

@@ -59,18 +59,36 @@ public final class Scaler {
       return to;
    }
 
-   /** Makes squares of the dots of a small picture, {@code cell} high and wide; where there is none, {@code ground} is seen. */
-   public static void squares(Graphics2D g, int[] argb, int w, int h, int x, int y, int cell, int ground) {
+   /**
+    * Draws cells as squares, {@code side} wide, over {@code w} x {@code h}. The left and upper edge are at {@code fromX} and
+    * {@code fromY}, counted in cells from the same place as {@code firstX} and {@code firstY}, the numbers of the first column and row
+    * there are. The edges of a square stay together when the picture is pulled, whatever its size.
+    */
+   public static void squares(Graphics2D g, int[] rgb, int cols, int rows, long firstX, long firstY, double fromX, double fromY, double side, int w, int h) {
       AffineTransform t = g.getTransform();
-      int left = (int)Math.round(t.getScaleX() * x + t.getTranslateX());
-      int top = (int)Math.round(t.getScaleY() * y + t.getTranslateY());
-      int dw = (int)Math.round(t.getScaleX() * (x + w * cell) + t.getTranslateX()) - left;
-      int dh = (int)Math.round(t.getScaleY() * (y + h * cell) + t.getTranslateY()) - top;
+      boolean straight = t.getShearX() == 0.0 && t.getShearY() == 0.0 && t.getScaleX() > 0.0 && t.getScaleY() > 0.0;
+      double k = straight ? t.getScaleX() : 1.0;
+      int left = straight ? (int)Math.floor(t.getTranslateX()) : 0;
+      int top = straight ? (int)Math.floor(t.getTranslateY()) : 0;
+      int dw = straight ? (int)Math.ceil(t.getTranslateX() + w * k) - left : w;
+      int dh = straight ? (int)Math.ceil(t.getTranslateY() + h * t.getScaleY()) - top : h;
+      if (dw <= 0 || dh <= 0) {
+         return;
+      }
+
       BufferedImage to = spare(dw, dh);
       int[] b = pixels(to);
+      double cell = side * k;
+      long x = Math.round(fromX * cell);
+      long y = Math.round(fromY * cell);
+      int[] at = new int[dw];
+      for (int i = 0; i < dw; i++) {
+         at[i] = (int)Math.max(0L, Math.min(cols - 1, (long)Math.floor((x + i + 0.5) / cell) - firstX));
+      }
+
       int had = -1;
       for (int j = 0; j < dh; j++) {
-         int row = (int)((long)j * h / dh);
+         int row = (int)Math.max(0L, Math.min(rows - 1, (long)Math.floor((y + j + 0.5) / cell) - firstY));
          if (row == had) {
             System.arraycopy(b, (j - 1) * dw, b, j * dw, dw);
             continue;
@@ -78,13 +96,16 @@ public final class Scaler {
 
          had = row;
          int o = j * dw;
-         for (int i = 0; i < w; i++) {
-            int c = argb[row * w + i];
-            java.util.Arrays.fill(b, o + (int)((long)i * dw / w), o + (int)((long)(i + 1) * dw / w), c >>> 24 < 128 ? ground : c & 0xFFFFFF);
+         int from = row * cols;
+         for (int i = 0; i < dw; i++) {
+            b[o + i] = rgb[from + at[i]];
          }
       }
 
-      g.setTransform(new AffineTransform());
+      if (straight) {
+         g.setTransform(new AffineTransform());
+      }
+
       g.drawImage(to, left, top, null);
       g.setTransform(t);
       give(to);

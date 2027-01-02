@@ -337,27 +337,50 @@ public final class Hall {
          part[i] = (int)((x - left[i]) * 16);
       }
 
-      Aside.rows(fh, j -> {
-         double y = Math.max(0.0, Math.min(h - 1.001, (j + 0.5) * h / fh - 0.5));
-         int a = (int)y * w;
-         int v = (int)((y - (int)y) * 16);
-         for (int i = 0; i < fw; i++) {
-            int k = a + left[i];
-            int u = part[i];
-            int p = (16 - u) * (16 - v);
-            int q = u * (16 - v);
-            int r = (16 - u) * v;
-            int t = u * v;
-            int one = px[k];
-            int two = px[k + 1];
-            int three = px[k + w];
-            int four = px[k + w + 1];
-            // Red and blue at once: they do not get in each other's way.
-            int rb = (one & 0xFF00FF) * p + (two & 0xFF00FF) * q + (three & 0xFF00FF) * r + (four & 0xFF00FF) * t >>> 8 & 0xFF00FF;
-            int gr = (one >> 8 & 0xFF) * p + (two >> 8 & 0xFF) * q + (three >> 8 & 0xFF) * r + (four >> 8 & 0xFF) * t & 0xFF00;
-            to[j * fw + i] = rb | gr;
+      // In strips: each row of the small picture is stretched once, and then mixed with the next one.
+      int strips = Math.min(32, fh);
+      Aside.rows(strips, s -> {
+         int[] up = new int[fw];
+         int[] low = new int[fw];
+         int had = -2;
+         for (int j = fh * s / strips, end = fh * (s + 1) / strips; j < end; j++) {
+            double y = Math.max(0.0, Math.min(h - 1.001, (j + 0.5) * h / fh - 0.5));
+            int row = (int)y;
+            int v = (int)((y - row) * 16);
+            if (row != had) {
+               if (row == had + 1) {
+                  int[] keep = up;
+                  up = low;
+                  low = keep;
+               } else {
+                  stretch(px, row * w, left, part, up);
+               }
+
+               stretch(px, (row + 1) * w, left, part, low);
+               had = row;
+            }
+
+            int o = j * fw;
+            for (int i = 0; i < fw; i++) {
+               to[o + i] = mix(up[i], low[i], v);
+            }
          }
       });
+   }
+
+   private static void stretch(int[] px, int from, int[] left, int[] part, int[] to) {
+      for (int i = 0; i < to.length; i++) {
+         int k = from + left[i];
+         to[i] = mix(px[k], px[k + 1], part[i]);
+      }
+   }
+
+   /** {@code v} sixteenths of the way from one color to the other. */
+   private static int mix(int a, int b, int v) {
+      // Red and blue at once: they do not get in each other's way.
+      int rb = (a & 0xFF00FF) * (16 - v) + (b & 0xFF00FF) * v >>> 4 & 0xFF00FF;
+      int g = (a & 0xFF00) * (16 - v) + (b & 0xFF00) * v >>> 4 & 0xFF00;
+      return rb | g;
    }
 
    private static int clip(double v) {
