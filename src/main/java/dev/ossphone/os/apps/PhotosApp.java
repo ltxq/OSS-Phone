@@ -306,6 +306,14 @@ public final class PhotosApp implements PhoneApp {
    }
 
    @Override
+   public void rest() {
+      this.thumbs.clear();
+      this.loading.clear();
+      this.full = null;
+      this.fullPath = null;
+   }
+
+   @Override
    public void closed() {
       ClipPlayer.get().stop();
       this.editor = null;

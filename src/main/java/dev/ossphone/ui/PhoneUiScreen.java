@@ -1,10 +1,12 @@
 package dev.ossphone.ui;
 
+import dev.ossphone.draw.Pen;
 import dev.ossphone.mc.Mc;
 import dev.ossphone.os.Keys;
 
 import dev.ossphone.OssPhone;
 import dev.ossphone.os.PhoneOS;
+import dev.ossphone.render.FullView;
 import dev.ossphone.render.PhoneRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.CharacterEvent;
@@ -22,6 +24,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
    /** Taken from the game: SDL (26.3) numbers left/right 1 and 3, GLFW (26.2, 1.21.11) 0 and 1. */
    private static final int LEFT_BUTTON = com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
    private static final int RIGHT_BUTTON = com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
+   private static final int WHEEL_BUTTON = com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_MIDDLE;
    private boolean pressed;
    /** Holding the left button on the camera's picture turns the view instead of tapping; the cursor hides. */
    private static boolean looking;
@@ -115,6 +118,7 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          post(os -> os.release(-1000.0F, -1000.0F));
       }
 
+      Pen.stop();
       PhoneRenderer.steadyMouse(false);
       post(PhoneOS::leave);
       PhoneRenderer.setMouse(-1000.0F, -1000.0F);
@@ -148,10 +152,33 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       return PhoneRenderer.toCanvas(x, y, this.width, this.height);
    }
 
+   /** The same for an app that fills the window. */
+   private Vector2f window(double x, double y) {
+      com.mojang.blaze3d.platform.Window w = Minecraft.getInstance().getWindow();
+      return new Vector2f(FullView.get().measure(x / Math.max(1, this.width) * w.getWidth()), FullView.get().measure(y / Math.max(1, this.height) * w.getHeight()));
+   }
+
+   @Override
+   protected void over(dev.ossphone.render.CaseRender.Blitter to) {
+      com.mojang.blaze3d.platform.Window w = Minecraft.getInstance().getWindow();
+      FullView.get().frame(to, w.getWidth(), w.getHeight(), Mc.mouseX() / Math.max(1, w.getScreenWidth()) * w.getWidth(), Mc.mouseY() / Math.max(1, w.getScreenHeight()) * w.getHeight());
+   }
+
+   private boolean wasNear;
+   /** The button that is down began in an app that fills the window. */
+   private boolean inWindow;
+
    /** Each frame, from the version's screen base: where the mouse is on the phone. */
    @Override
    protected void mouseAt(int mouseX, int mouseY) {
+      Pen.frame();
       this.game(os().locksMouse());
+      boolean near = PhoneRenderer.state().zoomed();
+      if (near || this.wasNear) {
+         this.wasNear = near;
+         post(os -> os.near(near));
+      }
+
       if (gaming) {
          PhoneRenderer.setMouse(PhoneOS.W * 0.5F, PhoneOS.H * 0.5F);
       } else {
@@ -180,12 +207,30 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
          } else if (event.button() == RIGHT_BUTTON) {
             post(PhoneOS::secondaryClick);
          }
+      } else if (event.button() == WHEEL_BUTTON) {
+         this.inWindow = FullView.get().takes();
+         this.wheel(event, 0);
+      } else if (FullView.get().takes() && event.button() == LEFT_BUTTON) {
+         this.pressed = true;
+         this.inWindow = true;
+         this.touch = new Touch();
+         Vector2f p = this.window(event.x(), event.y());
+         float force = Pen.force();
+         boolean rubs = Pen.rubs();
+         post(os -> {
+            os.pen(force, rubs);
+            os.pressFull(p.x, p.y);
+         });
       } else if (event.button() == LEFT_BUTTON) {
+         this.inWindow = false;
          Vector2f p = this.canvas(event.x(), event.y());
          if (p.x >= 0.0F && p.x <= PhoneOS.W && p.y >= 0.0F && p.y <= PhoneOS.H) {
             this.pressed = true;
             Touch t = this.touch = new Touch();
+            float force = Pen.force();
+            boolean rubs = Pen.rubs();
             post(os -> {
+               os.pen(force, rubs);
                t.look = os.grabsLook(p.x, p.y);
                if (t.look) {
                   Minecraft.getInstance().execute(() -> {
@@ -210,16 +255,34 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
       return true;
    }
 
+   private void wheel(MouseButtonEvent event, int step) {
+      Vector2f p = this.inWindow ? this.window(event.x(), event.y()) : this.canvas(event.x(), event.y());
+      post(os -> os.wheel(p.x, p.y, step));
+   }
+
    @Override
    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+      if (event.button() == WHEEL_BUTTON) {
+         this.wheel(event, 1);
+         return true;
+      }
+
       if (looking && event.button() == LEFT_BUTTON) {
          // Turning is done from the raw mouse motion while looking (MouseHandlerMixin).
       } else if (this.pressed && event.button() == LEFT_BUTTON) {
-         Vector2f p = this.canvas(event.x(), event.y());
+         boolean full = this.inWindow;
+         Vector2f p = full ? this.window(event.x(), event.y()) : this.canvas(event.x(), event.y());
          Touch t = this.touch;
+         float force = Pen.force();
+         boolean rubs = Pen.rubs();
          post(os -> {
             if (!t.look) {
-               os.drag(p.x, p.y);
+               os.pen(force, rubs);
+               if (full) {
+                  os.dragFull(p.x, p.y);
+               } else {
+                  os.drag(p.x, p.y);
+               }
             }
          });
       }
@@ -229,16 +292,26 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean mouseReleased(MouseButtonEvent event) {
+      if (event.button() == WHEEL_BUTTON) {
+         this.wheel(event, 2);
+         return true;
+      }
+
       if (looking && event.button() == LEFT_BUTTON) {
          this.stopLooking();
       } else if (this.pressed && event.button() == LEFT_BUTTON) {
          this.pressed = false;
-         Vector2f p = this.canvas(event.x(), event.y());
+         boolean full = this.inWindow;
+         Vector2f p = full ? this.window(event.x(), event.y()) : this.canvas(event.x(), event.y());
          Touch t = this.touch;
          post(os -> {
-            if (!t.look) {
+            if (full) {
+               os.releaseFull(p.x, p.y);
+            } else if (!t.look) {
                os.release(p.x, p.y);
             }
+
+            os.pen(Pen.NONE, false);
          });
       }
 
@@ -247,6 +320,12 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
    @Override
    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+      if (FullView.get().takes()) {
+         Vector2f p = this.window(x, y);
+         post(os -> os.scrollFull(p.x, p.y, vertical));
+         return true;
+      }
+
       Vector2f p = this.canvas(x, y);
       post(os -> os.scroll(p.x, p.y, vertical));
       return true;
@@ -340,7 +419,9 @@ public final class PhoneUiScreen extends dev.ossphone.mc.PhoneScreenBase {
 
          int raw = event.key();
          boolean moves = raw == Keys.LEFT || raw == Keys.RIGHT || raw == Keys.UP || raw == Keys.DOWN || raw == Keys.HOME || raw == Keys.END;
-         int key = event.isCopy() ? Keys.COPY : event.isCut() ? Keys.CUT : event.isSelectAll() ? Keys.ALL : moves && event.hasShiftDown() ? raw | Keys.SHIFTED : raw;
+         int ctrl = !event.hasControlDown() || event.hasAltDown() ? 0 : raw == Keys.of('Z') ? event.hasShiftDown() ? Keys.REDO : Keys.UNDO : raw == Keys.of('Y') ? Keys.REDO
+            : raw == Keys.of('B') ? Keys.BOLD : raw == Keys.of('I') ? Keys.ITALIC : raw == Keys.of('U') ? Keys.UNDERLINE : 0;
+         int key = ctrl != 0 ? ctrl : event.isCopy() ? Keys.COPY : event.isCut() ? Keys.CUT : event.isSelectAll() ? Keys.ALL : moves && event.hasShiftDown() ? raw | Keys.SHIFTED : raw;
          post(os -> os.key(key));
          return true;
       } else if (OssPhone.replyKey.matches(event) && os().canReply()) {

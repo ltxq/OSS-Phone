@@ -17,12 +17,25 @@ public final class Keys {
    public static int HOME = 74;
    public static int END = 77;
    public static int DELETE = 76;
+   public static int TAB = 43;
+   public static int PAGE_UP = 75;
+   public static int PAGE_DOWN = 78;
+   /** Left and right. */
+   public static int[] SHIFT = {225, 229};
+   public static int[] CONTROL = {224, 228};
+   public static int[] ALT = {226, 230};
    public static int F1 = 58;
    public static int F13 = 104;
    /** Ctrl (or Cmd) with C, X and A, while something is written. */
    public static final int COPY = -10;
    public static final int CUT = -11;
    public static final int ALL = -12;
+   /** Ctrl (or Cmd) with Z, Y, B, I and U. */
+   public static final int UNDO = -13;
+   public static final int REDO = -14;
+   public static final int BOLD = -15;
+   public static final int ITALIC = -16;
+   public static final int UNDERLINE = -17;
    /** Added to an arrow, HOME or END: with Shift, which chooses text. */
    public static final int SHIFTED = 1 << 24;
 
@@ -30,11 +43,12 @@ public final class Keys {
    public static final int DASH = -2;
 
    /** What letters, digits and a few signs are called, in the order of {@link #SIGNS}; from the game at start. */
-   private static final String SIGNS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890;,./ ";
+   private static final String SIGNS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890;,./ []-=";
    private static final int[] CODES = new int[SIGNS.length()];
 
    static {
       signs(4, 30, 39, 51, 54, 55, 56, 44);
+      more(47, 48, 45, 46);
    }
 
    /** The codes of A, 1, 0, the four signs and the space bar; the rest follow them. */
@@ -48,6 +62,31 @@ public final class Keys {
       }
 
       System.arraycopy(new int[]{zero, semicolon, comma, period, slash, space}, 0, CODES, 35, 6);
+   }
+
+   /** The codes of [ ] - and =. */
+   public static void more(int open, int close, int minus, int equals) {
+      System.arraycopy(new int[]{open, close, minus, equals}, 0, CODES, 41, 4);
+   }
+
+   private static boolean one(int[] of, int key) {
+      return of[0] == key || of[1] == key;
+   }
+
+   /** What is written on the key, for lists of shortcuts and to keep them: the codes differ from version to version. Or null. */
+   public static String label(int key) {
+      char c = letter(key);
+      return c == ' ' ? "Space" : c != 0 ? String.valueOf(c) : key == TAB ? "Tab" : enter(key) ? "Enter" : key == DELETE ? "Delete" : key == PAGE_UP ? "PageUp" : key == PAGE_DOWN ? "PageDown"
+         : key == HOME ? "Home" : key == END ? "End" : key == LEFT ? "Left" : key == RIGHT ? "Right" : key == UP ? "Up" : key == DOWN ? "Down"
+         : one(SHIFT, key) ? "Shift" : one(CONTROL, key) ? "Ctrl" : one(ALT, key) ? "Alt" : null;
+   }
+
+   /** All keys that have a {@link #label}, and BACKSPACE. */
+   public static int[] labelled() {
+      int[] others = {TAB, ENTER, KEYPAD_ENTER, DELETE, PAGE_UP, PAGE_DOWN, HOME, END, LEFT, RIGHT, UP, DOWN, SHIFT[0], SHIFT[1], CONTROL[0], CONTROL[1], ALT[0], ALT[1], BACKSPACE};
+      int[] all = java.util.Arrays.copyOf(CODES, CODES.length + others.length);
+      System.arraycopy(others, 0, all, CODES.length, others.length);
+      return all;
    }
 
    /** The code of the key with this sign, or -1. */

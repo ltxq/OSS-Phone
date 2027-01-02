@@ -176,6 +176,19 @@ public final class SportsApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      if (sports().askingName() != null) {
+         sports().stopAsking();
+      }
+
+      if (sports().match() != null) {
+         sports().leave();
+      }
+
+      return true;
+   }
+
+   @Override
    public void closed() {
       this.letGo();
       if (!(sports().match() instanceof Karts)) {

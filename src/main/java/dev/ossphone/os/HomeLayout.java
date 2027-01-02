@@ -390,6 +390,17 @@ final class HomeLayout {
 
    static State clean(State s) {
       State out = s == null ? new State() : s;
+      for (List<List<Item>> all : java.util.Arrays.asList(out.pages, out.off)) {
+         if (all != null) {
+            // Of an app that is gone: a picture in its place would only be empty.
+            all.forEach(page -> {
+               if (page != null) {
+                  page.removeIf(it -> it != null && it.look != null && "pets".equals(it.look.type));
+               }
+            });
+         }
+      }
+
       Set<String> seen = new HashSet<>();
       List<List<Item>> pages = clean(out.pages, seen, MOST_PAGES);
       if (pages.isEmpty()) {

@@ -1140,6 +1140,12 @@ public final class BrowserApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      PhoneBrowser.get().quit();
+      return true;
+   }
+
+   @Override
    public void closed() {
       this.typing = false;
       this.touch.stop();

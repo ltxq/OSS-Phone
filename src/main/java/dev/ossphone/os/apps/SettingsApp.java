@@ -1296,6 +1296,13 @@ public final class SettingsApp implements PhoneApp {
    }
 
    @Override
+   public void rest() {
+      java.util.Arrays.fill(this.thumbs, null);
+      java.util.Arrays.fill(this.small, null);
+      java.util.Arrays.fill(this.smallKey, Long.MIN_VALUE);
+   }
+
+   @Override
    public void closed() {
       this.mirror.hidden();
       this.mirror.closed();

@@ -1,6 +1,7 @@
 """The music of Sports Hub: written and played by this file alone, without samples. Needs numpy and soundfile.
    python3 tools/music/compose.py <folder> [name ...]     writes <name>.ogg; every piece goes round without a seam"""
 import sys, os, re, numpy as np
+from mono import mono, save
 
 R = 32000
 rng = np.random.default_rng(7)
@@ -339,11 +340,9 @@ def karts():
 ALL = {'island': island, 'bowling': bowling, 'archery': archery, 'golf': golf, 'tennis': tennis, 'karts': karts}
 
 if __name__ == '__main__':
-    import soundfile as sf
     out = sys.argv[1]; os.makedirs(out, exist_ok=True)
     for name in sys.argv[2:] or ALL:
         s = ALL[name](); x = s.finish(); p = f'{out}/{name}.ogg'
-        with sf.SoundFile(p, 'w', R, 2, format='OGG', subtype='VORBIS', compression_level=1.0) as f:
-            for i in range(0, len(x), 65536): f.write(x[i:i + 65536])
+        save(p, mono(x), R, 1.0)
         loud = 10 * np.log10(sum(s.parts.values()))
         print(f'{name}: {len(x) / R:.2f} s, {os.path.getsize(p) // 1024} KB, peak {np.abs(x).max():.2f}; ' + ', '.join(f'{k} {10 * np.log10(v) - loud:.0f}' for k, v in s.parts.items()), flush=True)

@@ -97,6 +97,14 @@ public interface PhoneApp {
    default void hidden() {
    }
 
+   /**
+    * Swiped away from the open apps: what it is in the middle of ends, also a game, and what the player made is saved. This
+    * object is not used again; the app begins anew the next time. Return false if something must go on, then it stays.
+    */
+   default boolean quit(PhoneOS os) {
+      return true;
+   }
+
    /** Nobody used the app for minutes: lets go of the large pictures that it can make again. */
    default void rest() {
    }
@@ -120,6 +128,32 @@ public interface PhoneApp {
    /** True if the app has a sideways layout (it is then drawn LW x LH while the phone is turned). */
    default boolean landscape() {
       return false;
+   }
+
+   /** The app fills the whole window of the game now, in place of the phone: it is drawn by {@link #renderFull}, and touches are in its measure. */
+   default boolean full() {
+      return false;
+   }
+
+   /** How many pixels of the window one of the app's is, for a window of this size. */
+   default float fullScale(int w, int h) {
+      return 1.0F;
+   }
+
+   default void renderFull(Graphics2D g, float w, float h, float mx, float my, PhoneOS os) {
+   }
+
+   /** All that looks different since {@link #renderFull} was called last, or null if it may be anything. */
+   default java.awt.geom.Rectangle2D fullPart() {
+      return null;
+   }
+
+   /** The phone is sideways and held close to the eyes, or not any more. */
+   default void near(boolean on, PhoneOS os) {
+   }
+
+   /** The wheel is pressed like a button. {@code step}: 0 it goes down, 1 it is moved, 2 it is let go. */
+   default void wheel(float x, float y, int step, PhoneOS os) {
    }
 
    default boolean darkStatusBar() {

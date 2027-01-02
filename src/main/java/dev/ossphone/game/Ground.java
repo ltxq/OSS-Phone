@@ -2,16 +2,33 @@ package dev.ossphone.game;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SlimeBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.TallGrassBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.MapColor;
 
-/** Reads the ground from above as map colors (the numbers a held map uses), one column at a time. */
+/**
+ * Reads the ground from above, one column at a time: with the colors of a held map, but grass, leaves and water as their biome
+ * has them, which a held map does not know.
+ */
 final class Ground {
    /** Open sky below, or nothing with a color: drawn black. Differs from 0, which is "not seen yet". */
-   private static final byte VOID = 1;
+   private static final int VOID = 0xFF000000;
+   /** How dark the leaves are against their bare tint, in parts of 256: a tree has shade in it. */
+   private static final int LEAVES = 175;
+   private static final int GRASS = 242;
+   private static final int SPRUCE = 0x619961;
+   private static final int BIRCH = 0x80A755;
    private final ClientLevel level;
    private final int feet;
    private final boolean roofed;
@@ -28,6 +45,7 @@ final class Ground {
       this.roofed = level.dimensionType().hasCeiling();
    }
 
+   /** What the numbers of a held map mean: older files have them. */
    static int[] palette() {
       int[] p = new int[256];
       for (int i = 0; i < p.length; i++) {
@@ -43,7 +61,7 @@ final class Ground {
    }
 
    /** The color at a column, shaded against the height of its north neighbour; 0 if it is not loaded. */
-   byte color(int x, int z, int north) {
+   int color(int x, int z, int north) {
       if (x >> 4 != this.chunkX || z >> 4 != this.chunkZ) {
          this.chunkX = x >> 4;
          this.chunkZ = z >> 4;
@@ -108,7 +126,40 @@ final class Ground {
          shade = y > north ? MapColor.Brightness.HIGH : MapColor.Brightness.LOW;
       }
 
-      return color.getPackedId(shade);
+      return shaded(this.tinted(color, x, y, z), shade.modifier);
+   }
+
+   private static int shaded(int rgb, int by) {
+      return 0xFF000000 | (rgb >> 16 & 255) * by / 255 << 16 | (rgb >> 8 & 255) * by / 255 << 8 | (rgb & 255) * by / 255;
+   }
+
+   /** The color of what lies there, in the tint of its biome if it has one. */
+   private int tinted(MapColor color, int x, int y, int z) {
+      if (color != MapColor.GRASS && color != MapColor.PLANT && color != MapColor.WATER) {
+         return color.col;
+      }
+
+      BlockState state = this.chunk.getBlockState(this.pos.set(x, y, z));
+      Block block = state.getBlock();
+      if (color == MapColor.WATER) {
+         return this.biome().getWaterColor();
+      }
+
+      if (color == MapColor.GRASS ? !(block instanceof SlimeBlock) : block instanceof TallGrassBlock || block instanceof DoublePlantBlock || block instanceof SugarCaneBlock) {
+         return shaded(this.biome().getGrassColor(x, z), GRASS);
+      }
+
+      if (block instanceof LeavesBlock || block instanceof VineBlock) {
+         // These two are the same everywhere.
+         int tint = block == Blocks.SPRUCE_LEAVES ? SPRUCE : block == Blocks.BIRCH_LEAVES ? BIRCH : block == Blocks.AZALEA_LEAVES || block == Blocks.FLOWERING_AZALEA_LEAVES ? 0 : this.biome().getFoliageColor();
+         return tint == 0 ? color.col : shaded(tint, LEAVES);
+      }
+
+      return color.col;
+   }
+
+   private Biome biome() {
+      return this.level.getBiome(this.pos).value();
    }
 
    private boolean air(int x, int y, int z) {
@@ -121,12 +172,12 @@ final class Ground {
    }
 
    /** All 256 columns of a chunk, row by row, or null if it is not loaded. */
-   byte[] chunk(int cx, int cz) {
+   int[] chunk(int cx, int cz) {
       if (loaded(this.level, cx, cz) == null) {
          return null;
       }
 
-      byte[] out = new byte[256];
+      int[] out = new int[256];
       for (int c = 0; c < 16; c++) {
          int x = (cx << 4) + c;
          this.color(x, (cz << 4) - 1, Integer.MIN_VALUE);

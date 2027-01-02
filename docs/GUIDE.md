@@ -67,7 +67,8 @@ Change them in Options > Controls > Key Binds > OSS Phone.
   **Select** you tap several apps and drag them together. Behind the last page is the library with every app and a search
 - The lock screen is arranged in the same way: hold it, or right-click it. The clock can have other letters, colors, sizes and
   two lines, or show the time of the game; put widgets below it and choose which apps the two buttons at the bottom open
-- Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home
+- Click to tap, drag to swipe, mouse wheel to scroll; drag the bar at the bottom up (or click it) to go home.
+  Drag it up and hold for the open apps; throw a card upwards and that app is over: a game ends, and it begins anew the next time
 
 ## Apps
 - **Phone**: recent calls, contacts, network status; voice and video calls; delete calls, block people;
@@ -103,7 +104,7 @@ Change them in Options > Controls > Key Binds > OSS Phone.
 - **Air**: finds players within 100 blocks on the same server who have OSS Phone too: add them as friends, and share
   photos, notes, places on the map and contacts (not game items). The other player always has to accept
 - **Maps**: a live map that remembers where you have been, for each world and dimension, also while the phone is put
-  away. Pins mark places (the cross in the middle shows where a new one goes); `<minecraft>/ossphone/maps` holds it all.
+  away. Grass, leaves and water have the color of their biome. Pins mark places (the cross in the middle shows where a new one goes); `<minecraft>/ossphone/maps` holds it all.
   Pins have colors and icons, and "Go There" leads you: a line on the map, and an arrow on the screen while you walk
 - **Rush** (Minecart Rush; Store > Games): run down three lanes of rails as yourself, in your own skin, through a ravine,
   a mine, the Nether and the End, with a Warden on your heels: bump into something and it catches up. Magnet, jump boots, nether star, elytra (carried up by a firework rocket) and totem help on the way; the gold improves
@@ -139,7 +140,8 @@ Change them in Options > Controls > Key Binds > OSS Phone.
 
   The menu in a game sets the music and how sharp the picture is (Low, Medium, High)
 - **NiaMania** (Store > Games): press the keys as the notes of a song come down to the line. No songs come with it: put in
-  song files you have (`.osz` or `.osu`) with the plus. Songs made for one to nine lanes are played as they are, others are
+  song files you have (`.osz` or `.osu`) with the plus. Below the songs is a button to a website with songs, and a guide
+  that says step by step how to get them. Songs made for one to nine lanes are played as they are, others are
   dealt out to four. The keys (D F J K for four lanes), how fast the notes fall and how late your sound comes can be set;
   after a song it says how early or late you press, and can set that itself. Best scores are kept, and a song can also play
   by itself. Pick the shape, finish, colors and size of the notes and what flashes on a hit, or put in a skin file you have
@@ -157,7 +159,10 @@ Change them in Options > Controls > Key Binds > OSS Phone.
 - **Clock**: the time in cities you choose, alarms by the real clock or the world's own, a stopwatch, and several timers.
   They ring while the game is open, also when the phone is put away
 - **Calendar**: events, also every week, month or year, with a notification before
-- **Notes**: folders, search, pinned notes, and Recently Deleted for 30 days
+- **Notes**: headings, bold, colors and highlights, checklists, lists, photos, quick sketches and recordings in the text;
+  folders, #tags, templates, reminders, paper colors and lines, find and replace, and undo. Coordinates in a note can be led to
+  or pinned on the map, and a sum that ends with `=` is worked out. Notes can be locked with a password (nobody can bring them
+  back if you forget it). Recently Deleted keeps them for 30 days
 - **Calculator**: with a history; it also counts stacks, shulker boxes and chests, and finds the other end of a Nether portal. Its scientific
   page (the key at the bottom left) has powers, roots and angles, derivatives, integrals, limits, equations and graphs
 - **Converter** (in the Store): 57 kinds of units, more than 400 in all, from kilometers and rai to file sizes, dBm, radiation and blue whales.
@@ -166,6 +171,23 @@ Change them in Options > Controls > Key Binds > OSS Phone.
   voltage drop, wire gauges, batteries, LED resistors, filters, download times, number bases, calendars (Buddhist Era too), days between
   dates, world clock, Unix time, sizes of shoes, clothes and rings, cups to grams, ovens, color codes, exposure, focal length, notes, tempo,
   steel hardness, wind force, earthquakes, felt temperature and BMI. No money rates. All of it without the internet
+- **Atelier** (in the Store): a drawing table, and a drawing program in the whole window. 83 brushes in 12 groups (pens, pencils, watercolor, oil, airbrush, light,
+  patterns, pixels, smudge, liquify), each with its own settings; layers with 20 ways of mixing, clipping, locks, masks and
+  folders; 46 filters with a live preview, color curves among them; shapes, speech bubbles and speed lines, a bucket that closes
+  gaps, gradients, moving and bending with a net; lines and text that can be changed later; rulers, mirrors and a kaleidoscope. Hold T and
+  drag to turn the picture while drawing. The pen of a drawing tablet draws wider and stronger the harder it is pressed
+  (Windows, and written for Macs too). Drawings are kept with their layers and can be played back from the first line to the last.
+  They go to Photos, to a friend, on the wallpaper or as a sticker on the case.
+  - *The whole window:* turn the phone sideways and zoom (Z), or press the button with the four corners. Esc or the button leads
+    back. The wheel zooms, Space or the pressed wheel moves the picture, 1 is 100 %, Tab hides all bars, a right click opens a ring
+    of tools at the mouse. Every key can be changed under ··· > Keys and Mouse.
+  - *Layers:* pull the dots to change their order, choose several at once, color labels, color layers that change everything
+    below them, outline, shadow and glow, a layer whose lines the bucket stops at.
+  - *Selecting:* rectangle, oval, lasso, magic wand, same color, corner by corner, magnet and a selection brush. Shift adds, Alt
+    takes away.
+  - *Colors:* the last 40 colors, HEX and RGB to type in, colors that go well with yours, palettes.
+- **Recorder** (in the Store): records your voice. Listen at other speeds, keep a part or cut one out, rename, send it to a
+  friend or save it on the computer. Recordings stay on your computer
 - **Translate**: 39 languages. It uses the translator that is part of Google Chrome 138 and later, hidden in the background: each language is loaded once (about 80 MB), then it works without the internet, and what you write is not sent anywhere
 - **Weather**: in the world, where you are and at your pins in Maps
 - **Settings**, and **Store**, where more apps are installed and removed (those that come with the phone stay)

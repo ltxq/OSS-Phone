@@ -727,6 +727,12 @@ public final class TranslateApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      this.translator.get().quit();
+      return true;
+   }
+
+   @Override
    public void closed() {
       if (this.saved != null) {
          this.remember();

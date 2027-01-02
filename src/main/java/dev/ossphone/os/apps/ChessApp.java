@@ -167,6 +167,19 @@ public final class ChessApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      if (chess().askingName() != null) {
+         chess().stopAsking();
+      }
+
+      if (chess().match() != null) {
+         chess().leave();
+      }
+
+      return true;
+   }
+
+   @Override
    public void closed() {
       this.letGo();
    }

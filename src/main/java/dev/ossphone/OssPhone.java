@@ -62,6 +62,13 @@ public final class OssPhone implements ClientModInitializer {
       Keys.HOME = InputConstants.KEY_HOME;
       Keys.END = InputConstants.KEY_END;
       Keys.DELETE = InputConstants.KEY_DELETE;
+      Keys.TAB = InputConstants.KEY_TAB;
+      Keys.PAGE_UP = InputConstants.KEY_PAGEUP;
+      Keys.PAGE_DOWN = InputConstants.KEY_PAGEDOWN;
+      Keys.SHIFT = new int[]{InputConstants.KEY_LSHIFT, InputConstants.KEY_RSHIFT};
+      Keys.CONTROL = new int[]{InputConstants.KEY_LCONTROL, InputConstants.KEY_RCONTROL};
+      Keys.ALT = new int[]{InputConstants.KEY_LALT, InputConstants.KEY_RALT};
+      Keys.more(InputConstants.KEY_LBRACKET, InputConstants.KEY_RBRACKET, InputConstants.KEY_MINUS, InputConstants.KEY_EQUALS);
       Keys.signs(InputConstants.KEY_A, InputConstants.KEY_1, InputConstants.KEY_0, InputConstants.KEY_SEMICOLON, InputConstants.KEY_COMMA, InputConstants.KEY_PERIOD, InputConstants.KEY_SLASH, InputConstants.KEY_SPACE);
       openKey = Mc.key("key.ossphone.open", InputConstants.KEY_Y);
       holdKey = Mc.key("key.ossphone.hold", InputConstants.KEY_J);

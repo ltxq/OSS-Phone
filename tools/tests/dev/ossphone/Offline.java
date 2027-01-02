@@ -63,6 +63,7 @@ public final class Offline {
    public static BufferedImage draw(PhoneOS os, float mx, float my) {
       BufferedImage img = new BufferedImage(PhoneOS.W, PhoneOS.H, BufferedImage.TYPE_INT_RGB);
       Graphics2D g = img.createGraphics();
+      dev.ossphone.os.Ui.quality(g);
       os.render(g, mx, my);
       g.dispose();
       return img;

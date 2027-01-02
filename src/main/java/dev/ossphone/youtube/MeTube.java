@@ -50,6 +50,7 @@ public final class MeTube {
 
    private final PageKeeper keeper = new PageKeeper(CLOSE_AFTER_SECONDS, this::open, this::rest, this::leave);
    private volatile PhonePage page;
+   private volatile boolean fresh;
    private volatile LongPlayer player;
    private volatile SignIn signIn = SignIn.NONE;
    private volatile boolean wide;
@@ -100,6 +101,16 @@ public final class MeTube {
          this.wide = turn;
          p.resize(turn ? WIDE_W : VIEW_W, turn ? WIDE_H : VIEW_H, turn ? WIDE_SCALE : SCALE);
          this.sendWide(turn);
+      }
+   }
+
+   /** Thrown out of the open apps: the next time it begins at the front page, not in the video. */
+   public void quit() {
+      if (this.page == null) {
+         this.startUrl = SITE;
+      } else {
+         this.fresh = true;
+         this.keeper.quit();
       }
    }
 
@@ -185,7 +196,8 @@ public final class MeTube {
 
    /** The page is about to close; it opens again the next time the app is drawn. */
    private void leave() {
-      this.startUrl = this.resumeUrl();
+      this.startUrl = this.fresh ? SITE : this.resumeUrl();
+      this.fresh = false;
       LongPlayer old = this.player;
       this.player = null;
       this.page = null;

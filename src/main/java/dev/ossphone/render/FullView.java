@@ -1,0 +1,271 @@
+package dev.ossphone.render;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.ossphone.OssPhone;
+import dev.ossphone.mc.Mc;
+import dev.ossphone.mc.ScreenTexture;
+import dev.ossphone.os.PhoneOS;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * An app that fills the window of the game in place of the phone. It is painted by the phone's own thread in the window's own
+ * pixels; the game only sends the rows that changed on to the graphics card. In between lies a plain veil that gets denser
+ * and lighter again.
+ */
+public final class FullView {
+   private static final FullView ONLY = new FullView();
+   private static final Identifier PICTURE = Mc.id(OssPhone.ID, "full_view");
+   private static final float SECONDS = 0.34F;
+   private static final int VEILS = 20;
+
+   /** Between the painter and the game: the picture, and the rows of it that the graphics card has not got. */
+   private final Object lock = new Object();
+   private NativeImage pixels;
+   private int w;
+   private int h;
+   private int from;
+   private int to;
+   private boolean ready;
+
+   // The game's side.
+   private ScreenTexture texture;
+   private int shownW;
+   private int shownH;
+   private ScreenTexture[] veils;
+   private int veilColor;
+   private float at;
+   private long last;
+   private volatile int wantW;
+   private volatile int wantH;
+   private volatile float mouseX = -1000.0F;
+   private volatile float mouseY = -1000.0F;
+   private volatile float scale = 1.0F;
+   private volatile long wantedAt;
+   private volatile int color = 0xFFF6F6F9;
+
+   // The painter's side.
+   private BufferedImage image;
+   private Levels made;
+   private int lastHash;
+   private boolean all = true;
+
+   private FullView() {
+   }
+
+   public static FullView get() {
+      return ONLY;
+   }
+
+   /** Touches are for the app in the window, not for the phone. */
+   public boolean takes() {
+      return this.at > 0.5F && PhoneRenderer.os().fills();
+   }
+
+   /** From pixels of the window to the app's measure. */
+   public float measure(double pixel) {
+      return (float)pixel / this.scale;
+   }
+
+   /** Once a frame while the phone is used. @param x the mouse, in pixels of the window */
+   public void frame(CaseRender.Blitter to, int w, int h, double x, double y) {
+      boolean on = PhoneRenderer.os().fills();
+      long now = System.nanoTime();
+      float dt = Math.min(0.05F, (now - this.last) / 1.0E9F);
+      this.last = now;
+      if (!on && this.at <= 0.0F) {
+         if (this.texture != null && now - this.wantedAt > 20_000_000_000L) {
+            this.drop();
+         }
+
+         return;
+      }
+
+      if (on) {
+         this.wantW = w;
+         this.wantH = h;
+         this.mouseX = (float)x;
+         this.mouseY = (float)y;
+         this.wantedAt = now;
+      }
+
+      this.take();
+      boolean there = this.texture != null && this.shownW > 0 && (!on || this.shownW == w && this.shownH == h);
+      float next = on ? this.at + dt / SECONDS : this.at - dt / SECONDS;
+      // Behind the thickest veil it waits for the picture.
+      this.at = on && !there ? Math.min(0.5F, next) : Math.max(0.0F, Math.min(1.0F, next));
+      if (this.texture != null && this.shownW > 0 && this.at > 0.5F) {
+         to.picture(PICTURE, 0, 0, w, h);
+      }
+
+      float veil = 1.0F - Math.abs(this.at * 2.0F - 1.0F);
+      int i = Math.round(veil * veil * (3.0F - 2.0F * veil) * VEILS);
+      if (i > 0) {
+         this.veil(to, i, w, h);
+      }
+   }
+
+   private void veil(CaseRender.Blitter to, int i, int w, int h) {
+      int c = this.color;
+      if (this.veils == null || this.veilColor != c) {
+         boolean fresh = this.veils == null;
+         this.veils = fresh ? new ScreenTexture[VEILS] : this.veils;
+         this.veilColor = c;
+         try (NativeImage px = new NativeImage(4, 4, false)) {
+            for (int k = 0; k < VEILS; k++) {
+               int a = 255 * (k + 1) / VEILS;
+               fill(px, a << 24 | (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF);
+               this.veils[k] = fresh ? new ScreenTexture(1) : this.veils[k];
+               this.veils[k].upload(4, 4, new NativeImage[]{px}, new int[]{0, 4});
+               if (fresh) {
+                  this.veils[k].register(Mc.id(OssPhone.ID, "full_veil_" + k));
+               }
+            }
+         }
+      }
+
+      to.picture(Mc.id(OssPhone.ID, "full_veil_" + (i - 1)), 0, 0, w, h);
+   }
+
+   private static void fill(NativeImage px, int abgr) {
+      int[] all = new int[16];
+      java.util.Arrays.fill(all, abgr);
+      MemoryUtil.memIntBuffer(Mc.address(px), 16).put(0, all);
+   }
+
+   /** What was painted goes to the graphics card. */
+   private void take() {
+      synchronized (this.lock) {
+         if (!this.ready || this.to <= this.from) {
+            return;
+         }
+
+         boolean fresh = this.texture == null;
+         if (fresh) {
+            this.texture = new ScreenTexture(1);
+         }
+
+         this.texture.upload(this.w, this.h, new NativeImage[]{this.pixels}, new int[]{this.from, this.to});
+         if (fresh) {
+            this.texture.register(PICTURE);
+         }
+
+         this.shownW = this.w;
+         this.shownH = this.h;
+         this.from = this.h;
+         this.to = 0;
+      }
+   }
+
+   private void drop() {
+      this.texture.drop(PICTURE);
+      this.texture = null;
+      this.shownW = 0;
+      synchronized (this.lock) {
+         if (this.pixels != null) {
+            this.pixels.close();
+            this.pixels = null;
+         }
+
+         this.ready = false;
+      }
+   }
+
+   /** The phone's thread. Returns false if no app fills the window, then the phone itself is painted. */
+   boolean paint(PhoneOS os) {
+      if (!os.full()) {
+         if (this.image != null) {
+            this.image = null;
+            this.made = null;
+            this.all = true;
+         }
+
+         return false;
+      }
+
+      int w = this.wantW;
+      int h = this.wantH;
+      if (w < 16 || h < 16 || System.nanoTime() - this.wantedAt > 400_000_000L) {
+         // Not looked at: also right after it was asked for, as the game has not come round to it.
+         return true;
+      }
+
+      float k = os.fullScale(w, h);
+      float mx = this.mouseX / k;
+      float my = this.mouseY / k;
+      int hash = (os.pointFull(mx, my) * 1000003 + os.stateHash()) * 31 + Float.floatToIntBits(k);
+      boolean fresh = this.image == null || this.image.getWidth() != w || this.image.getHeight() != h || this.scale != k;
+      if (!fresh && !this.all && hash == this.lastHash) {
+         return true;
+      }
+
+      this.lastHash = hash;
+      if (fresh) {
+         this.image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+         this.made = new Levels(w, h, 1);
+         this.scale = k;
+      }
+
+      Rectangle2D part = fresh || this.all ? null : os.fullPart();
+      this.all = false;
+      Rectangle r = new Rectangle(0, 0, w, h);
+      if (part != null) {
+         r = r.intersection(new Rectangle2D.Double(part.getX() * k, part.getY() * k, part.getWidth() * k, part.getHeight() * k).getBounds());
+         if (r.isEmpty()) {
+            return true;
+         }
+      }
+
+      Graphics2D g = this.image.createGraphics();
+      try {
+         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+         g.setClip(r);
+         g.scale(k, k);
+         os.renderFull(g, w / k, h / k, mx, my);
+      } finally {
+         g.dispose();
+      }
+
+      int[] runs = {r.y, r.y + r.height};
+      int[] px = ((DataBufferInt)this.image.getRaster().getDataBuffer()).getData();
+      this.color = 0xFF000000 | px[0];
+      this.made.update(px, runs);
+      synchronized (this.lock) {
+         if (this.pixels == null || this.w != w || this.h != h) {
+            if (this.pixels != null) {
+               this.pixels.close();
+            }
+
+            this.pixels = new NativeImage(w, h, false);
+            this.w = w;
+            this.h = h;
+            runs = new int[]{0, h};
+            this.from = h;
+            this.to = 0;
+         }
+
+         int first = runs[0] * w;
+         MemoryUtil.memIntBuffer(Mc.address(this.pixels), w * h).put(first, this.made.dots(0), first, (runs[1] - runs[0]) * w);
+         this.from = Math.min(this.from, runs[0]);
+         this.to = Math.max(this.to, runs[1]);
+         this.ready = true;
+      }
+
+      return true;
+   }
+
+   /** Painting went wrong: all of it next time. */
+   void again() {
+      this.all = true;
+   }
+}

@@ -198,6 +198,7 @@ public final class Reminders {
    }
 
    private static synchronized void tick(Teller to) {
+      dev.ossphone.note.Notebook.get().tick(to);
       Book b = book();
       long now = System.currentTimeMillis();
       boolean changed = false;

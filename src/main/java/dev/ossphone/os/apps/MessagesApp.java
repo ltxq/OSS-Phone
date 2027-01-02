@@ -138,6 +138,12 @@ public final class MessagesApp implements PhoneApp {
    }
 
    @Override
+   public void rest() {
+      this.pictures.clear();
+      this.asked.clear();
+   }
+
+   @Override
    public void closed() {
       if (this.thread != null) {
          comms().typing(this.thread, false);

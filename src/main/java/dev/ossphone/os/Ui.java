@@ -127,6 +127,33 @@ public final class Ui {
       return plainWidth(g, f, s);
    }
 
+   private record Letter(Font font, String letter) {
+   }
+
+   private static final java.util.Map<Letter, Float> ADVANCES = new java.util.LinkedHashMap<>(256, 0.75F, true) {
+      @Override
+      protected boolean removeEldestEntry(java.util.Map.Entry<Letter, Float> e) {
+         return this.size() > 4000;
+      }
+   };
+
+   /** How far one letter moves the next one on: for long texts, where measuring whole lines again and again takes long. */
+   public static float advance(Graphics2D g, Font f, String letter) {
+      Letter key = new Letter(f, letter);
+      synchronized (ADVANCES) {
+         Float known = ADVANCES.get(key);
+         if (known == null) {
+            // Slanted letters stand as far apart as upright ones; their outlines would say more.
+            f = f.isTransformed() ? f.deriveFont(new java.awt.geom.AffineTransform()) : f;
+            boolean plain = !(Emoji.on() && Emoji.maybe(letter)) && Letters.parts(f, letter) == null;
+            known = plain ? (float)f.getStringBounds(letter, g.getFontRenderContext()).getWidth() : wide(g, f, letter);
+            ADVANCES.put(key, known);
+         }
+
+         return known;
+      }
+   }
+
    private static float emojiSize(Font f) {
       return f.getSize2D() * 1.24F;
    }

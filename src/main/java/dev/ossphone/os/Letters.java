@@ -106,6 +106,11 @@ final class Letters {
       }
 
       out.add(new Part(s.substring(from), now));
+      if (f.isTransformed()) {
+         // Slanted letters are so in every script.
+         out.replaceAll(p -> p.font == f ? p : new Part(p.text, p.font.deriveFont(f.getTransform())));
+      }
+
       return List.copyOf(out);
    }
 

@@ -60,9 +60,10 @@ Design your own case with stickers and a bead strap. Set the wallpaper, widgets,
 
 ## 📱 And the rest
 
+- **Atelier:** a drawing app with 83 brushes, layers, filters and pen pressure, in the whole window if you like
 - **Music:** your own songs, and a remote for Spotify, with moving lyrics
 - **TokTok, MeTube and Browser:** short videos, YouTube and the web
-- **Everyday apps:** Maps, Notes, Clock, Calendar, Translate, Weather, a scientific calculator with graphs, and a converter for over 400 units
+- **Everyday apps:** Maps, Notes with photos and a lock, a voice recorder, Clock, Calendar, Translate, Weather, a scientific calculator with graphs, and a converter for over 400 units
 - **Your real Android phone:** see its screen in the game and control it, with the free app [OSS Link](https://github.com/ltxq/OSS-Link/releases)
 - **Help built in:** Phone Check shows what works and what to do if something does not, and Backup puts everything into one file
 
@@ -98,7 +99,7 @@ Calls, TokTok and recording videos also need Google Chrome or Microsoft Edge on 
 
 - **Shaders:** with an Iris shader pack on, the phone in your hand shows since 0.9.0 (tried on Minecraft 26.3).
 - **Calls go directly between players**, so the other player's computer can see your IP address.
-- The newest things in 1.0.0 were checked outside the game, not yet between many players. Something looks wrong? [Tell us](https://github.com/ltxq/OSS-Phone/issues), with your version and the log.
+- The newest things in 1.1.0 were checked outside the game, not yet played in it. Something looks wrong? [Tell us](https://github.com/ltxq/OSS-Phone/issues), with your version and the log.
 
 <details>
 <summary><b>What the phone sends over the internet</b></summary>
@@ -139,7 +140,7 @@ There is no telemetry. This is what the phone talks to:
   the logo was removed, it was recoloured and scaled to 146.7 x 71.5 x 7.8 mm. `tools/glb2phone.py` does the
   conversion, and `tools/pack_phone.py` makes the file small.
 
-- The music of Cue Sports: "Local Forecast - Elevator", "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
+- The music of Cue Sports: "Lobby Time" and "Bossa Antigua" by Kevin MacLeod (incompetech.com),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were shortened, mixed to mono, and made equally loud and
   smaller (`assets/ossphone/sounds/pool/CREDITS.txt`).
 - The music of Sports Hub was written for it, and is played by `tools/music/compose.py` without samples of others.

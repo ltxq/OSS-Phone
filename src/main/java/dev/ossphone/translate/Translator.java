@@ -34,4 +34,8 @@ public interface Translator {
 
    /** Now and then, also while nothing is asked. */
    void tick();
+
+   /** The app was thrown out of the open ones: what runs for it can end. */
+   default void quit() {
+   }
 }

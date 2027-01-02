@@ -41,6 +41,8 @@ final class GlassIcons {
          case "notes" -> this.notes();
          case "calculator" -> this.calculator();
          case "convert" -> this.convert();
+         case "atelier" -> this.atelier();
+         case "recorder" -> this.recorder();
          case "brain" -> this.brain();
          case "translate" -> this.translate();
          case "phone" -> {
@@ -264,6 +266,38 @@ final class GlassIcons {
       this.lift(new java.awt.geom.RoundRectangle2D.Double(52.0, 52.0, 27.0, 27.0, 11.0, 11.0), c(0xFFE27A), c(0xFFB020), 60, 60);
       this.lift(new java.awt.geom.RoundRectangle2D.Double(21.0, 21.0, 27.0, 27.0, 11.0, 11.0), c(0xFF9DB8), c(0xF0507E), 60, 60);
       this.lift(java.awt.geom.AffineTransform.getRotateInstance(0.3, 68.0, 31.0).createTransformedShape(new java.awt.geom.RoundRectangle2D.Double(55.0, 17.0, 27.0, 27.0, 11.0, 11.0)), SNOW, c(0xE6E0FF), 0, 80);
+   }
+
+   /** A brush that has just drawn a line. */
+   private void atelier() {
+      this.tile(0xFF8FA8, 0xE0306E);
+      Path2D line = new Path2D.Double();
+      line.moveTo(20.0, 74.0);
+      line.curveTo(34.0, 60.0, 44.0, 88.0, 58.0, 76.0);
+      line.curveTo(66.0, 69.0, 72.0, 72.0, 80.0, 76.0);
+      this.lift(new java.awt.BasicStroke(8.0F, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND).createStrokedShape(line), c(0xFFE07A), c(0xFFB52E), 0, 60);
+      java.awt.geom.AffineTransform turn = java.awt.geom.AffineTransform.getRotateInstance(Math.toRadians(42.0), 50.0, 46.0);
+      Area stick = new Area(turn.createTransformedShape(new java.awt.geom.RoundRectangle2D.Double(44.5, 8.0, 11.0, 42.0, 10.0, 10.0)));
+      Path2D hair = new Path2D.Double();
+      hair.moveTo(42.5, 53.0);
+      hair.lineTo(57.5, 53.0);
+      hair.curveTo(61.0, 62.0, 55.0, 70.0, 50.0, 77.0);
+      hair.curveTo(45.0, 70.0, 39.0, 62.0, 42.5, 53.0);
+      hair.closePath();
+      this.lift(stick, SNOW, c(0xFFE3EA), 0, 80);
+      this.lift(turn.createTransformedShape(hair), c(0x6B1236), c(0x420820), 60, 60);
+   }
+
+   private void recorder() {
+      this.tile(0x4A4F63, 0x171923);
+      double[] high = {14.0, 30.0, 50.0, 24.0, 40.0, 18.0};
+      for (int i = 0; i < high.length; i++) {
+         double x = 20.0 + i * 12.0;
+         Shape bar = new java.awt.geom.RoundRectangle2D.Double(x - 3.4, 50.0 - high[i] / 2.0, 6.8, high[i], 6.8, 6.8);
+         this.lift(bar, SNOW, c(0xD9DEEA), 0, 60);
+      }
+
+      this.lift(new java.awt.geom.RoundRectangle2D.Double(59.0, 18.0, 5.6, 64.0, 5.6, 5.6), c(0xFF8A7A), c(0xFF3040), 0, 90);
    }
 
    private void convert() {

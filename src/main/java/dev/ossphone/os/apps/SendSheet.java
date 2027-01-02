@@ -21,45 +21,56 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** The sheet over a clip: which friends it goes to. */
-final class SendSheet {
+/** The sheet over a clip or a picture: which friends it goes to. */
+public final class SendSheet {
    private static final float TOP = 590.0F;
    private static final float LIST = TOP + 78.0F;
    private static final float END = 936.0F;
    private static final float CELL_W = (PhoneOS.W - 24.0F) / 4.0F;
    private static final float CELL_H = 124.0F;
 
-   final Hits hits = new Hits();
+   public final Hits hits = new Hits();
    private final Consumer<String> copy;
    private String link;
    private BufferedImage cover;
+   /** In place of a clip: something that has no link. */
+   private Consumer<UUID> other;
    private final Set<UUID> sent = new HashSet<>();
    private float scroll;
 
-   SendSheet(Consumer<String> copy) {
+   /** @param copy gets the link to be copied; null if only things without one are sent */
+   public SendSheet(Consumer<String> copy) {
       this.copy = copy;
    }
 
-   boolean open() {
-      return this.link != null;
+   public boolean open() {
+      return this.link != null || this.other != null;
    }
 
    /** The clip as it is now: another one may be playing by the time a friend is chosen. */
    void open(String link, BufferedImage cover) {
       this.link = link;
+      this.other = null;
       this.cover = cover;
       this.sent.clear();
       this.scroll = 0.0F;
       this.hits.bump();
    }
 
-   void close() {
+   /** Something else than a clip: {@code send} gets everybody who is chosen. */
+   public void open(Consumer<UUID> send) {
+      this.open((String)null, null);
+      this.other = send;
+   }
+
+   public void close() {
       this.link = null;
+      this.other = null;
       this.cover = null;
       this.hits.bump();
    }
 
-   void scroll(double amount) {
+   public void scroll(double amount) {
       this.scroll -= (float)amount * 60.0F;
       this.hits.bump();
    }
@@ -78,7 +89,7 @@ final class SendSheet {
       return all;
    }
 
-   void render(Graphics2D g, PhoneOS os) {
+   public void render(Graphics2D g, PhoneOS os) {
       this.hits.clear();
       this.hits.add(0, 0, PhoneOS.W, PhoneOS.H, this::close);
       this.hits.add(0, TOP, PhoneOS.W, PhoneOS.H - TOP, () -> {
@@ -96,6 +107,10 @@ final class SendSheet {
          Ui.center(g, os.fonts.regular(19.0F), Ui.SECONDARY, "Join a world once to turn messages on.", PhoneOS.W * 0.5F, 790.0F);
       } else {
          this.friends(g, os, store, friends);
+      }
+
+      if (this.link == null) {
+         return;
       }
 
       g.setColor(Ui.BUTTON);
@@ -156,7 +171,11 @@ final class SendSheet {
          if (!gone) {
             this.hits.add(cx - CELL_W / 2, from, CELL_W, to - from, () -> {
                this.sent.add(id);
-               Comms.get().sendClip(id, this.link, this.cover);
+               if (this.other != null) {
+                  this.other.accept(id);
+               } else {
+                  Comms.get().sendClip(id, this.link, this.cover);
+               }
             });
          }
       }

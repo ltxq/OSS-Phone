@@ -157,7 +157,7 @@ public final class TikTokApp {
                this.rest();
             }
 
-            if (this.engine == null || away <= CLOSE_NANOS || this.busy()) {
+            if (this.engine == null || away <= dev.ossphone.web.PageKeeper.patience(CLOSE_NANOS) || this.busy()) {
                continue;
             }
          }
@@ -185,6 +185,17 @@ public final class TikTokApp {
          this.call("setPaused", true);
          this.page.setActive(false);
       }
+   }
+
+   /** Thrown out of the open apps. */
+   public void quit() {
+      synchronized (this.lock) {
+         if (this.engine == null || this.busy()) {
+            return;
+         }
+      }
+
+      Thread.ofPlatform().daemon(true).name("ossphone-tiktok-quit").start(this::shutdown);
    }
 
    /** Closes the browser. The next time the app opens it starts again. */

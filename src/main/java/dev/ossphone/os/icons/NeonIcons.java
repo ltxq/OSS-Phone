@@ -60,6 +60,14 @@ final class NeonIcons {
             this.light(union(ring(box(21.0, 52.0, 26.0, 26.0, 7.0)), ring(box(53.0, 52.0, 26.0, 26.0, 7.0)), ring(box(21.0, 20.0, 26.0, 26.0, 7.0))), 0xC9A8FF, 0x7A4DFF);
             this.next(ring(turn(box(55.0, 16.0, 26.0, 26.0, 7.0), 17.0, 68.0, 29.0)), 0xFFF0A0, 0xFFC94A);
          }
+         case "atelier" -> {
+            this.light(union(ring(turn(box(44.0, 12.0, 12.0, 34.0, 5.0), 42.0, 50.0, 46.0)), ring(turn(disc(50.0, 59.0, 9.0), 42.0, 50.0, 46.0))), 0xFFB0C4, 0xFF3D7A);
+            this.next(thick(PEN, open(20.0, 78.0, 34.0, 70.0, 48.0, 82.0, 62.0, 73.0, 80.0, 79.0)), 0xFFF0A0, 0xFFC94A);
+         }
+         case "recorder" -> {
+            this.light(thick(PEN, line(20.0, 44.0, 20.0, 56.0), line(32.0, 34.0, 32.0, 66.0), line(44.0, 24.0, 44.0, 76.0), line(68.0, 30.0, 68.0, 70.0), line(80.0, 43.0, 80.0, 57.0)), 0xD6DCFF, 0x8C9BFF);
+            this.next(thick(PEN, line(56.0, 18.0, 56.0, 82.0)), 0xFF9A8A, 0xFF3048);
+         }
          case "convert" -> {
             this.light(thick(PEN, line(20.0, 37.0, 78.0, 37.0), open(64.0, 23.0, 79.0, 37.0, 64.0, 51.0)), 0xFFE08A, 0xFF9A2F);
             this.next(thick(PEN, line(22.0, 65.0, 80.0, 65.0), open(36.0, 51.0, 21.0, 65.0, 36.0, 79.0)), 0x9CFFE3, 0x1FD6B4);

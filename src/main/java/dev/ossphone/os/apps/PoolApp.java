@@ -224,6 +224,22 @@ public final class PoolApp implements PhoneApp {
    private PhoneOS os;
 
    @Override
+   public boolean quit(PhoneOS os) {
+      if (pool().askingName() != null) {
+         pool().stopAsking();
+      }
+
+      if (pool().game() != null) {
+         pool().leave();
+      }
+
+      // It would hold on to this object and all its pictures.
+      pool().listen((sound, loud) -> {
+      });
+      return true;
+   }
+
+   @Override
    public void closed() {
       this.drag = Drag.NONE;
       if (this.os != null) {

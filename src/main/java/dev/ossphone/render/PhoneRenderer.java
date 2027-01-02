@@ -595,6 +595,10 @@ public final class PhoneRenderer {
          this.zoomed = false;
       }
 
+      public boolean zoomed() {
+         return this.zoomed && this.held;
+      }
+
       public void toggleZoom() {
          this.zoomed = !this.zoomed;
       }

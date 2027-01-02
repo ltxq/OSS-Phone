@@ -228,6 +228,13 @@ public final class TikTokPhoneApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      inboxOpen = false;
+      TikTokApp.get().quit();
+      return true;
+   }
+
+   @Override
    public void closed() {
       this.sheet.close();
       if (inboxOpen) {

@@ -76,6 +76,9 @@ public final class BeatApp implements PhoneApp {
    private static final float LINE = 890.0F;
    private static final float LIST = 302.0F;
    private static final float ROW = 122.0F;
+   /** So high is what stands below the last song. */
+   private static final float MORE = 186.0F;
+   private static final String SONGS = "https://osu.ppy.sh/beatmapsets?m=3";
    /** Quiet before the first note, and when a pause ends. */
    private static final double LEAD = 2200.0;
    private static final long FALL_NANOS = 1_150_000_000L;
@@ -86,7 +89,7 @@ public final class BeatApp implements PhoneApp {
    /** From one row that is slid to the next. */
    private static final float SLIDE = 94.0F;
 
-   private enum Page { SHELF, SONG, MODS, PLAY, SETTINGS, SKINS, ROOMS, MAKE, ROOM }
+   private enum Page { SHELF, SONG, MODS, PLAY, SETTINGS, SKINS, ROOMS, MAKE, ROOM, GUIDE }
 
    private enum Stage { WAITS, RUNS, PAUSED, FALLS, OVER }
 
@@ -443,6 +446,16 @@ public final class BeatApp implements PhoneApp {
          this.laneW[i] = s.lanes.get(i).width * this.scale;
          x += this.laneW[i];
       }
+   }
+
+   @Override
+   public boolean quit(PhoneOS os) {
+      if (source.get().state() != Rooms.State.OUT) {
+         source.get().leave();
+      }
+
+      this.sound.close();
+      return true;
    }
 
    @Override
@@ -1278,6 +1291,10 @@ public final class BeatApp implements PhoneApp {
             this.page = Page.SETTINGS;
             this.scroll = 0.0F;
          }
+         case GUIDE -> {
+            this.page = Page.SHELF;
+            this.scroll = 0.0F;
+         }
          default -> {
             if (this.picking && !this.typing) {
                this.picking = false;
@@ -1438,6 +1455,7 @@ public final class BeatApp implements PhoneApp {
          case ROOMS -> this.rooms(g);
          case MAKE -> this.make(g);
          case ROOM -> this.room(g);
+         case GUIDE -> this.guide(g, os);
       }
 
       if (!this.note.isEmpty() && System.nanoTime() - this.noteAt < 3_200_000_000L) {
@@ -1514,7 +1532,7 @@ public final class BeatApp implements PhoneApp {
       }
 
       List<Shelf.Song> songs = this.shown(every);
-      this.most = Math.max(0.0F, songs.size() * ROW - (PhoneOS.HOME_BAR_ZONE - LIST));
+      this.most = Math.max(0.0F, songs.size() * ROW + MORE - (PhoneOS.HOME_BAR_ZONE - LIST));
       this.scroll = Math.min(this.scroll, this.most);
       String name = this.picking ? Lang.t("Add a Song") : Lang.t("NiaMania");
       Ui.text(g, Ui.smaller(g, strong(48.0F), name, 250.0F), Color.WHITE, name, 26.0F, 156.0F);
@@ -1543,6 +1561,7 @@ public final class BeatApp implements PhoneApp {
             Ui.center(g, plain(20.0F), SOFT, "Put in song files you have:", cx, 590.0F);
             Ui.center(g, plain(20.0F), SOFT, ".osz / .osu", cx, 618.0F);
             this.button(g, "Add Files", cx - 120.0F, 652.0F, 240.0F, true, this::choose);
+            this.sources(g, 760.0F);
          }
       } else {
          Shape clip = g.getClip();
@@ -1597,6 +1616,11 @@ public final class BeatApp implements PhoneApp {
             }
          }
 
+         float y = LIST + songs.size() * ROW - this.scroll + 14.0F;
+         if (y < PhoneOS.H) {
+            this.sources(g, y);
+         }
+
          g.setClip(clip);
       }
 
@@ -1609,6 +1633,98 @@ public final class BeatApp implements PhoneApp {
       });
       this.round(g, PhoneOS.W - 122.0F, 140.0F, SLIDERS, this::settingsPage);
       this.round(g, PhoneOS.W - 52.0F, 140.0F, Icons.PLUS, PINK, Color.WHITE, this::choose);
+   }
+
+   /** Where there are songs, for who has none yet or wants more. */
+   private void sources(Graphics2D g, float y) {
+      g.setColor(PLATE);
+      g.fill(Ui.round(24.0F, y, 464.0F, 156.0F, 14.0F));
+      String s = Lang.t("You can download songs here:");
+      Ui.center(g, Ui.smaller(g, plain(20.0F), s, 410.0F), Color.WHITE, s, PhoneOS.W * 0.5F, y + 42.0F);
+      String[] names = {"Song Website", "Guide"};
+      for (int i = 0; i < 2; i++) {
+         float x = 44.0F + i * 216.0F;
+         g.setColor(i == 0 ? PINK : RAISED);
+         g.fill(slant(x, y + 68.0F, 208.0F, 62.0F));
+         String n = Lang.t(names[i]);
+         Ui.center(g, Ui.smaller(g, strong(23.0F), n, 176.0F), Color.WHITE, n, x + 104.0F, y + 107.0F);
+         this.hit(x, y + 64.0F, 208.0F, 70.0F, i == 0 ? BeatApp::website : this::guidePage);
+      }
+   }
+
+   /** In the computer's browser: there the player is signed in, and there the files come to where they can be picked. */
+   private static void website() {
+      Device.get().openLink(SONGS);
+   }
+
+   private void guidePage() {
+      this.typing = false;
+      this.page = Page.GUIDE;
+      this.scroll = 0.0F;
+   }
+
+   private record Step(String title, String text, String button) {
+   }
+
+   private static final List<Step> STEPS = List.of(
+      new Step("Open the song website", "The songs come from osu!, a free music game by other people. Its website opens in your computer's browser.", "Song Website"),
+      new Step("Sign in", "You need an osu! account to download. It is free; without signing in you can only look and listen.", null),
+      new Step("Pick a song", "Choose osu!mania at the top: those songs are made for keys, and 4K means four lanes. Others work too and are dealt out to four lanes.", null),
+      new Step("Download it", "Press Download on the song's page. You get a file that ends in .osz. Leave it as it is, don't unpack it.", null),
+      new Step("Put it in here", "Press Add Files and pick the .osz file, usually in your Downloads folder. You can pick several at once.", "Add Files"),
+      new Step("Play", "Tap the song and press the keys as the notes reach the line: D F J K for four lanes. You can change the keys in the settings.", null)
+   );
+
+   private void guide(Graphics2D g, PhoneOS os) {
+      this.head(g, "How to Add Songs", () -> this.back(os));
+      float top = 164.0F;
+      this.top = top;
+      Shape clip = g.getClip();
+      g.clipRect(0, (int)top, PhoneOS.W, PhoneOS.H);
+      Font title = strong(25.0F);
+      Font body = plain(19.0F);
+      float y = top + 8.0F - this.scroll;
+      for (int i = 0; i < STEPS.size(); i++) {
+         Step s = STEPS.get(i);
+         List<String> lines = Ui.wrap(g, body, Lang.t(s.text), 356.0F);
+         float h = 66.0F + lines.size() * 27.0F + (s.button == null ? 8.0F : 84.0F);
+         g.setColor(PLATE);
+         g.fill(Ui.round(24.0F, y, 464.0F, h, 14.0F));
+         g.setColor(i % 2 == 0 ? PINK : SUN);
+         g.fill(slant(36.0F, y + 16.0F, 50.0F, 44.0F));
+         Ui.center(g, strong(27.0F), i % 2 == 0 ? Color.WHITE : GROUND, String.valueOf(i + 1), 60.0F, y + 47.0F);
+         String t = Lang.t(s.title);
+         Ui.text(g, Ui.smaller(g, title, t, 356.0F), Color.WHITE, t, 104.0F, y + 46.0F);
+         float ty = y + 80.0F;
+         for (String l : lines) {
+            Ui.text(g, body, SOFT, l, 104.0F, ty);
+            ty += 27.0F;
+         }
+
+         if (s.button != null) {
+            float by = ty - 8.0F;
+            boolean web = s.button.equals("Song Website");
+            g.setColor(web ? PINK : SUN);
+            g.fill(slant(104.0F, by, 250.0F, 56.0F));
+            String n = Lang.t(s.button);
+            Ui.center(g, Ui.smaller(g, strong(22.0F), n, 220.0F), web ? Color.WHITE : GROUND, n, 229.0F, by + 36.0F);
+            this.hit(104.0F, by, 250.0F, 56.0F, web ? BeatApp::website : this::choose);
+         }
+
+         y += h + 14.0F;
+      }
+
+      for (String s : new String[]{"Do you play osu! already? Then pick an .osu file in its Songs folder.", "Skins work the same way: download an .osk file and add it under Settings, Skins.", "NiaMania does not belong to osu!. The songs belong to those who made them."}) {
+         y += 18.0F;
+         for (String l : Ui.wrap(g, plain(17.0F), Lang.t(s), 440.0F)) {
+            Ui.text(g, plain(17.0F), SOFT, l, 36.0F, y);
+            y += 24.0F;
+         }
+      }
+
+      this.most = Math.max(0.0F, y + this.scroll - PhoneOS.HOME_BAR_ZONE);
+      this.scroll = Math.min(this.scroll, this.most);
+      g.setClip(clip);
    }
 
    private void love(Shelf.Song s) {

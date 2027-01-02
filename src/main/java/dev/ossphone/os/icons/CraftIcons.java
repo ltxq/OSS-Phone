@@ -35,6 +35,8 @@ final class CraftIcons {
       look("notes", 0xB98A4B, "item/writable_book");
       look("calculator", 0xC46A2B, null);
       look("convert", 0x3C8D5A, null);
+      look("atelier", 0xE8557A, null);
+      look("recorder", 0x3A3E4C, null);
       look("brain", 0x5B3FC4, null);
       look("translate", 0x1F9A8E, "item/knowledge_book");
       look("phone", 0x3E9E4A, null);
@@ -349,6 +351,30 @@ final class CraftIcons {
                this.box(9, 1, 5, 5, 0xF2F0FF);
                this.box(9, 5, 5, 1, 0xC4BCEB);
                this.around(0x241650);
+            }
+            case "atelier" -> {
+               // A brush across, and the line it has just drawn.
+               for (int i = 0; i < 6; i++) {
+                  this.box(8 + i, 7 - i, 2, 2, i < 1 ? 0xC9CED8 : 0xB9743A);
+                  this.box(8 + i, 7 - i, 1, 1, i < 1 ? 0xF2F5FA : 0xDB9A5B);
+               }
+
+               this.box(5, 8, 4, 3, 0xFFD24A);
+               this.box(4, 10, 3, 2, 0xFFD24A);
+               this.box(5, 8, 2, 1, 0xFFE99A);
+               this.box(2, 12, 11, 2, 0xFFFFFF);
+               this.box(11, 11, 3, 1, 0xFFFFFF);
+               this.around(0x5A1530);
+            }
+            case "recorder" -> {
+               // What a voice looks like, and where it is now.
+               int[] high = {2, 4, 8, 5, 10, 6, 3};
+               for (int i = 0; i < high.length; i++) {
+                  this.box(1 + i * 2, 8 - high[i] / 2, 1, high[i], i == 4 ? 0xFF4B4B : 0xFFFFFF);
+               }
+
+               this.box(9, 2, 1, 1, 0xFF9A8A);
+               this.around(0x14161E);
             }
             case "convert" -> {
                // One arrow there, one back, over a ruler.

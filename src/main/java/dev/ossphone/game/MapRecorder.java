@@ -102,7 +102,7 @@ final class MapRecorder {
          Integer last = this.seen.get(key);
          // Close by the player builds and digs; further away little changes.
          if (last == null || this.ticks - last > (far <= 4 ? 100 : (far <= 36 ? 600 : 2400))) {
-            byte[] colors = ground.chunk(px + o[0], pz + o[1]);
+            int[] colors = ground.chunk(px + o[0], pz + o[1]);
             if (colors != null) {
                this.atlas.put(px + o[0], pz + o[1], colors);
                this.seen.put(key, this.ticks);

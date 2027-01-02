@@ -830,6 +830,12 @@ public final class MeTubeApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      MeTube.get().quit();
+      return true;
+   }
+
+   @Override
    public void closed() {
       this.volumeDrag = false;
       this.volumePress = false;

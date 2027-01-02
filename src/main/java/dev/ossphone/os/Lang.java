@@ -298,6 +298,7 @@ public final class Lang {
                case "EEEE d MMMM yyyy" -> "yyyy\u5e74M\u6708d\u65e5 EEEE";
                case "d MMMM yyyy" -> "yyyy\u5e74M\u6708d\u65e5";
                case "d MMMM yyyy  HH:mm", "d MMMM yyyy 'at' HH:mm" -> "yyyy\u5e74M\u6708d\u65e5 HH:mm";
+               case "d MMM 'at' HH:mm" -> "M\u6708d\u65e5 HH:mm";
                case "EEE d MMM yyyy" -> "yyyy\u5e74M\u6708d\u65e5 (EEE)";
                case "MMMM yyyy" -> "yyyy\u5e74M\u6708";
                case "d MMM", "d MMMM" -> "M\u6708d\u65e5";

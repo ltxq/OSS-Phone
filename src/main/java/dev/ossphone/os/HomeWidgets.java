@@ -486,22 +486,20 @@ final class HomeWidgets {
 
    private static void notes(Graphics2D g, PhoneOS os, Color ink, int h, float bw, float bh) {
       String text = NotesApp.newest();
-      String[] lines = text.isEmpty() ? new String[]{"No notes yet"} : text.strip().split("\\R", 14);
+      String[] lines = text.isBlank() ? new String[]{"No notes yet"} : text.strip().lines().filter(l -> !l.isBlank()).limit(13L).toArray(String[]::new);
       Font f = os.fonts.thai(18.0F);
       if (h == 1) {
-         Font b = os.fonts.thaiBold(21.0F);
-         Ui.text(g, b, ink, Ui.fit(g, b, lines[0], bw - 48.0F), 24.0F, bh * 0.5F + 8.0F);
+         dev.ossphone.note.Peek.line(g, os.fonts, os.fonts.thaiBold(21.0F), ink, soft(ink), lines[0], 24.0F, bh * 0.5F + 8.0F, bw - 48.0F);
          return;
       }
 
-      Font tf = os.fonts.thaiBold(21.0F);
-      Ui.text(g, tf, ink, Ui.fit(g, tf, lines[0], bw - 40.0F), 20.0F, 40.0F);
+      dev.ossphone.note.Peek.line(g, os.fonts, os.fonts.thaiBold(21.0F), ink, soft(ink), lines[0], 20.0F, 40.0F, bw - 40.0F);
       int most = h == 4 ? 12 : 4;
       for (int i = 1; i < Math.min(lines.length, most + 1); i++) {
          float y = 56.0F + (i - 1) * 35.0F;
          g.setColor(Ui.alpha(ink, 48));
          g.fill(new Rectangle2D.Float(20.0F, y, bw - 40.0F, 1.0F));
-         Ui.text(g, f, ink, Ui.fit(g, f, lines[i], bw - 40.0F), 20.0F, y + 25.0F);
+         dev.ossphone.note.Peek.line(g, os.fonts, f, ink, soft(ink), lines[i], 20.0F, y + 25.0F, bw - 40.0F);
       }
    }
 

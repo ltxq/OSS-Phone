@@ -80,6 +80,11 @@ public final class AirApp implements PhoneApp {
    }
 
    @Override
+   public void rest() {
+      this.thumbs.clear();
+   }
+
+   @Override
    public void closed() {
       sharing = null;
       air().setOpen(false);

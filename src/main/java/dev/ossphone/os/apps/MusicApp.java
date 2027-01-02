@@ -1104,6 +1104,15 @@ public final class MusicApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      if (MusicPlayer.get().playing()) {
+         MusicPlayer.get().pause();
+      }
+
+      return true;
+   }
+
+   @Override
    public boolean back(PhoneOS os) {
       this.hits.bump();
       if (this.words) {

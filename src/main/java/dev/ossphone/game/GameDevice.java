@@ -197,7 +197,7 @@ public final class GameDevice implements Device {
       }
 
       // Everything the game no longer has loaded comes from the saved map.
-      this.recorder().atlas.fill(out, cx, cz, cols, rows, scale, PALETTE);
+      this.recorder().atlas.fill(out, cx, cz, cols, rows, scale);
       return out;
    }
 
@@ -212,10 +212,10 @@ public final class GameDevice implements Device {
       for (int r = -1; r < rows; r++) {
          int z = cz + (r - rows / 2) * scale;
          for (int c = 0; c < cols; c++) {
-            byte color = ground.color(cx + (c - cols / 2) * scale, z, r < 0 ? Integer.MIN_VALUE : heights[c]);
+            int color = ground.color(cx + (c - cols / 2) * scale, z, r < 0 ? Integer.MIN_VALUE : heights[c]);
             heights[c] = ground.height;
             if (r >= 0) {
-               out[r * cols + c] = PALETTE[color & 0xFF];
+               out[r * cols + c] = dev.ossphone.maps.Atlas.kept(color);
             }
          }
       }
@@ -223,13 +223,12 @@ public final class GameDevice implements Device {
       return out;
    }
 
-   private static final int[] PALETTE = Ground.palette();
    private MapRecorder recorder;
 
    /** Made when first needed: the data folder is known only once the game runs. */
    private synchronized MapRecorder recorder() {
       if (this.recorder == null) {
-         this.recorder = new MapRecorder(new dev.ossphone.maps.Atlas(this.dataDir().resolve("maps")));
+         this.recorder = new MapRecorder(new dev.ossphone.maps.Atlas(this.dataDir().resolve("maps"), Ground.palette()));
       }
 
       return this.recorder;

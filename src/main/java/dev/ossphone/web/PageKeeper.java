@@ -13,6 +13,9 @@ public final class PageKeeper {
    private static final long REST_NANOS = 1_500_000_000L;
    private static final List<PageKeeper> ALL = new CopyOnWriteArrayList<>();
 
+   private static final long HURRY_NANOS = 20_000_000_000L;
+   private static volatile boolean hurried;
+
    private final Object lock = new Object();
    private final Supplier<PhonePage> open;
    private final Consumer<Boolean> resting;
@@ -38,6 +41,24 @@ public final class PageKeeper {
       this.open = open;
       this.resting = resting;
       ALL.add(this);
+   }
+
+   /** The computer has hardly any memory left: pages out of sight, which take the most of all, are closed soon. */
+   public static void hurry(boolean on) {
+      hurried = on;
+   }
+
+   /** After how long out of sight a page is closed now. */
+   public static long patience(long nanos) {
+      return hurried ? Math.min(nanos, HURRY_NANOS) : nanos;
+   }
+
+   /** The app was thrown out of the open ones: its page closes now, in the background, unless something must go on. */
+   public void quit() {
+      PhonePage p = this.page();
+      if (p != null && !this.needed.getAsBoolean() && p.status() != PhonePage.Status.SIGN_IN) {
+         Thread.ofPlatform().daemon(true).name("ossphone-page-quit").start(this::close);
+      }
    }
 
    /** As long as this is true the page is not closed, however long it was out of sight. */
@@ -106,7 +127,7 @@ public final class PageKeeper {
                this.rest();
             }
 
-            close = this.page != null && hidden > this.closeNanos && !this.needed.getAsBoolean() && this.page.status() != PhonePage.Status.SIGN_IN;
+            close = this.page != null && hidden > patience(this.closeNanos) && !this.needed.getAsBoolean() && this.page.status() != PhonePage.Status.SIGN_IN;
          }
 
          if (close) {

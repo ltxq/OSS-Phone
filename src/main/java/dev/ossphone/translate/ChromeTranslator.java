@@ -230,6 +230,13 @@ public final class ChromeTranslator implements Translator {
       }
    }
 
+   @Override
+   public void quit() {
+      if (this.engine != null && !this.waiting()) {
+         this.stop(true);
+      }
+   }
+
    private void stop(boolean aside) {
       WebEngine e;
       LocalHttp h;

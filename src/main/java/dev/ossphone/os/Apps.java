@@ -84,6 +84,8 @@ public final class Apps {
       new Info("niamania", "NiaMania", Group.GAMES, 5, "Hit the notes of your songs", "Games", BeatApp::new),
       new Info("brain", "Brain Box", Group.GAMES, 6, "Eight games for the head", "Games", dev.ossphone.brain.BrainApp::new),
       new Info("convert", "Converter", Group.DAILY, 10, "Every unit into every other", "Utilities", ConvertApp::new),
+      new Info("atelier", "Atelier", Group.DAILY, 11, "Draw, with all that it takes", "Utilities", dev.ossphone.draw.DrawApp::new),
+      new Info("recorder", "Recorder", Group.DAILY, 12, "Record, cut and send your voice", "Utilities", dev.ossphone.voice.RecorderApp::new),
       own("store", "Store", Group.PHONE, 1, AppStoreApp::new),
       own("camera", "Camera", Group.DAILY, 1, CameraApp::new),
       own("photos", "Photos", Group.DAILY, 2, PhotosApp::new),

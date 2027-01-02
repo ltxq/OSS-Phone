@@ -204,6 +204,15 @@ public final class ScreenCanvas {
             if (os != null) {
                // Also while the phone is away: a finger is let go, a photo was saved.
                os.takeInput();
+               if (FullView.get().paint(os)) {
+                  // An app has the whole window; the phone behind it stays as it was.
+                  os.tidy(0L);
+                  this.forced = true;
+                  long left = FRAME_NANOS - (System.nanoTime() - start);
+                  this.sleepQuietly(Math.max(1L, left / 1_000_000L));
+                  due = System.nanoTime();
+                  continue;
+               }
             }
 
             // Sleep while the phone is away (no frames wanted for a while).
@@ -298,6 +307,7 @@ public final class ScreenCanvas {
             // Not known what of it was handed over: all of it next time.
             this.before = null;
             this.made = null;
+            FullView.get().again();
             this.sleepQuietly(200L);
          }
 

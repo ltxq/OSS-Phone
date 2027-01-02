@@ -138,6 +138,7 @@ public final class Comms {
    private final Chess chess = new Chess(new GameLine("chess"));
    private final dev.ossphone.sport.Sports sports = new dev.ossphone.sport.Sports(new GameLine("sports"));
    private final dev.ossphone.beat.Rooms rooms = new dev.ossphone.beat.Rooms(new RoomLine());
+   private final dev.ossphone.voice.Tape tape = new dev.ossphone.voice.Tape(new TapeHost());
    private boolean inWorld;
    private int airTicks;
    private long proofAt;
@@ -285,6 +286,7 @@ public final class Comms {
 
       this.followMic();
       this.followNote();
+      this.tape.tick();
       this.pumpVideo();
       if (this.call == CallState.OUTGOING && now - this.callBegan > NO_ANSWER_MS) {
          this.say("No answer");
@@ -2190,6 +2192,7 @@ public final class Comms {
             case "miclevel" -> this.micLevel = o.get("v").getAsFloat();
             case "mictest" -> this.micTest = o.get("s").getAsString();
             case "note" -> this.onNote(o);
+            case "tape" -> this.tape.onPage(o);
             case "film" -> dev.ossphone.camera.Clips.get().onPage(o);
             case "clip" -> dev.ossphone.camera.ClipPlayer.get().onPage(o);
             case "emoji" -> dev.ossphone.os.Emoji.put(o.get("e").getAsString(), Pictures.whole(java.util.Base64.getDecoder().decode(o.get("png").getAsString())));
@@ -2943,6 +2946,77 @@ public final class Comms {
 
    public Chess chess() {
       return this.chess;
+   }
+
+   /** The Recorder app's microphone and speaker. */
+   public dev.ossphone.voice.Tape tape() {
+      return this.tape;
+   }
+
+   private final class TapeHost implements dev.ossphone.voice.Tape.Host {
+      @Override
+      public boolean ready() {
+         if (Comms.this.pageReady() && Comms.this.page != null && Comms.this.pageHere) {
+            return true;
+         }
+
+         Comms.this.wake();
+         return false;
+      }
+
+      @Override
+      public void page(String function, Object... args) {
+         Comms.this.js(function, args);
+      }
+
+      @Override
+      public String receive(java.util.function.Consumer<byte[]> each) {
+         return Comms.this.http.receive(each);
+      }
+
+      @Override
+      public String offer(byte[] data) {
+         return Comms.this.http.offer(data);
+      }
+
+      @Override
+      public void forget(String url) {
+         Comms.this.http.forget(url);
+      }
+
+      @Override
+      public boolean calling() {
+         return Comms.this.call != CallState.IDLE;
+      }
+
+      @Override
+      public boolean held() {
+         return PhoneRenderer.state().held();
+      }
+   }
+
+   /** The longest voice message, in seconds. */
+   public static final int LONGEST_VOICE = PhotoPost.MAX_SECS;
+
+   /** Sends something that was recorded before, as voice messages one after the other. */
+   public void sendVoice(UUID to, java.util.List<dev.ossphone.voice.Opus> parts, java.util.List<String> waves, Runnable failed) {
+      if (this.store == null) {
+         return;
+      }
+
+      Thread.ofVirtual().start(() -> {
+         try {
+            for (int i = 0; i < parts.size(); i++) {
+               dev.ossphone.voice.Opus o = parts.get(i);
+               this.post(to, this.photos.addVoice(to, o.file(), (int)Math.round(o.secs()), waves.get(i)));
+            }
+         } catch (Exception | OutOfMemoryError e) {
+            LOGGER.warn("OSS Phone: could not send a recording", e);
+            failed.run();
+         }
+
+         this.revision.incrementAndGet();
+      });
    }
 
    /** NiaMania's rooms, open to everybody. */

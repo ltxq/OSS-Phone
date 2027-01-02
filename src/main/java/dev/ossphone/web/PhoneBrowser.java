@@ -412,6 +412,11 @@ public final class PhoneBrowser {
       this.keep();
    }
 
+   /** Thrown out of the open apps: the tabs stay, their pages are loaded again. A download goes on. */
+   public void quit() {
+      this.keeper.quit();
+   }
+
    /** The app went out of sight. */
    public void hidden() {
       this.keeper.hidden();

@@ -142,10 +142,90 @@ public final class BackChecks {
          whole &= ids.add(i.id()) && !i.name().isBlank() && (!i.optional() || !i.kind().isBlank());
       }
 
-      check("every app is there once, with its texts", whole && ids.size() == 26);
+      check("every app is there once, with its texts", whole && ids.size() == 28);
       check("the games", Apps.in(Apps.Group.GAMES).equals(List.of("rush", "pool", "chess", "sports", "niamania", "brain")));
-      check("the library's order", Apps.in(Apps.Group.DAILY).equals(List.of("camera", "photos", "notes", "calculator", "translate", "clock", "calendar", "weather", "maps", "convert")) && Apps.in(Apps.Group.WATCH).equals(List.of("tiktok", "metube", "music", "browser")) && Apps.in(Apps.Group.TALK).equals(List.of("phone", "contacts", "messages", "air")));
-      check("what can be removed", Apps.ALL.stream().filter(Apps.Info::optional).map(Apps.Info::id).toList().equals(List.of("tiktok", "metube", "browser", "music", "rush", "pool", "chess", "sports", "niamania", "brain", "convert")));
+      check("the library's order", Apps.in(Apps.Group.DAILY).equals(List.of("camera", "photos", "notes", "calculator", "translate", "clock", "calendar", "weather", "maps", "convert", "atelier", "recorder")) && Apps.in(Apps.Group.WATCH).equals(List.of("tiktok", "metube", "music", "browser")) && Apps.in(Apps.Group.TALK).equals(List.of("phone", "contacts", "messages", "air")));
+      check("what can be removed", Apps.ALL.stream().filter(Apps.Info::optional).map(Apps.Info::id).toList().equals(List.of("tiktok", "metube", "browser", "music", "rush", "pool", "chess", "sports", "niamania", "brain", "convert", "atelier", "recorder")));
+   }
+
+   private static Object app(PhoneOS.AppEntry e) throws Exception {
+      Method m = PhoneOS.AppEntry.class.getDeclaredMethod("app");
+      m.setAccessible(true);
+      return m.invoke(e);
+   }
+
+   /** Swiped away from the open apps, each app is over: another object, and nobody holds on to the old one. */
+   private static void quits() throws Exception {
+      PhoneOS os = new PhoneOS();
+      Method u = PhoneOS.class.getDeclaredMethod("unlock");
+      u.setAccessible(true);
+      u.invoke(os);
+      Method enter = PhoneOS.class.getDeclaredMethod("enterSwitcher");
+      enter.setAccessible(true);
+      @SuppressWarnings("unchecked")
+      List<PhoneOS.AppEntry> all = (List<PhoneOS.AppEntry>)get(os, PhoneOS.class, "all");
+      // Those that need the game, a browser or the internet to be drawn are thrown away without having been looked at.
+      Set<String> far = Set.of("tiktok", "metube", "browser", "camera", "maps");
+      java.util.Map<String, java.lang.ref.WeakReference<Object>> old = new java.util.LinkedHashMap<>();
+      List<String> same = new java.util.ArrayList<>();
+      dev.ossphone.comms.Comms.get().chess().playBot(1, true);
+      dev.ossphone.comms.Comms.get().pool().playBot(1);
+      for (PhoneOS.AppEntry e : all) {
+         if (!far.contains(e.id)) {
+            os.setInstalled(e.id, true);
+            os.openApp(e.id);
+            for (int i = 0; i < 12; i++) {
+               draw(os);
+               Thread.sleep(8L);
+            }
+
+            enter.invoke(os);
+         } else {
+            @SuppressWarnings("unchecked")
+            List<PhoneOS.AppEntry> recents = (List<PhoneOS.AppEntry>)get(os, PhoneOS.class, "recents");
+            recents.add(0, e);
+            enter.invoke(os);
+         }
+
+         for (int i = 0; i < 70; i++) {
+            draw(os);
+            Thread.sleep(8L);
+         }
+
+         int id = System.identityHashCode(app(e));
+         old.put(e.id, new java.lang.ref.WeakReference<>(app(e)));
+         os.press(256.0F, 600.0F);
+         for (int i = 1; i <= 10; i++) {
+            os.drag(256.0F, 600.0F - i * 30.0F);
+         }
+
+         os.release(256.0F, 300.0F);
+         if (e.id.equals("chess") && System.getProperty("picture") != null) {
+            draw(os);
+            Thread.sleep(60L);
+            javax.imageio.ImageIO.write(draw(os), "png", new java.io.File(System.getProperty("picture") + "-thrown.png"));
+         }
+
+         for (int i = 0; i < 50; i++) {
+            draw(os);
+            Thread.sleep(8L);
+         }
+
+         if (System.identityHashCode(app(e)) == id) {
+            same.add(e.id);
+         }
+      }
+
+      check("an app that is swiped away begins anew " + same, same.isEmpty());
+      check("the games in it are over", dev.ossphone.comms.Comms.get().chess().match() == null && dev.ossphone.comms.Comms.get().pool().game() == null);
+      for (int i = 0; i < 20 && old.values().stream().anyMatch(r -> r.get() != null); i++) {
+         System.gc();
+         Thread.sleep(100L);
+      }
+
+      List<String> held = old.entrySet().stream().filter(r -> r.getValue().get() != null).map(java.util.Map.Entry::getKey).toList();
+      check("and its memory is free " + held, held.isEmpty());
+      check("nothing is open any more", ((List<?>)get(os, PhoneOS.class, "recents")).isEmpty() && !(Boolean)get(os, PhoneOS.class, "switcher"));
    }
 
    private static void broken() throws Exception {
@@ -157,8 +237,8 @@ public final class BackChecks {
       List<PhoneOS.AppEntry> all = (List<PhoneOS.AppEntry>)get(os, PhoneOS.class, "all");
       Broken b = new Broken();
       Counts after = new Counts();
-      all.add(0, new PhoneOS.AppEntry("broken", "Broken", b, false));
-      all.add(new PhoneOS.AppEntry("after", "After", after, false));
+      all.add(0, new PhoneOS.AppEntry("broken", "Broken", () -> b, false));
+      all.add(new PhoneOS.AppEntry("after", "After", () -> after, false));
       os.refreshApps();
       for (int i = 0; i < 60; i++) {
          draw(os);
@@ -247,6 +327,7 @@ public final class BackChecks {
       pictures();
       files(config);
       broken();
+      quits();
       System.exit(bad ? 1 : 0);
    }
 }

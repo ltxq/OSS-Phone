@@ -571,6 +571,115 @@
     a.play().catch((e) => { log('voice message: ' + e); if (heard === h) noteStop(); });
   }
 
+  // ------------------------------------------------------------ the recorder app
+
+  let tape = null;          // being recorded: { id, stream, ac, rec, sent, count, timer }
+  let tapeWanted = 0;
+  let tapeHeard = null;     // being played: { id, a, url, timer }
+
+  function tapeOff(t) {
+    clearInterval(t.timer);
+    t.stream.getTracks().forEach((x) => x.stop());
+    t.ac.close().catch(() => {});
+  }
+
+  function tapeDrop() {
+    tapeWanted++;
+    if (!tape) return;
+    const t = tape;
+    tape = null;
+    t.rec.onstop = t.rec.ondataavailable = null;
+    try { t.rec.stop(); } catch (e) {}
+    tapeOff(t);
+  }
+
+  async function tapeRecord(id, to, most) {
+    tapeDrop();
+    tapeStop();
+    noteDrop();
+    noteStop();
+    const mine = tapeWanted;
+    let stream;
+    try { stream = await openMic(); } catch (e) { log('recorder: ' + e); toGame({ t: 'tape', n: id, s: 'nomic' }); return; }
+    if (mine !== tapeWanted) { stream.getTracks().forEach((x) => x.stop()); return; }
+    const ac = new AudioContext();
+    const look = ac.createAnalyser();
+    look.fftSize = 2048;
+    ac.createMediaStreamSource(stream).connect(look);
+    const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 64000 });
+    const t = tape = { id, stream, ac, rec, sent: Promise.resolve(), count: 0 };
+    // One after the other: the pieces belong together.
+    rec.ondataavailable = (e) => {
+      if (e.data.size) t.sent = t.sent.then(() => fetch(to, { method: 'POST', body: e.data })).catch((x) => log('recorder: ' + x));
+    };
+    rec.onstop = async () => { tapeOff(t); await t.sent; toGame({ t: 'tape', n: id, s: 'done' }); if (tape === t) tape = null; };
+    // Unplugged.
+    stream.getAudioTracks()[0].onended = () => { if (rec.state !== 'inactive') rec.stop(); };
+    rec.start(2000);
+    const x = new Float32Array(look.fftSize);
+    const from = performance.now();
+    let paused = 0;
+    let last = from;
+    t.timer = setInterval(() => {
+      const now = performance.now();
+      if (rec.state !== 'recording') { paused += now - last; last = now; return; }
+      last = now;
+      look.getFloatTimeDomainData(x);
+      let sum = 0;
+      for (const v of x) sum += v * v;
+      const v = Math.round(Math.max(0, Math.min(1, (10 * Math.log10(sum / x.length + 1e-10) + 55) / 45)) * 15).toString(16);
+      // A busy page comes late now and then: as many as there should be by now.
+      const due = Math.floor((now - from - paused) / 100);
+      while (t.count < due && t.count < most * 10) { t.count++; toGame({ t: 'tape', n: id, s: 'level', v }); }
+    }, 100);
+  }
+
+  function tapePause(on) {
+    if (!tape) return;
+    if (on && tape.rec.state === 'recording') tape.rec.pause();
+    if (!on && tape.rec.state === 'paused') tape.rec.resume();
+    tape.stream.getTracks().forEach((x) => { x.enabled = !on; });
+  }
+
+  function tapeFinish() {
+    tapeWanted++;
+    if (tape && tape.rec.state !== 'inactive') tape.rec.stop();
+  }
+
+  function tapeStop() {
+    if (!tapeHeard) return;
+    const h = tapeHeard;
+    tapeHeard = null;
+    clearInterval(h.timer);
+    h.a.onended = h.a.onerror = null;
+    h.a.pause();
+    URL.revokeObjectURL(h.url);
+  }
+
+  async function tapePlay(id, from, speed) {
+    tapeStop();
+    noteStop();
+    const end = () => toGame({ t: 'tape', n: id, s: 'end' });
+    const h = tapeHeard = { id, a: new Audio(), url: '' };
+    h.a.playbackRate = h.a.defaultPlaybackRate = speed;
+    try { h.url = URL.createObjectURL(await (await fetch(from)).blob()); } catch (e) { if (tapeHeard === h) { tapeHeard = null; end(); } return; }
+    if (tapeHeard !== h) { URL.revokeObjectURL(h.url); return; }
+    h.a.src = h.url;
+    h.a.onended = h.a.onerror = () => { if (tapeHeard === h) { tapeStop(); end(); } };
+    h.timer = setInterval(() => { if (!h.a.paused) toGame({ t: 'tape', n: id, s: 'at', at: h.a.currentTime }); }, 100);
+    if (!h.still) h.a.play().catch((e) => { log('recorder: ' + e); if (tapeHeard === h && !h.still) { tapeStop(); end(); } });
+  }
+
+  function tapeStill(on) {
+    if (!tapeHeard) return;
+    tapeHeard.still = on;
+    if (on) tapeHeard.a.pause(); else if (tapeHeard.url) tapeHeard.a.play().catch((e) => log('recorder: ' + e));
+  }
+
+  function tapeSpeed(to) {
+    if (tapeHeard) tapeHeard.a.playbackRate = tapeHeard.a.defaultPlaybackRate = to;
+  }
+
   // ------------------------------------------------------------ videos of the camera app
 
   // An MP4 file, as small as one can be: one track of pictures (H.264), one of sound.
@@ -2038,6 +2147,7 @@
       changeMic().catch((e) => log('microphone: ' + e));
     },
     noteRecord, noteFinish, noteDrop, notePlay, noteStop,
+    tapeRecord, tapePause, tapeFinish, tapeDrop, tapePlay, tapeStill, tapeSpeed, tapeStop,
     filmStart, filmMic, filmDrop, filmEnd, clipPlay, clipStop,
     clipPause(on) { if (clip) { if (on) clip.v.pause(); else { if (clip.v.ended) clip.v.currentTime = 0; clip.v.play().catch(() => {}); } } },
     clipSeek(at) { if (clip) clip.v.currentTime = at; },

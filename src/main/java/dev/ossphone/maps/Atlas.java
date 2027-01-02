@@ -20,21 +20,24 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * The ground the player has already seen, one byte of map color per block, kept in files of 512 x 512 blocks:
- * {@code maps/<world>/<dimension>/r.<x>.<z>.map}. Files are read and written on a thread of their own; asking for
+ * The ground the player has already seen, one color per block, kept in files of 512 x 512 blocks:
+ * {@code maps/<world>/<dimension>/r.<x>.<z>.ground}. Up to 1.0.0 they were called ".map" and held the numbers of a held map, which
+ * know nothing of biomes; such a file is read once more and then replaced. Files are read and written on a thread of their own; asking for
  * ground that is not read yet gives "unknown" and the {@link #revision} goes up when it is there.
  */
 public final class Atlas {
    public static final int SIZE = 512;
    private static final int BITS = 9;
-   /** Regions in memory: a quarter megabyte each. The map at its widest shows 24. */
-   private static final int KEEP = 40;
+   /** Regions in memory: half a megabyte each. The map at its widest shows 24. */
+   private static final int KEEP = 32;
+   /** Black, which would else be 0: "not seen yet". */
+   private static final short BLACK = 1;
    private static final long SAVE_MS = 15_000L;
 
    private static final class Region {
       final int x;
       final int z;
-      final byte[] cells = new byte[SIZE * SIZE];
+      final short[] cells = new short[SIZE * SIZE];
       boolean ready;
       boolean dirty;
 
@@ -45,6 +48,8 @@ public final class Atlas {
    }
 
    private final Path root;
+   /** What the numbers in the old files mean. */
+   private final int[] old;
    private final ExecutorService files = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "ossphone-maps");
       t.setDaemon(true);
@@ -55,8 +60,31 @@ public final class Atlas {
    private Path dir;
    private long savedAt = System.currentTimeMillis();
 
-   public Atlas(Path root) {
+   public Atlas(Path root, int[] old) {
       this.root = root;
+      this.old = old;
+   }
+
+   /** A color in two bytes, 0 only for 0. */
+   static short pack(int argb) {
+      int c = argb >> 8 & 0xF800 | argb >> 5 & 0x7E0 | argb >> 3 & 0x1F;
+      return argb == 0 ? 0 : c == 0 ? BLACK : (short)c;
+   }
+
+   private static int unpack(short s) {
+      if (s == 0 || s == BLACK) {
+         return s == 0 ? 0 : 0xFF000000;
+      }
+
+      int r = s >> 11 & 31;
+      int g = s >> 5 & 63;
+      int b = s & 31;
+      return 0xFF000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | b << 3 | b >> 2;
+   }
+
+   /** The color as it will be remembered, so that what is seen now and what was seen look the same. */
+   public static int kept(int argb) {
+      return unpack(pack(argb));
    }
 
    /** A name that is safe as a folder: other characters become "_", and long names are cut. */
@@ -105,7 +133,7 @@ public final class Atlas {
    }
 
    private Path file(Path dir, Region r) {
-      return dir.resolve("r." + r.x + "." + r.z + ".map");
+      return dir.resolve("r." + r.x + "." + r.z + ".ground");
    }
 
    /** Lets go of the regions not used for longest; ones with news are written first. */
@@ -125,14 +153,39 @@ public final class Atlas {
       }
    }
 
+   private static Path old(Path file) {
+      return file.resolveSibling(file.getFileName().toString().replace(".ground", ".map"));
+   }
+
+   private static boolean ours(Path p) {
+      return p.toString().endsWith(".ground") || p.toString().endsWith(".map");
+   }
+
+   /** What is in a file, or nothing if it is damaged: the ground is drawn again as the player walks. */
+   private static byte[] bytes(Path file, int most) {
+      try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+         byte[] b = in.readNBytes(most);
+         return b.length == most ? b : new byte[0];
+      } catch (IOException | RuntimeException e) {
+         return new byte[0];
+      }
+   }
+
    private void read(Region r, Path file) {
-      byte[] saved = null;
+      short[] saved = null;
+      Path before = old(file);
       if (Files.exists(file)) {
-         try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            saved = in.readNBytes(SIZE * SIZE);
-         } catch (IOException | RuntimeException e) {
-            // A damaged file: the ground is drawn again as the player walks.
-            saved = null;
+         byte[] b = bytes(file, SIZE * SIZE * 2);
+         saved = new short[b.length / 2];
+         for (int i = 0; i < saved.length; i++) {
+            // All the high bytes come first: that packs better.
+            saved[i] = (short)(b[i] << 8 | b[saved.length + i] & 0xFF);
+         }
+      } else if (Files.exists(before)) {
+         byte[] b = bytes(before, SIZE * SIZE);
+         saved = new short[b.length];
+         for (int i = 0; i < saved.length; i++) {
+            saved[i] = pack(this.old[b[i] & 0xFF]);
          }
       }
 
@@ -152,8 +205,8 @@ public final class Atlas {
       this.revision.incrementAndGet();
    }
 
-   /** Remembers a chunk: 256 map colors, row by row. 0 leaves what was there. */
-   public synchronized void put(int chunkX, int chunkZ, byte[] colors) {
+   /** Remembers a chunk: 256 colors, row by row. 0 leaves what was there. */
+   public synchronized void put(int chunkX, int chunkZ, int[] colors) {
       if (this.dir == null) {
          return;
       }
@@ -162,7 +215,7 @@ public final class Atlas {
       int at = (chunkZ & 31) * 16 * SIZE + (chunkX & 31) * 16;
       for (int z = 0; z < 16; z++) {
          for (int x = 0; x < 16; x++) {
-            byte c = colors[z * 16 + x];
+            short c = pack(colors[z * 16 + x]);
             int i = at + z * SIZE + x;
             if (c != 0 && r.cells[i] != c) {
                r.cells[i] = c;
@@ -172,8 +225,8 @@ public final class Atlas {
       }
    }
 
-   /** Fills the cells that are still 0 with remembered ground. {@code palette} turns a map color into ARGB. */
-   public synchronized void fill(int[] out, int cx, int cz, int cols, int rows, int scale, int[] palette) {
+   /** Fills the cells that are still 0 with remembered ground. */
+   public synchronized void fill(int[] out, int cx, int cz, int cols, int rows, int scale) {
       if (this.dir == null) {
          return;
       }
@@ -189,7 +242,7 @@ public final class Atlas {
                   r = this.region(x >> BITS, z >> BITS);
                }
 
-               out[i] = palette[r.cells[(z & SIZE - 1) * SIZE + (x & SIZE - 1)] & 0xFF];
+               out[i] = unpack(r.cells[(z & SIZE - 1) * SIZE + (x & SIZE - 1)]);
             }
          }
       }
@@ -213,7 +266,12 @@ public final class Atlas {
 
    private void write(Region r) {
       r.dirty = false;
-      byte[] copy = r.cells.clone();
+      byte[] copy = new byte[SIZE * SIZE * 2];
+      for (int i = 0; i < r.cells.length; i++) {
+         copy[i] = (byte)(r.cells[i] >> 8);
+         copy[r.cells.length + i] = (byte)r.cells[i];
+      }
+
       Path file = this.file(this.dir, r);
       this.files.execute(() -> {
          try {
@@ -224,6 +282,7 @@ public final class Atlas {
             }
 
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
+            Files.deleteIfExists(old(file));
          } catch (IOException e) {
             dev.ossphone.OssPhone.LOGGER.warn("OSS Phone: could not save the map", e);
          }
@@ -284,7 +343,7 @@ public final class Atlas {
       }
 
       try (Stream<Path> s = Files.walk(at.getParent())) {
-         return s.filter(p -> p.toString().endsWith(".map")).mapToLong(p -> p.toFile().length()).sum();
+         return s.filter(Atlas::ours).mapToLong(p -> p.toFile().length()).sum();
       } catch (IOException | RuntimeException e) {
          return 0L;
       }
@@ -301,7 +360,7 @@ public final class Atlas {
       this.files.execute(() -> {
          if (Files.isDirectory(world)) {
             try (Stream<Path> s = Files.walk(world)) {
-               for (Path p : s.filter(p -> p.toString().endsWith(".map")).toList()) {
+               for (Path p : s.filter(Atlas::ours).toList()) {
                   Files.deleteIfExists(p);
                }
             } catch (IOException e) {

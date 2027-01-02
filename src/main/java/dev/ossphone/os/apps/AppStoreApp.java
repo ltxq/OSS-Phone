@@ -73,6 +73,12 @@ public final class AppStoreApp implements PhoneApp {
    }
 
    @Override
+   public boolean quit(PhoneOS os) {
+      // An app on its way still comes.
+      return this.installing.isEmpty();
+   }
+
+   @Override
    public void background(PhoneOS os) {
       this.finishInstalls(os);
    }
